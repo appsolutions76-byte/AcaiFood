@@ -3201,11 +3201,11 @@ function AdminDashboardContent() {
         <div className="bg-white dark:bg-zinc-900 rounded-xl shadow-sm border border-zinc-200 dark:border-zinc-800 overflow-x-auto mt-4 mb-10">
             <table className="w-full text-left text-sm min-w-max">
                 <thead className="bg-zinc-50 dark:bg-zinc-950 text-zinc-600 dark:text-zinc-400 border-b border-zinc-200 dark:border-zinc-800">
-                    <tr><th className="p-4">Usuário</th><th className="p-4">Contato / Local</th><th className="p-4">Cidade</th><th className="p-4">Tipo</th><th className="p-4">Status</th><th className="p-4 text-right">Ações</th></tr>
+                    <tr><th className="p-4">Usuário</th><th className="p-4">Contato / Local</th><th className="p-4">Cidade</th><th className="p-4">Tipo</th><th className="p-4">Status</th><th className="p-4 text-right sticky right-0 z-10 bg-zinc-50 dark:bg-zinc-950 shadow-[-6px_0_8px_-6px_rgba(0,0,0,0.35)]">Ações</th></tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
                     {filteredUsers.map((u: any) => (
-                        <tr key={u.id} className="hover:bg-zinc-50 dark:hover:bg-zinc-800/50">
+                        <tr key={u.id} className="group hover:bg-zinc-50 dark:hover:bg-zinc-800/50">
                             <td className="p-4">
                                 <div className="flex flex-col gap-1">
                                   <div className="flex items-center gap-2">
@@ -3305,8 +3305,12 @@ function AdminDashboardContent() {
                                  u.status === 'paused' ? <span className="bg-yellow-100 text-yellow-800 px-2 py-1 rounded text-[10px] font-bold uppercase">Pausado</span> : 
                                  <span className="bg-red-100 text-red-800 px-2 py-1 rounded text-[10px] font-bold uppercase">Bloqueado</span>}
                             </td>
-                            <td className="p-4 text-right">
-                                <div className="flex items-center justify-end gap-2">
+                            {/* R61: coluna de ações fixa à direita (sempre visível) e botões empilhados */}
+                            <td className="p-3 text-right align-middle sticky right-0 z-10 bg-white dark:bg-zinc-900 group-hover:bg-zinc-50 dark:group-hover:bg-zinc-800 shadow-[-6px_0_8px_-6px_rgba(0,0,0,0.35)]">
+                                <div className="flex flex-col items-stretch gap-1.5 min-w-[112px]">
+                                    {u.role === 'admin' && (
+                                        <span className="text-[10px] text-zinc-400 text-center">—</span>
+                                    )}
                                     {u.role !== 'admin' && (
                                         <AdminTempPasswordButton userId={u.id} userName={u.name} phone={u.telefone || (u as any).phone} />
                                     )}
@@ -3320,9 +3324,9 @@ function AdminDashboardContent() {
                                             disabled={deletingUserId === u.id}
                                             onClick={() => handleDeleteUser(u)} 
                                             title="Excluir usuário e dados permanentemente"
-                                            className="px-2 py-1.5 text-[10px] font-bold rounded shadow-sm bg-red-600 text-white hover:bg-red-700 disabled:bg-zinc-400 transition flex items-center gap-1"
+                                            className="px-2 py-1.5 text-[10px] font-bold rounded shadow-sm bg-red-600 text-white hover:bg-red-700 disabled:bg-zinc-400 transition flex items-center justify-center gap-1"
                                         >
-                                            {deletingUserId === u.id ? '⏳...' : '🗑️'}
+                                            {deletingUserId === u.id ? '⏳...' : '🗑️ Excluir'}
                                         </button>
                                     )}
                                 </div>
