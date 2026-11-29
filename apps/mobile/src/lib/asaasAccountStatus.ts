@@ -89,6 +89,28 @@ export async function saveAccountStatus(
       const { ensureSubaccountReceiving } = await import('@/lib/paymentAccount');
       await ensureSubaccountReceiving(userId);
     } catch (_e) {}
+  } else {
+    // R62: Conta NÃO aprovada — garante que parceiros recebedores fiquem Offline e Pausados
+    try {
+      const { data: u } = await supabase
+        .from('users')
+        .select('role, is_online, status')
+        .eq('id', userId)
+        .maybeSingle();
+
+      const role = String(u?.role || '').toLowerCase();
+      if (['loja', 'motorista', 'fornecedor', 'partner'].includes(role) && (u?.is_online || u?.status === 'active')) {
+        await supabase
+          .from('users')
+          .update({ is_online: false, status: 'paused' })
+          .eq('id', userId);
+
+        await supabase
+          .from('storefronts')
+          .update({ is_active: false })
+          .eq('partner_id', userId);
+      }
+    } catch (_eOff) {}
   }
 
   return { status: newStatus, changed };

@@ -346,8 +346,15 @@ export default function BatedeiraDashboard() {
   };
 
   const isPaused = currentUser?.status === 'paused';
+  const isAsaasApproved = String(currentUser?.asaas_account_status || '').toUpperCase() === 'APPROVED';
   const handleToggleStatus = () => {
     if (!currentUser) return;
+    if (!isAsaasApproved) {
+      alert("Cadastro incompleto: sua conta bancária Asaas precisa estar aprovada para que você possa abrir a loja e receber pedidos. Conclua o envio de documentos no painel.");
+      const el = document.getElementById('asaas-account-card');
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
     store.updateUserStatus(currentUser.id, isPaused ? 'active' : 'paused');
   };
 
@@ -1518,13 +1525,15 @@ export default function BatedeiraDashboard() {
                     <button
                       onClick={handleToggleStatus}
                       className={`px-3 py-1 rounded-full text-xs font-extrabold transition border flex items-center gap-1.5 cursor-pointer active:scale-95 ${
-                        isPaused
-                          ? 'bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/30'
-                          : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
+                        !isAsaasApproved
+                          ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30'
+                          : isPaused
+                            ? 'bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/30'
+                            : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
                       }`}
                     >
-                      <span className={`w-2 h-2 rounded-full ${isPaused ? 'bg-red-500' : 'bg-emerald-500'}`} />
-                      <span>{isPaused ? 'Fechada (Abrir)' : 'Aberta (Recebendo)'}</span>
+                      <span className={`w-2 h-2 rounded-full ${!isAsaasApproved ? 'bg-amber-500' : (isPaused ? 'bg-red-500' : 'bg-emerald-500')}`} />
+                      <span>{!isAsaasApproved ? 'Fechada (Cadastro Incompleto)' : (isPaused ? 'Fechada (Abrir)' : 'Aberta (Recebendo)')}</span>
                     </button>
                   </div>
                   <p className="text-[11px] text-zinc-500 mt-0.5">

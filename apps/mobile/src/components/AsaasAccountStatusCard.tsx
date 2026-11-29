@@ -264,7 +264,11 @@ export function AsaasAccountStatusCard() {
   // 1) Ainda sem subconta: formulário de abertura
   if (status === 'NO_ACCOUNT' || status === '') {
     return (
-      <form onSubmit={handleOpenSubaccount} className="bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800 p-4 rounded-2xl shadow-sm space-y-3">
+      <form id="asaas-account-card" onSubmit={handleOpenSubaccount} className="bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800 p-4 rounded-2xl shadow-sm space-y-3 scroll-mt-20">
+        <div className="bg-red-500/10 border border-red-500/30 p-2.5 rounded-xl flex items-center gap-2 text-red-700 dark:text-red-300 text-xs font-bold">
+          <AlertTriangle size={16} className="text-red-500 shrink-0" />
+          <span>Cadastro Incompleto: enquanto sua conta Asaas não for criada e aprovada, você permanecerá Offline e não poderá receber pedidos ou corridas.</span>
+        </div>
         <div className="flex items-center gap-2 text-amber-800 dark:text-amber-200 font-bold text-sm">
           <AlertTriangle size={18} className="text-amber-600 shrink-0" />
           <span>Abra sua conta de pagamento Asaas para receber os repasses</span>
@@ -374,7 +378,11 @@ export function AsaasAccountStatusCard() {
 
   // 3) Em andamento / recusada / aguardando equipe
   return (
-    <div className={shell}>
+    <div id="asaas-account-card" className={`${shell} scroll-mt-20`}>
+      <div className="bg-amber-500/10 border border-amber-500/30 p-2.5 rounded-xl flex items-center gap-2 text-amber-800 dark:text-amber-200 text-xs font-bold">
+        <AlertTriangle size={16} className="text-amber-600 shrink-0" />
+        <span>Status Operacional Offline: conclua as pendências abaixo para que sua conta seja aprovada e você possa ficar Online.</span>
+      </div>
       <div className="flex items-start justify-between gap-3 flex-wrap border-b border-zinc-100 dark:border-zinc-800 pb-3">
         <div className="flex items-center gap-2.5">
           <div className="p-2 bg-amber-500/20 text-amber-600 dark:text-amber-400 rounded-xl">

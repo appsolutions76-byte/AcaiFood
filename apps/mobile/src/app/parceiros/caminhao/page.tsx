@@ -228,6 +228,13 @@ export default function CaminhaoDashboard() {
 
   const isPaused = currentUser.status === 'paused';
   const handleToggleStatus = () => {
+    const isAsaasApproved = String(currentUser?.asaas_account_status || '').toUpperCase() === 'APPROVED';
+    if (!isAsaasApproved) {
+      alert("Cadastro incompleto: sua conta bancária Asaas precisa estar aprovada para que você possa ficar online e receber fretes. Conclua o envio de documentos no painel.");
+      const el = document.getElementById('asaas-account-card');
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
     store.updateUserStatus(currentUser.id, isPaused ? 'active' : 'paused');
   };
 

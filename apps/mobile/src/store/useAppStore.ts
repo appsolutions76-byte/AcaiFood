@@ -1777,7 +1777,19 @@ export const useAppStore = create<AppState>()(
 
       updateUserStatus: async (userId, targetStatus) => {
         const existingUser = get().users[userId] || (get().currentUser?.id === userId ? get().currentUser : null);
-        const status = (existingUser && existingUser.role === 'admin') ? 'active' : targetStatus;
+        const userRole = String(existingUser?.role || '').toLowerCase();
+        const isAdmin = userRole === 'admin';
+        const isClient = userRole === 'cliente';
+        const isPartner = !isAdmin && !isClient;
+        const asaasApproved = String(existingUser?.asaas_account_status || '').toUpperCase() === 'APPROVED';
+
+        // R62: Parceiros sem conta Asaas aprovada não podem ficar online (status = 'active')
+        if (isPartner && targetStatus === 'active' && !asaasApproved) {
+          alert('Cadastro incompleto: sua conta bancária Asaas precisa estar aprovada (APPROVED) para que você possa ficar online e receber pedidos ou entregas.');
+          return;
+        }
+
+        const status = isAdmin ? 'active' : targetStatus;
 
         // 1. Atualização Otimista no Zustand State
         set((state) => {
@@ -1833,11 +1845,26 @@ export const useAppStore = create<AppState>()(
         // 4. Persistir via API Server com token Bearer JWT e Service Role
         try {
           const authHeaders = await getAuthHeaders();
-          await fetch('/api/user/status', {
+          const res = await fetch('/api/user/status', {
             method: 'POST',
             headers: authHeaders,
             body: JSON.stringify({ userId, status })
           });
+          const resJson = await res.json().catch(() => ({}));
+          if (!res.ok && resJson.code === 'ASAAS_ACCOUNT_NOT_APPROVED') {
+            set((state) => {
+              const isCurrent = state.currentUser?.id === userId;
+              const baseUser = isCurrent ? state.currentUser : state.users[userId];
+              if (!baseUser) return state;
+              const reverted: User = { ...(baseUser as User), status: 'paused' };
+              return {
+                users: { ...state.users, [userId]: reverted },
+                currentUser: isCurrent ? reverted : state.currentUser
+              };
+            });
+            alert(resJson.error || 'Cadastro incompleto: conta bancária Asaas não aprovada.');
+            return;
+          }
         } catch (_apiErr) {}
       },
 

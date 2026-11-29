@@ -36,7 +36,7 @@ export async function POST(request: Request) {
     if (!isAdmin) {
       const { data: currentDbUser } = await adminSupabase
         .from('users')
-        .select('status')
+        .select('status, role, asaas_account_status')
         .eq('id', userId)
         .maybeSingle();
 
@@ -46,6 +46,25 @@ export async function POST(request: Request) {
           { error: 'Sua conta está suspensa ou bloqueada pela moderação administrativa. Entre em contato com o suporte.' },
           { status: 403 }
         );
+      }
+
+      // R62: Parceiros (loja, motorista, fornecedor) não podem ficar online (active) sem conta Asaas aprovada
+      const userRole = String(currentDbUser?.role || auth.profile?.role || '').toLowerCase();
+      const isPartner = ['loja', 'motorista', 'fornecedor', 'partner'].includes(userRole);
+      const isTryingToGetOnline = status === 'active';
+
+      if (isPartner && isTryingToGetOnline) {
+        const asaasStatus = String(currentDbUser?.asaas_account_status || '').toUpperCase();
+        if (asaasStatus !== 'APPROVED') {
+          return NextResponse.json(
+            { 
+              error: 'Cadastro incompleto: sua conta bancária Asaas precisa estar aprovada (APPROVED) para que você possa ficar online e receber pedidos ou entregas.',
+              code: 'ASAAS_ACCOUNT_NOT_APPROVED',
+              asaasStatus: asaasStatus || 'PENDING_DOCUMENTS'
+            },
+            { status: 422 }
+          );
+        }
       }
     }
 

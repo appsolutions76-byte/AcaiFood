@@ -50,7 +50,7 @@ export interface PartnerDashboardLayoutProps {
   pixKeyInfo?: string;
   statusLabel: string;
   isOnline: boolean;
-  onToggleStatus: () => void;
+  onToggleStatus?: () => void;
   isRefreshing: boolean;
   onRefresh: () => void;
   onUpdateGPS?: () => void;
@@ -98,7 +98,32 @@ export function PartnerDashboardLayout({
   const [manualOpen, setManualOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isEditNameModalOpen, setIsEditNameModalOpen] = useState(false);
+  const [showIncompleteModal, setShowIncompleteModal] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  const asaasStatus = String(currentUser?.asaas_account_status || '').toUpperCase();
+  const isAsaasApproved = asaasStatus === 'APPROVED';
+  const effectiveIsOnline = isAsaasApproved ? isOnline : false;
+
+  const handleStatusToggle = () => {
+    if (!isAsaasApproved) {
+      setShowIncompleteModal(true);
+      return;
+    }
+    onToggleStatus?.();
+  };
+
+  const handleGoToAsaasCard = () => {
+    setShowIncompleteModal(false);
+    setTimeout(() => {
+      const el = document.getElementById('asaas-account-card');
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        el.classList.add('ring-4', 'ring-purple-500', 'transition-all');
+        setTimeout(() => el.classList.remove('ring-4', 'ring-purple-500'), 3000);
+      }
+    }, 150);
+  };
   const showToast = (msg: string) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(null), 3000);
@@ -178,6 +203,10 @@ export function PartnerDashboardLayout({
     'Entregador / Transporte';
 
   const rawPix = String(currentUser?.cpfCnpj || currentUser?.pixKey || pixKeyInfo || '').trim();
+
+  const statusBtnClass = !isAsaasApproved
+    ? 'bg-amber-500/15 text-amber-800 dark:text-amber-200 border border-amber-500/40 hover:bg-amber-500/25'
+    : (effectiveIsOnline ? themeClasses.statusBtnActive : themeClasses.statusBtnInactive);
   const formatMoney = (val?: number) => `R$ ${Number(val || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   return (
@@ -254,14 +283,12 @@ export function PartnerDashboardLayout({
 
                       {onToggleStatus && (
                         <button
-                          onClick={onToggleStatus}
-                          className={`px-3 py-1 rounded-full font-bold text-xs flex items-center gap-1.5 transition shadow-sm active:scale-95 cursor-pointer shrink-0 ${
-                            isOnline ? themeClasses.statusBtnActive : themeClasses.statusBtnInactive
-                          }`}
-                          title="Alternar status operacional"
+                          onClick={handleStatusToggle}
+                          className={`px-3 py-1 rounded-full font-bold text-xs flex items-center gap-1.5 transition shadow-sm active:scale-95 cursor-pointer shrink-0 ${statusBtnClass}`}
+                          title={!isAsaasApproved ? "Cadastro incompleto: clique para ver pendências" : "Alternar status operacional"}
                         >
-                          <Power size={13} />
-                          <span>{statusLabel}</span>
+                          {!isAsaasApproved ? <AlertTriangle size={13} className="text-amber-600 dark:text-amber-400" /> : <Power size={13} />}
+                          <span>{!isAsaasApproved ? 'Cadastro Incompleto (Offline)' : statusLabel}</span>
                         </button>
                       )}
 
@@ -411,14 +438,12 @@ export function PartnerDashboardLayout({
               <div className="flex items-center gap-1.5 shrink-0">
                 {onToggleStatus && (
                   <button
-                    onClick={onToggleStatus}
-                    className={`px-2 py-1 rounded-full font-bold text-[10px] flex items-center gap-1 transition shadow-xs active:scale-95 cursor-pointer ${
-                      isOnline ? themeClasses.statusBtnActive : themeClasses.statusBtnInactive
-                    }`}
-                    title="Alternar status operacional"
+                    onClick={handleStatusToggle}
+                    className={`px-2 py-1 rounded-full font-bold text-[10px] flex items-center gap-1 transition shadow-xs active:scale-95 cursor-pointer ${statusBtnClass}`}
+                    title={!isAsaasApproved ? "Cadastro incompleto: clique para ver pendências" : "Alternar status operacional"}
                   >
-                    <Power size={11} />
-                    <span>{isOnline ? 'Online' : 'Pausa'}</span>
+                    {!isAsaasApproved ? <AlertTriangle size={11} className="text-amber-600 dark:text-amber-400" /> : <Power size={11} />}
+                    <span>{!isAsaasApproved ? 'Incompleto' : (effectiveIsOnline ? 'Online' : 'Pausa')}</span>
                   </button>
                 )}
 
@@ -497,13 +522,11 @@ export function PartnerDashboardLayout({
                     <span className="text-[11px] font-bold text-zinc-600 dark:text-zinc-300">Status Operacional:</span>
                     {onToggleStatus && (
                       <button
-                        onClick={onToggleStatus}
-                        className={`px-2.5 py-1 rounded-full font-bold text-[10px] flex items-center gap-1 transition ${
-                          isOnline ? themeClasses.statusBtnActive : themeClasses.statusBtnInactive
-                        }`}
+                        onClick={handleStatusToggle}
+                        className={`px-2.5 py-1 rounded-full font-bold text-[10px] flex items-center gap-1 transition ${statusBtnClass}`}
                       >
-                        <Power size={11} />
-                        <span>{isOnline ? '🟢 Online' : '⏸️ Pausado'}</span>
+                        {!isAsaasApproved ? <AlertTriangle size={11} className="text-amber-600 dark:text-amber-400" /> : <Power size={11} />}
+                        <span>{!isAsaasApproved ? '⚠️ Incompleto (Offline)' : (effectiveIsOnline ? '🟢 Online' : '⏸️ Pausado')}</span>
                       </button>
                     )}
                   </div>
@@ -653,6 +676,29 @@ export function PartnerDashboardLayout({
 
         {/* Main Dashboard Container */}
         <main className="max-w-6xl mx-auto p-3 sm:p-6 space-y-4 pb-28 md:pb-12">
+          {!isAsaasApproved && (
+            <div
+              onClick={() => setShowIncompleteModal(true)}
+              className="bg-amber-500/10 border border-amber-500/30 p-3.5 rounded-2xl flex items-center justify-between gap-3 shadow-xs cursor-pointer hover:bg-amber-500/15 transition"
+            >
+              <div className="flex items-center gap-3">
+                <div className="p-2 bg-amber-500 text-white rounded-xl shadow-xs shrink-0">
+                  <AlertTriangle size={18} />
+                </div>
+                <div>
+                  <h4 className="font-extrabold text-xs text-amber-900 dark:text-amber-200">
+                    Você está Offline — Cadastro Incompleto
+                  </h4>
+                  <p className="text-[11px] text-amber-800/80 dark:text-amber-300/80">
+                    Sua conta bancária Asaas ainda não foi aprovada. Clique para concluir o cadastro e liberar seu acesso online.
+                  </p>
+                </div>
+              </div>
+              <span className="text-xs font-bold text-amber-700 dark:text-amber-300 underline shrink-0">
+                Ver pendências
+              </span>
+            </div>
+          )}
           <AsaasAccountStatusCard />
           <PartnerLinkedAccountsCard />
           {children}
@@ -676,13 +722,15 @@ export function PartnerDashboardLayout({
 
             {onToggleStatus ? (
               <button
-                onClick={onToggleStatus}
+                onClick={handleStatusToggle}
                 className={`flex flex-col items-center justify-center py-1 active:scale-95 transition cursor-pointer ${
-                  isOnline ? 'text-emerald-600 dark:text-emerald-400' : 'text-zinc-400'
+                  !isAsaasApproved 
+                    ? 'text-amber-600 dark:text-amber-400' 
+                    : (effectiveIsOnline ? 'text-emerald-600 dark:text-emerald-400' : 'text-zinc-400')
                 }`}
               >
-                <Power size={18} />
-                <span className="text-[10px] font-bold mt-0.5">{isOnline ? 'Online' : 'Pausado'}</span>
+                {!isAsaasApproved ? <AlertTriangle size={18} /> : <Power size={18} />}
+                <span className="text-[10px] font-bold mt-0.5">{!isAsaasApproved ? 'Incompleto' : (effectiveIsOnline ? 'Online' : 'Pausado')}</span>
               </button>
             ) : (
               <button
@@ -712,6 +760,67 @@ export function PartnerDashboardLayout({
             </button>
           </div>
         </nav>
+
+        {/* Modal de Cadastro Incompleto / Conta Asaas Pendente */}
+        {showIncompleteModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in duration-200">
+            <div className="bg-white dark:bg-zinc-900 border border-amber-200 dark:border-amber-900/60 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 relative">
+              <button
+                onClick={() => setShowIncompleteModal(false)}
+                className="absolute top-4 right-4 p-2 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 rounded-full hover:bg-zinc-100 dark:hover:bg-zinc-800 transition cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+
+              <div className="flex items-center gap-3">
+                <div className="p-3 bg-amber-500/15 text-amber-600 dark:text-amber-400 rounded-2xl shrink-0">
+                  <AlertTriangle size={24} />
+                </div>
+                <div>
+                  <h3 className="font-black text-lg text-zinc-900 dark:text-white">Cadastro Incompleto</h3>
+                  <p className="text-xs font-semibold text-amber-700 dark:text-amber-400">Conta Bancária Asaas Não Aprovada</p>
+                </div>
+              </div>
+
+              <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 rounded-2xl p-3.5 space-y-2 text-xs">
+                <p className="font-bold text-zinc-800 dark:text-zinc-200">
+                  Você permanece <span className="text-amber-700 dark:text-amber-400 font-extrabold uppercase">Offline</span> e não pode receber pedidos ou corridas no momento.
+                </p>
+                <p className="text-zinc-600 dark:text-zinc-400 leading-relaxed text-[11px]">
+                  Por exigência regulatória do Banco Central (Resoluções BCB nº 1/2020 e 80/2021) e para garantir a segurança dos repasses financeiros, seu perfil ou loja só pode operar online após o envio dos documentos obrigatórios e a aprovação pela instituição financeira Asaas.
+                </p>
+                <div className="pt-1 flex items-center gap-1.5 text-[11px] font-bold text-zinc-700 dark:text-zinc-300">
+                  <span>Situação atual:</span>
+                  <span className="px-2 py-0.5 bg-amber-200 dark:bg-amber-900/60 text-amber-900 dark:text-amber-200 rounded-md font-mono text-[10px]">
+                    {asaasStatus === 'NO_ACCOUNT' || !asaasStatus ? 'Conta não criada' : (
+                      asaasStatus === 'PENDING_DOCUMENTS' ? 'Documentos pendentes' : (
+                        asaasStatus === 'AWAITING_APPROVAL' ? 'Em análise pelo Asaas' : (
+                          asaasStatus === 'REJECTED' ? 'Documentos recusados' : asaasStatus
+                        )
+                      )
+                    )}
+                  </span>
+                </div>
+              </div>
+
+              <div className="space-y-2 pt-1">
+                <button
+                  onClick={handleGoToAsaasCard}
+                  className="w-full py-3 px-4 rounded-xl bg-purple-600 hover:bg-purple-700 active:scale-[0.98] text-white font-extrabold text-xs transition shadow-md shadow-purple-500/20 flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <span>Concluir Cadastro / Enviar Documentos</span>
+                  <ChevronRight size={16} />
+                </button>
+                <button
+                  onClick={() => setShowIncompleteModal(false)}
+                  className="w-full py-2.5 px-4 rounded-xl bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 font-bold text-xs transition cursor-pointer"
+                >
+                  Entendi, fazer isso mais tarde
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Floating Toast Notification */}
         {toastMsg && (
