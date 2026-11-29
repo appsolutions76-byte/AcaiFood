@@ -18,7 +18,10 @@ import {
   MessageCircle,
   Filter,
   ShieldAlert,
-  ArrowRight
+  ArrowRight,
+  Pencil,
+  Laptop,
+  Globe
 } from 'lucide-react';
 import { getAuthHeaders } from '@/store/useAppStore';
 
@@ -144,6 +147,25 @@ export function AdminPartnerFunnelSection() {
   const [customMessage, setCustomMessage] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
+  // Destino do WhatsApp: 'app' (App Desktop / whatsapp://) ou 'web' (WhatsApp Web reutilizando mesma aba)
+  const [waMode, setWaMode] = useState<'app' | 'web'>('app');
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const savedMode = localStorage.getItem('acaifood_admin_wa_destination');
+      if (savedMode === 'app' || savedMode === 'web') {
+        setWaMode(savedMode);
+      }
+    }
+  }, []);
+
+  const handleSetWaMode = (mode: 'app' | 'web') => {
+    setWaMode(mode);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('acaifood_admin_wa_destination', mode);
+    }
+  };
+
   const loadData = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -219,11 +241,21 @@ export function AdminPartnerFunnelSection() {
     setCustomMessage(generateWhatsAppMessage(partner));
   };
 
-  const handleSendWhatsApp = (phone: string, text: string) => {
+  const handleSendWhatsApp = (phone: string, text: string, forcedMode?: 'app' | 'web') => {
     const cleanPhone = phone.replace(/\D/g, '');
+    if (!cleanPhone) return;
     const fullPhone = cleanPhone.startsWith('55') ? cleanPhone : `55${cleanPhone}`;
-    const url = `https://wa.me/${fullPhone}?text=${encodeURIComponent(text)}`;
-    window.open(url, '_blank');
+    const mode = forcedMode || waMode;
+
+    if (mode === 'app') {
+      // Protocolo nativo whatsapp://send abre/foca direto no app WhatsApp Desktop no Windows
+      // e muda para a conversa do contato com a mensagem preparada SEM abrir novas abas no navegador
+      window.location.href = `whatsapp://send?phone=${fullPhone}&text=${encodeURIComponent(text)}`;
+    } else {
+      // No modo Web, reutiliza a mesma janela/aba com target fixo para não poluir o navegador com várias abas
+      const url = `https://web.whatsapp.com/send?phone=${fullPhone}&text=${encodeURIComponent(text)}`;
+      window.open(url, 'whatsapp_web_admin');
+    }
   };
 
   const handleCopyText = (id: string, text: string) => {
@@ -486,6 +518,52 @@ export function AdminPartnerFunnelSection() {
             ))}
           </select>
         </div>
+
+        {/* Seletor de Destino do WhatsApp */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2.5 border-t border-zinc-100 dark:border-zinc-800">
+          <div className="flex items-center gap-1.5 text-zinc-500 dark:text-zinc-400">
+            <MessageCircle size={14} className="text-emerald-500" />
+            <span className="font-extrabold text-[11px] text-zinc-700 dark:text-zinc-200">
+              Ao clicar no botão WhatsApp:
+            </span>
+            <span className="text-[10px] hidden sm:inline text-zinc-400">
+              (troca de contato e envia a mensagem sem acumular abas)
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1 bg-zinc-100 dark:bg-zinc-800/90 p-1 rounded-2xl w-fit">
+            <button
+              type="button"
+              onClick={() => handleSetWaMode('app')}
+              className={`px-3 py-1.5 rounded-xl font-extrabold text-[11px] transition flex items-center gap-1.5 cursor-pointer ${
+                waMode === 'app'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
+              }`}
+              title="Troca de usuário instantaneamente no aplicativo WhatsApp Desktop instalado no seu computador"
+            >
+              <Laptop size={13} />
+              <span>App Instalado (Desktop)</span>
+              <span className="text-[9px] bg-black/20 dark:bg-white/20 px-1.5 py-0.2 rounded-full font-bold">
+                Recomendado
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleSetWaMode('web')}
+              className={`px-3 py-1.5 rounded-xl font-extrabold text-[11px] transition flex items-center gap-1.5 cursor-pointer ${
+                waMode === 'web'
+                  ? 'bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 shadow-xs'
+                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
+              }`}
+              title="Abre no WhatsApp Web reutilizando a mesma aba do navegador para não poluir sua tela"
+            >
+              <Globe size={13} />
+              <span>WhatsApp Web (Mesma aba)</span>
+            </button>
+          </div>
+        </div>
       </div>
 
       {/* 4. Tabela de Parceiros */}
@@ -610,15 +688,30 @@ export function AdminPartnerFunnelSection() {
                         <div className="flex items-center justify-end gap-1.5">
                           {p.phone ? (
                             <>
+                              {/* Botão de Disparo Direto em 1 Clique */}
                               <button
-                                onClick={() => handleOpenWhatsAppModal(p)}
+                                onClick={() => handleSendWhatsApp(p.phone, generateWhatsAppMessage(p))}
                                 className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-extrabold text-[11px] transition flex items-center gap-1 cursor-pointer shadow-xs"
-                                title="Abrir mensagem pronta no WhatsApp"
+                                title={
+                                  waMode === 'app'
+                                    ? "Disparar direto no WhatsApp Desktop já instalado no seu PC (troca de conversa instantaneamente)"
+                                    : "Abrir no WhatsApp Web (reutilizando a mesma aba do navegador)"
+                                }
                               >
                                 <MessageCircle size={13} />
                                 <span>WhatsApp</span>
                               </button>
 
+                              {/* Editar / Personalizar texto antes de enviar */}
+                              <button
+                                onClick={() => handleOpenWhatsAppModal(p)}
+                                className="p-1.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 transition cursor-pointer"
+                                title="Editar mensagem antes de enviar"
+                              >
+                                <Pencil size={13} />
+                              </button>
+
+                              {/* Copiar mensagem pronta */}
                               <button
                                 onClick={() => handleCopyText(p.id, generateWhatsAppMessage(p))}
                                 className="p-1.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 transition cursor-pointer"
@@ -678,25 +771,58 @@ export function AdminPartnerFunnelSection() {
               />
             </div>
 
-            <div className="flex items-center justify-between gap-2 pt-2">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 pt-2 border-t border-zinc-100 dark:border-zinc-800">
               <button
+                type="button"
                 onClick={() => handleCopyText('modal', customMessage)}
-                className="px-4 py-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 font-bold text-xs transition flex items-center gap-1.5 cursor-pointer"
+                className="px-4 py-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 font-bold text-xs transition flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 {copiedId === 'modal' ? <Check size={14} className="text-emerald-500" /> : <Copy size={14} />}
                 <span>{copiedId === 'modal' ? 'Copiado!' : 'Copiar Texto'}</span>
               </button>
 
-              <button
-                onClick={() => {
-                  handleSendWhatsApp(modalPartner.phone, customMessage);
-                  setModalPartner(null);
-                }}
-                className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-extrabold text-xs transition shadow-md shadow-emerald-500/20 flex items-center gap-2 cursor-pointer"
-              >
-                <span>Enviar pelo WhatsApp</span>
-                <ExternalLink size={14} />
-              </button>
+              <div className="flex items-center gap-2">
+                {/* Opção secundária para alternar destino se quiser */}
+                {waMode === 'app' ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleSendWhatsApp(modalPartner.phone, customMessage, 'web');
+                      setModalPartner(null);
+                    }}
+                    className="px-3 py-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-600 dark:text-zinc-300 font-bold text-xs transition flex items-center justify-center gap-1 cursor-pointer"
+                    title="Enviar pelo WhatsApp Web reutilizando a mesma aba"
+                  >
+                    <Globe size={13} />
+                    <span>Via Web</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleSendWhatsApp(modalPartner.phone, customMessage, 'app');
+                      setModalPartner(null);
+                    }}
+                    className="px-3 py-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-600 dark:text-zinc-300 font-bold text-xs transition flex items-center justify-center gap-1 cursor-pointer"
+                    title="Enviar pelo WhatsApp Desktop instalado no PC"
+                  >
+                    <Laptop size={13} />
+                    <span>Via App Desktop</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleSendWhatsApp(modalPartner.phone, customMessage);
+                    setModalPartner(null);
+                  }}
+                  className="flex-1 sm:flex-initial px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-extrabold text-xs transition shadow-md shadow-emerald-500/20 flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  {waMode === 'app' ? <Laptop size={14} /> : <Globe size={14} />}
+                  <span>{waMode === 'app' ? 'Abrir no App Desktop' : 'Abrir no WhatsApp Web'}</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
