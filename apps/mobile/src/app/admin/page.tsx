@@ -34,6 +34,8 @@ const AdminReconciliationSection = dynamic(() => import("@/components/admin/Admi
 const AdminSimulatorTab = dynamic(() => import("@/components/admin/AdminSimulatorTab").then(m => m.AdminSimulatorTab), { ssr: false });
 const AdminArchitectureTab = dynamic(() => import("@/components/admin/AdminArchitectureTab").then(m => m.AdminArchitectureTab), { ssr: false });
 const ShareLandingModal = dynamic(() => import("@/components/ShareLandingModal").then(m => m.ShareLandingModal), { ssr: false });
+const AdminTempPasswordButton = dynamic(() => import("@/components/admin/AdminTempPasswordButton").then(m => m.AdminTempPasswordButton), { ssr: false });
+const AdminDocumentIssuesSection = dynamic(() => import("@/components/admin/AdminDocumentIssuesSection").then(m => m.AdminDocumentIssuesSection), { ssr: false });
 const AdminAccountLinksSection = dynamic(() => import("@/components/admin/AdminAccountLinksSection").then(m => m.AdminAccountLinksSection), { ssr: false });
 const AdminLiveMapSection = dynamic(() => import("@/components/admin/AdminLiveMapSection").then(m => m.AdminLiveMapSection), { ssr: false });
 const AdminFiscalCloseSection = dynamic(() => import("@/components/admin/AdminFiscalCloseSection").then(m => m.AdminFiscalCloseSection), { ssr: false });
@@ -3306,6 +3308,9 @@ function AdminDashboardContent() {
                             <td className="p-4 text-right">
                                 <div className="flex items-center justify-end gap-2">
                                     {u.role !== 'admin' && (
+                                        <AdminTempPasswordButton userId={u.id} userName={u.name} phone={u.telefone || (u as any).phone} />
+                                    )}
+                                    {u.role !== 'admin' && (
                                         <button onClick={() => { if(typeof store.updateUserStatus === 'function') { store.updateUserStatus(u.id, u.status === 'blocked' ? 'active' : 'blocked'); showToast(u.status === 'blocked' ? `🔓 Usuário ${u.name} desbloqueado` : `🚫 Usuário ${u.name} bloqueado`); } }} className={`px-2 py-1.5 text-[10px] font-bold rounded shadow-sm ${u.status === 'blocked' ? 'bg-blue-600 hover:bg-blue-700 text-white' : 'bg-red-50 text-red-700 hover:bg-red-100 border border-red-200'}`}>
                                             {u.status === 'blocked' ? '🔓 Desbloquear' : '🚫 Bloquear'}
                                         </button>
@@ -4522,6 +4527,7 @@ function AdminDashboardContent() {
         {activeTab === 'subcontas' && (
           <>
             <AdminComplianceSection showToast={showToast} showLegacy={showLegacy} view="subcontas" />
+            <AdminDocumentIssuesSection />
             <AdminAccountLinksSection show="links" />
           </>
         )}

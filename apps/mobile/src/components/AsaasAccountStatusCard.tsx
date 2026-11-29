@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { useAppStore } from '@/store/useAppStore';
 import { ExternalLink, FileText, CheckCircle2, Clock, AlertTriangle, ShieldCheck, Upload } from 'lucide-react';
 import { getAuthHeaders, supabase } from '@/lib/supabase';
+import { cpfCnpjErrorMessage, formatCpfCnpj, isValidCpfCnpj } from '@/lib/document';
 
 // "Minha conta Asaas": abertura da subconta com dados reais (cl. 8.2.3), envio de
 // documentos pelo fluxo do Asaas (onboardingUrl) ou upload, e situação da conta.
@@ -54,10 +55,15 @@ export function AsaasAccountStatusCard() {
     cpfCnpjInput: ''
   });
 
-  const cpfCnpjSaved = onlyDigits(currentUser?.cpfCnpj);
+  // R59: o CPF/CNPJ do perfil vem de get_my_profile_json (a lista de usuários em memória não o traz).
+  const [profileDoc, setProfileDoc] = useState<string>('');
+  const [profileLoaded, setProfileLoaded] = useState(false);
+  const storeDoc = onlyDigits(currentUser?.cpfCnpj);
+  const cpfCnpjSaved = isValidCpfCnpj(storeDoc) ? storeDoc : (isValidCpfCnpj(profileDoc) ? profileDoc : '');
+  const savedDocInvalid = !cpfCnpjSaved && !!(storeDoc || profileDoc);
   const cpfCnpj = cpfCnpjSaved || onlyDigits(form.cpfCnpjInput);
   const isCnpj = cpfCnpj.length === 14;
-  const needsCpf = !cpfCnpjSaved || (cpfCnpjSaved.length !== 11 && cpfCnpjSaved.length !== 14);
+  const needsCpf = profileLoaded && !cpfCnpjSaved;
 
   const fetchDocStatus = async (resync = false) => {
     if (!currentUser?.id) return;
@@ -120,7 +126,15 @@ export function AsaasAccountStatusCard() {
   useEffect(() => {
     if (!currentUser?.id) return;
     supabase.rpc('get_my_profile_json').then(({ data }: any) => {
+      setProfileLoaded(true);
       if (!data) return;
+      const doc = onlyDigits(data.cpf_cnpj);
+      setProfileDoc(doc);
+      if (isValidCpfCnpj(doc)) {
+        useAppStore.setState((state: any) => ({
+          currentUser: state.currentUser && state.currentUser.id === data.id ? { ...state.currentUser, cpfCnpj: doc } : state.currentUser
+        }));
+      }
       setForm(f => ({
         ...f,
         birthDate: data.birth_date || f.birthDate,
@@ -140,19 +154,11 @@ export function AsaasAccountStatusCard() {
   const handleOpenSubaccount = async (e: React.FormEvent) => {
     e.preventDefault();
     const income = Number(String(form.monthlyIncome).replace(',', '.'));
-    if (!cpfCnpj || (cpfCnpj.length !== 11 && cpfCnpj.length !== 14)) {
-      setMessage('Informe um CPF (11 dígitos) ou CNPJ (14 dígitos) válido.');
+    // R59: confere os dígitos aqui; quem grava o CPF/CNPJ no perfil é o servidor (/api/asaas/subaccount)
+    const docError = cpfCnpjErrorMessage(cpfCnpj);
+    if (docError) {
+      setMessage(docError);
       return;
-    }
-    // Se o CPF/CNPJ foi digitado agora (não existia no perfil), salva no banco antes de abrir a conta
-    if (needsCpf && cpfCnpj) {
-      try {
-        const { error } = await supabase.from('users').update({ cpf_cnpj: cpfCnpj }).eq('id', currentUser.id);
-        if (error) { setMessage('Não foi possível salvar o CPF/CNPJ. Tente novamente.'); return; }
-        useAppStore.setState((state: any) => ({
-          currentUser: state.currentUser ? { ...state.currentUser, cpfCnpj } : state.currentUser
-        }));
-      } catch { setMessage('Erro ao salvar CPF/CNPJ.'); return; }
     }
     if (isNaN(income) || income < 100) {
       setMessage(isCnpj ? 'Informe o faturamento mensal (mínimo R$ 100).' : 'Informe sua renda mensal (mínimo R$ 100).');
@@ -188,6 +194,10 @@ export function AsaasAccountStatusCard() {
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data?.success) {
+        setProfileDoc(cpfCnpj);
+        useAppStore.setState((state: any) => ({
+          currentUser: state.currentUser ? { ...state.currentUser, cpfCnpj } : state.currentUser
+        }));
         setMessage('Conta de pagamento aberta. Em alguns segundos aparece aqui o botão para enviar o documento e a selfie: envie agora para a análise começar.');
         // O Asaas recomenda aguardar ~15 s antes de consultar os documentos da subconta nova
         setTimeout(() => fetchDocStatus(false), 15000);
@@ -272,9 +282,12 @@ export function AsaasAccountStatusCard() {
                 maxLength={18}
                 className={input}
                 value={form.cpfCnpjInput}
-                onChange={e => setForm({ ...form, cpfCnpjInput: e.target.value })}
+                onChange={e => setForm({ ...form, cpfCnpjInput: formatCpfCnpj(e.target.value) })}
                 placeholder="Somente números: 000.000.000-00 ou 00.000.000/0001-00"
               />
+              {savedDocInvalid && (
+                <p className="text-[10px] font-bold text-red-600 dark:text-red-400 mt-0.5">O CPF/CNPJ do seu cadastro está incompleto ou com números errados. Digite o correto para continuar.</p>
+              )}
               <p className="text-[10px] text-amber-700 dark:text-amber-400 mt-0.5">Use seus dados reais — enviados ao Asaas e ao Banco Central.</p>
             </div>
           )}

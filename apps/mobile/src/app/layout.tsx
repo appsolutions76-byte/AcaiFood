@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { TermsAcceptanceGate } from "@/components/TermsAcceptanceGate";
+import { ForcePasswordChangeGate } from "@/components/ForcePasswordChangeGate";
 import { ServiceWorkerRegister } from "@/components/ServiceWorkerRegister";
 
 export const viewport: Viewport = {
@@ -67,6 +68,7 @@ export default function RootLayout({
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
           {children}
           <TermsAcceptanceGate />
+          <ForcePasswordChangeGate />
           <ServiceWorkerRegister />
         </ThemeProvider>
       </body>

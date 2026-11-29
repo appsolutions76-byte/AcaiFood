@@ -7,6 +7,7 @@ import { logAdminAction } from '@/lib/adminAudit';
 import { loadSubaccountUser, countOpenWithdrawals, closeSubaccountInAsaas, unlinkSubaccount } from '@/lib/asaasSubaccountClose';
 import { logAsaasRequest } from '@/lib/asaasRequestLog';
 import { cleanDoc, maskEmail } from '@/lib/accountGroup';
+import { cpfCnpjErrorMessage, isValidCpfCnpj, onlyDocDigits } from '@/lib/document';
 
 export const dynamic = 'force-dynamic';
 
@@ -80,6 +81,12 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'CPF deve conter 11 dígitos ou CNPJ 14 dígitos válidos' }, { status: 400 });
     }
 
+    // R59: confere os dígitos verificadores antes de chegar ao Asaas
+    const docError = cpfCnpjErrorMessage(cleanCpfCnpj);
+    if (docError) {
+      return NextResponse.json({ error: docError }, { status: 400 });
+    }
+
     // Celular obrigatório no POST /v3/accounts (DDD + número)
     const mobileDigits = cleanPhone.startsWith('55') && cleanPhone.length >= 12 ? cleanPhone.slice(2) : cleanPhone;
     if (mobileDigits.length !== 10 && mobileDigits.length !== 11) {
@@ -141,6 +148,48 @@ export async function POST(request: Request) {
 
     if (!isAdmin && callerId !== userId) {
       return NextResponse.json({ error: 'Você só pode vincular uma subconta ao seu próprio perfil de usuário.' }, { status: 403 });
+    }
+
+    // R59: o app não grava CPF/CNPJ direto no banco (bloqueado desde a R12). Aqui, com a
+    // chave de servidor, o CPF/CNPJ é salvo apenas se o perfil ainda não tem um válido e
+    // ainda não existe subconta Asaas. Um CPF/CNPJ válido já cadastrado nunca é trocado.
+    {
+      const { data: docRow, error: docReadErr } = await supabase
+        .from('users')
+        .select('cpf_cnpj, pix_key, asaas_account_id')
+        .eq('id', userId)
+        .maybeSingle();
+      if (docReadErr || !docRow) {
+        return NextResponse.json({ error: 'Não foi possível ler o seu cadastro. Tente novamente.' }, { status: 500 });
+      }
+      const storedDoc = onlyDocDigits(docRow.cpf_cnpj);
+      if (isValidCpfCnpj(storedDoc)) {
+        if (storedDoc !== cleanCpfCnpj) {
+          return NextResponse.json(
+            { error: 'O CPF/CNPJ informado é diferente do que está no seu cadastro. Para trocar, fale com o suporte.' },
+            { status: 400 }
+          );
+        }
+      } else if (docRow.asaas_account_id && !isAdmin) {
+        return NextResponse.json(
+          { error: 'Sua conta de pagamento já existe. Para corrigir o CPF/CNPJ, fale com o suporte.' },
+          { status: 409 }
+        );
+      } else {
+        const storedPix = onlyDocDigits(docRow.pix_key);
+        const docUpdate: Record<string, string> = { cpf_cnpj: cleanCpfCnpj };
+        // A chave Pix dos parceiros é o próprio CPF/CNPJ: preenche se estiver vazia ou se era o documento antigo
+        if (!storedPix || (storedDoc && storedPix === storedDoc)) docUpdate.pix_key = cleanCpfCnpj;
+        const { error: docSaveErr } = await supabase.from('users').update(docUpdate).eq('id', userId);
+        if (docSaveErr) {
+          console.error('[Subaccount] Falha ao salvar CPF/CNPJ:', docSaveErr.message);
+          return NextResponse.json({ error: 'Não foi possível salvar o CPF/CNPJ. Tente novamente.' }, { status: 500 });
+        }
+        await logAsaasRequest({
+          userId, action: 'CPF_CNPJ_SAVED_BY_SERVER',
+          responseBody: { hadPrevious: !!storedDoc, pixKeyUpdated: !!docUpdate.pix_key }
+        });
+      }
     }
 
     // R32 (M6): o Asaas cobra a abertura de cada subconta. No cadastro só guardamos os dados;

@@ -6,6 +6,7 @@ import { PartnerManualModal } from "@/components/PartnerManualModal";
 import { SeloAsaas } from "@/components/SeloAsaas";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { getAuthHeaders, supabase } from "@/lib/supabase";
+import { cpfCnpjErrorMessage, formatCpfCnpj } from "@/lib/document";
 import { Role, useAppStore, User } from "@/store/useAppStore";
 import {
   ArrowRight,
@@ -243,15 +244,35 @@ function CadastroForm() {
 
     const cleanCpf = cpfCnpj.replace(/\D/g, "");
     const cleanCep = cep.replace(/\D/g, "");
+    const cleanName = name.trim().replace(/\s+/g, " ");
+    const cleanEmail = email.trim().toLowerCase();
 
-    if (role !== "cliente") {
-      if (!cleanCpf || (cleanCpf.length !== 11 && cleanCpf.length !== 14)) {
+    // R59: dados básicos conferidos ANTES de criar o login (evita conta de login sem perfil)
+    if (cleanName.length < 3) {
+      alert("Informe o seu nome completo.");
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      alert("Informe um e-mail válido (ex.: nome@gmail.com).");
+      return;
+    }
+    if (password.length < 6) {
+      alert("A senha precisa ter pelo menos 6 caracteres.");
+      return;
+    }
+    if (role !== "cliente" || cleanCpf) {
+      const docError = cpfCnpjErrorMessage(cleanCpf);
+      if (docError) {
         alert(
-          "Para parceiros, o preenchimento de um CPF (11 dígitos) ou CNPJ (14 dígitos) válido é obrigatório. Ele será utilizado como sua Chave Pix oficial de recebimento de repasses (mesma titularidade).",
+          role !== "cliente"
+            ? `${docError} O CPF/CNPJ é obrigatório para parceiros: ele é a sua chave Pix de recebimento (mesma titularidade).`
+            : docError,
         );
         return;
       }
+    }
 
+    if (role !== "cliente") {
       if (!cleanCep || cleanCep.length !== 8) {
         alert(
           "Informe um CEP válido com 8 dígitos para a conformidade da sua subconta bancária.",
@@ -308,9 +329,6 @@ function CadastroForm() {
           return;
         }
       }
-    } else if (cleanCpf && cleanCpf.length !== 11 && cleanCpf.length !== 14) {
-      alert("O CPF deve possuir 11 dígitos ou o CNPJ 14 dígitos válidos.");
-      return;
     }
 
     setIsLocating(true);
@@ -345,8 +363,8 @@ function CadastroForm() {
 
       const data: any = {
         role,
-        name,
-        email,
+        name: cleanName,
+        email: cleanEmail,
         password,
         telefone,
         endereco,
@@ -393,8 +411,8 @@ function CadastroForm() {
           body: JSON.stringify({
             role,
             city: cidade,
-            name,
-            email,
+            name: cleanName,
+            email: cleanEmail,
             cpfCnpj: cleanCpf,
             phone: telefone,
           }),
@@ -1218,11 +1236,14 @@ function CadastroForm() {
                   <input
                     type="text"
                     required
+                    inputMode="numeric"
+                    maxLength={18}
                     value={cpfCnpj}
                     onChange={(e) => {
-                      setCpfCnpj(e.target.value);
+                      const masked = formatCpfCnpj(e.target.value);
+                      setCpfCnpj(masked);
                       if (role !== "cliente")
-                        setPixKey(e.target.value.replace(/\D/g, ""));
+                        setPixKey(masked.replace(/\D/g, ""));
                     }}
                     placeholder="000.000.000-00 ou 00.000.000/0000-00"
                     className="mt-1 block w-full border border-zinc-300 dark:border-zinc-700 rounded-xl p-3 bg-zinc-50 dark:bg-zinc-800 dark:text-white focus:ring-purple-500 focus:border-purple-500 outline-none"
@@ -1477,6 +1498,8 @@ function CadastroForm() {
                   <input
                     type="password"
                     required
+                    minLength={6}
+                    autoComplete="new-password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     className="mt-1 block w-full border border-zinc-300 dark:border-zinc-700 rounded-xl p-3 bg-zinc-50 dark:bg-zinc-800 dark:text-white focus:ring-purple-500 focus:border-purple-500 outline-none"

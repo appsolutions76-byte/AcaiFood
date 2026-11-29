@@ -4,6 +4,7 @@ import { persist } from 'zustand/middleware';
 
 import { supabase } from '@/lib/supabase';
 import { validateCpfCnpjDigits } from '@/lib/pix';
+import { cpfCnpjErrorMessage } from '@/lib/document';
 import { initAudioUnlock, playNewOrderChime, playDeliveryAlertTone } from '@/lib/soundAlerts';
 
 // R37 (segurança): chaves/segredos que NUNCA podem ficar no estado do app, no
@@ -588,7 +589,6 @@ interface AppState {
   fetchAllUsers: (force?: boolean) => Promise<void>;
   setupRealtime: (userId: string) => void;
   clearData: (password?: string) => Promise<void>;
-  updateUserPixKey: (userId: string, pixKey: string) => Promise<void>;
   updateUserName: (userId: string, name: string) => Promise<void>;
   markPayoutDone: (orderIds: string[], role: 'seller' | 'driver', partnerId?: string) => Promise<void>;
   rateDriver: (orderId: string, rating: number, comment?: string) => Promise<void>;
@@ -743,7 +743,7 @@ export const useAppStore = create<AppState>()(
       },
 
       loginWithCredentials: async (email, pass) => {
-        const { data: authData, error } = await supabase.auth.signInWithPassword({ email, password: pass });
+        const { data: authData, error } = await supabase.auth.signInWithPassword({ email: String(email || '').trim().toLowerCase(), password: pass });
         if (error || !authData.user) {
           console.error("Login Error:", error);
           return false;
@@ -833,11 +833,37 @@ export const useAppStore = create<AppState>()(
       },
 
       registerUser: async (data) => {
+        // R59: tudo que pode recusar o cadastro é conferido ANTES de criar o login no Supabase Auth.
+        // Antes, um CPF inválido era recusado depois do signUp e deixava um login sem perfil.
+        const cleanEmail = String(data.email || '').trim().toLowerCase();
+        const cleanedCpfCnpj = data.cpfCnpj ? String(data.cpfCnpj).replace(/\D/g, '') : null;
+        const isPartnerRole = data.role === 'loja' || data.role === 'fornecedor' || data.role === 'motorista';
+
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+          alert("Informe um e-mail válido (ex.: nome@gmail.com).");
+          return null;
+        }
+        // R59: sem senha padrão — antes, senha vazia virava "123456"
+        if (!data.password || String(data.password).length < 6) {
+          alert("A senha precisa ter pelo menos 6 caracteres.");
+          return null;
+        }
+        // R58/R59 — Dígitos verificadores pelo validador único (lib/document). Sem checagem de
+        // CPF/CNPJ repetido: o navegador não lê cpf_cnpj (R16) e o mesmo documento pode ter
+        // várias contas no app (R47).
+        if (cleanedCpfCnpj || isPartnerRole) {
+          const docError = cpfCnpjErrorMessage(cleanedCpfCnpj);
+          if (docError) {
+            alert(docError);
+            return null;
+          }
+        }
+
         await supabase.auth.signOut(); // Wipe any stale sessions from localStorage
 
         const signUpRes = await supabase.auth.signUp({
-          email: data.email || '',
-          password: data.password || '123456',
+          email: cleanEmail,
+          password: String(data.password),
         });
         let authData = signUpRes.data;
         const authError = signUpRes.error;
@@ -848,8 +874,8 @@ export const useAppStore = create<AppState>()(
 
           if (isAlreadyRegistered) {
             const { data: signInData } = await supabase.auth.signInWithPassword({
-              email: data.email || '',
-              password: data.password || '123456',
+              email: cleanEmail,
+              password: String(data.password),
             });
 
             if (signInData?.user) {
@@ -876,7 +902,7 @@ export const useAppStore = create<AppState>()(
           return null;
         }
 
-        const newUser: User = { ...data, id: authData.user.id };
+        const newUser: User = { ...data, email: cleanEmail, id: authData.user.id };
         
         // Insert into public.users
         const dbRole = newUser.role === 'loja' ? 'PARTNER' : 
@@ -887,55 +913,6 @@ export const useAppStore = create<AppState>()(
                             newUser.veiculo === 'Caminhão' ? 'TRUCK' : 
                             newUser.veiculo === 'Caçamba' ? 'DUMP_TRUCK' : null;
 
-        const cleanedCpfCnpj = newUser.cpfCnpj ? newUser.cpfCnpj.replace(/\D/g, '') : null;
-
-        // R58 — Validação de dígitos verificadores CPF/CNPJ
-        const validarCPF = (cpf: string): boolean => {
-          if (cpf.length !== 11 || /^(\d)\1+$/.test(cpf)) return false;
-          let soma = 0;
-          for (let i = 0; i < 9; i++) soma += parseInt(cpf[i]) * (10 - i);
-          let r = (soma * 10) % 11;
-          if (r === 10 || r === 11) r = 0;
-          if (r !== parseInt(cpf[9])) return false;
-          soma = 0;
-          for (let i = 0; i < 10; i++) soma += parseInt(cpf[i]) * (11 - i);
-          r = (soma * 10) % 11;
-          if (r === 10 || r === 11) r = 0;
-          return r === parseInt(cpf[10]);
-        };
-        const validarCNPJ = (cnpj: string): boolean => {
-          if (cnpj.length !== 14 || /^(\d)\1+$/.test(cnpj)) return false;
-          const calc = (n: string, pesos: number[]) => {
-            let s = 0;
-            for (let i = 0; i < pesos.length; i++) s += parseInt(n[i]) * pesos[i];
-            const r = s % 11;
-            return r < 2 ? 0 : 11 - r;
-          };
-          const d1 = calc(cnpj, [5,4,3,2,9,8,7,6,5,4,3,2]);
-          if (d1 !== parseInt(cnpj[12])) return false;
-          const d2 = calc(cnpj, [6,5,4,3,2,9,8,7,6,5,4,3,2]);
-          return d2 === parseInt(cnpj[13]);
-        };
-        if (cleanedCpfCnpj) {
-          if (cleanedCpfCnpj.length === 11 && !validarCPF(cleanedCpfCnpj)) {
-            alert("CPF inválido. Verifique os dígitos e tente novamente.");
-            return null;
-          }
-          if (cleanedCpfCnpj.length === 14 && !validarCNPJ(cleanedCpfCnpj)) {
-            alert("CNPJ inválido. Verifique os dígitos e tente novamente.");
-            return null;
-          }
-          // R58 — Verifica CPF/CNPJ duplicado antes de inserir
-          const { data: cpfExiste } = await supabase
-            .from('users')
-            .select('id')
-            .eq('cpf_cnpj', cleanedCpfCnpj)
-            .maybeSingle();
-          if (cpfExiste) {
-            alert("Este CPF/CNPJ já está cadastrado na plataforma. Se você já tem uma conta, faça login. Se precisar de ajuda, entre em contato com o suporte.");
-            return null;
-          }
-        }
 
         // Trava de Vagas e Custo: Determina se o parceiro tem vaga gratuita ou taxa comercial
         let isFreePartner = true;
@@ -990,10 +967,13 @@ export const useAppStore = create<AppState>()(
           console.error("DB Insert Error:", dbError);
           // R58 — Mensagens amigáveis em português
           const msg = dbError.message || '';
-          if (msg.includes('duplicate') || msg.includes('unique') || msg.includes('cpf_cnpj')) {
-            alert("Este CPF/CNPJ já está cadastrado na plataforma. Se você já tem uma conta, faça login. Se precisar de ajuda, entre em contato com o suporte.");
-          } else if (msg.includes('email')) {
+          // R59: o mesmo CPF/CNPJ pode ter várias contas (R47) — não culpar o CPF por qualquer erro
+          if (msg.includes('CPF/CNPJ inválido')) {
+            alert("CPF/CNPJ inválido. Confira os números e tente novamente.");
+          } else if ((msg.includes('duplicate') || msg.includes('unique')) && msg.includes('email')) {
             alert("Este e-mail já está cadastrado. Por favor, faça login ou utilize outro e-mail.");
+          } else if (msg.includes('duplicate') || msg.includes('unique')) {
+            alert("Já existe um cadastro com estes dados. Faça login ou fale com o suporte.");
           } else {
             alert("Não foi possível salvar seu cadastro. Verifique sua conexão e tente novamente. Se o problema persistir, entre em contato com o suporte.");
           }
@@ -1027,7 +1007,8 @@ export const useAppStore = create<AppState>()(
 
         // Se for parceiro ou fornecedor, cria vitrine e sub-conta Asaas automaticamente
         if (dbRole === 'PARTNER' || dbRole === 'SUPPLIER') {
-            await supabase.from('storefronts').insert({
+            // R60: confere se a vitrine foi criada; tenta de novo uma vez (falha de rede no cadastro)
+            const storefrontPayload = {
                 partner_id: newUser.id,
                 store_name: newUser.name,
                 frete_subsidy_pct: newUser.freteSubsidyPct || 0,
@@ -1035,7 +1016,14 @@ export const useAppStore = create<AppState>()(
                 price_b2c_popular: newUser.priceB2C?.popular,
                 price_b2c_medio: newUser.priceB2C?.medio,
                 price_b2c_grosso: newUser.priceB2C?.grosso
-            });
+            };
+            for (let attempt = 0; attempt < 2; attempt++) {
+                const { error: sfErr } = await supabase.from('storefronts').insert(storefrontPayload);
+                // Já existe (partner_id é único) = vitrine criada numa tentativa anterior
+                if (!sfErr || String(sfErr.code) === '23505') break;
+                console.error(`[Cadastro] Falha ao criar a vitrine (tentativa ${attempt + 1}):`, sfErr.message);
+                if (attempt === 0) await new Promise(r => setTimeout(r, 800));
+            }
 
             // A subconta Asaas NÃO é criada aqui: o cadastro registra primeiro os aceites
             // (cl. 8.2.4) e só então chama /api/asaas/subaccount com os dados de KYC.
@@ -1779,11 +1767,12 @@ export const useAppStore = create<AppState>()(
         if (!state.currentUser) return;
         const cleaned = cpfCnpj.replace(/\D/g, '');
         const updatedUser = { ...state.currentUser, cpfCnpj: cleaned };
+        // R59: só guarda na memória do app. O banco não aceita gravar cpf_cnpj pelo navegador (R12):
+        // o CPF/CNPJ do comprador é salvo pelo servidor no checkout (/api/asaas/checkout).
         set({
           users: { ...state.users, [state.currentUser.id]: updatedUser },
           currentUser: updatedUser
         });
-        await supabase.from('users').update({ cpf_cnpj: cleaned }).eq('id', state.currentUser.id);
       },
 
       updateUserStatus: async (userId, targetStatus) => {
@@ -2588,9 +2577,7 @@ export const useAppStore = create<AppState>()(
               currentUser: updatedUser,
               users: { ...state.users, [currentUser.id]: updatedUser }
             }));
-            if (currentUser.id) {
-              supabase.from('users').update({ cpf_cnpj: userCpfCnpj }).eq('id', currentUser.id).then();
-            }
+            // R59: o CPF/CNPJ do comprador é salvo pelo servidor em /api/asaas/checkout (o app não grava cpf_cnpj — R12)
           } else {
             return {
               error: 'Por favor, informe seu CPF para gerar o Pix registrado no Banco Central.'
@@ -3597,32 +3584,7 @@ export const useAppStore = create<AppState>()(
 
       setClearPassword: (pwd: string) => set({ clearPassword: pwd }),
 
-      updateUserPixKey: async (userId: string, pixKey: string) => {
-         const cleanPix = pixKey.replace(/\D/g, '').trim();
-         if (!cleanPix || (cleanPix.length !== 11 && cleanPix.length !== 14)) {
-            throw new Error("A Chave Pix obrigatória deve ser um CPF (11 dígitos) ou CNPJ (14 dígitos) válido do titular conforme normas do Banco Central.");
-         }
-         try {
-            const { error } = await supabase.from('users').update({ pix_key: cleanPix, cpf_cnpj: cleanPix }).eq('id', userId);
-            if (error) throw error;
-            set((state) => ({
-               currentUser: state.currentUser && state.currentUser.id === userId ? { ...state.currentUser, pixKey: cleanPix, pix_key: cleanPix, cpfCnpj: cleanPix } : state.currentUser,
-               users: {
-                  ...state.users,
-                  [userId]: {
-                     ...state.users[userId],
-                     pixKey: cleanPix,
-                     pix_key: cleanPix,
-                     cpfCnpj: cleanPix
-                  }
-               }
-            }));
-         } catch (e: any) {
-            console.error("Erro ao atualizar Chave Pix:", e);
-            throw e;
-         }
-      },
-
+      // R59: removido updateUserPixKey (sem uso; gravava pix_key/cpf_cnpj pelo navegador, o que o banco bloqueia — R12)
       updateUserName: async (userId: string, name: string) => {
          const cleanName = name.trim();
          if (!cleanName) return;

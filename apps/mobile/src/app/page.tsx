@@ -16,6 +16,7 @@ import { SupportChatButton } from "@/components/SupportChatButton";
 import { AsaasPartnerBadge } from "@/components/AsaasPartnerBadge";
 import { AppSolutionsBrandCard } from "@/components/AppSolutionsBrandCard";
 import { validateCpfCnpjDigits } from "@/lib/pix";
+import { formatCpfCnpj } from "@/lib/document";
 import { OrderTimelineBadges } from "@/components/OrderTimelineBadges";
 import { RefundInfo } from "@/components/RefundInfo";
 import dynamic from "next/dynamic";
@@ -2787,8 +2788,10 @@ export default function StorefrontPage() {
                           <input
                             type="text"
                             placeholder="000.000.000-00"
+                            inputMode="numeric"
+                            maxLength={18}
                             value={guestCpf}
-                            onChange={e => setGuestCpf(e.target.value)}
+                            onChange={e => setGuestCpf(formatCpfCnpj(e.target.value))}
                             className="w-full text-xs p-2.5 rounded-lg border border-purple-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 outline-none focus:border-purple-500 font-medium text-zinc-800 dark:text-white"
                           />
                         </div>
@@ -3007,8 +3010,10 @@ export default function StorefrontPage() {
                 <input 
                   type="text" 
                   required 
-                  value={cpfInputValue} 
-                  onChange={e => setCpfInputValue(e.target.value)} 
+                  inputMode="numeric"
+                  maxLength={18}
+                  value={formatCpfCnpj(cpfInputValue)} 
+                  onChange={e => setCpfInputValue(formatCpfCnpj(e.target.value))} 
                   placeholder="000.000.000-00" 
                   className="w-full p-3 bg-zinc-50 dark:bg-zinc-800 border border-zinc-300 dark:border-zinc-700 rounded-xl outline-none focus:ring-2 focus:ring-purple-500 dark:text-white font-mono text-sm" 
                 />
