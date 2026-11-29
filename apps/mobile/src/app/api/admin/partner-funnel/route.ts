@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
 import { authorizeRequest, unauthorizedResponse } from '@/lib/apiAuth';
 import { getFounderQuotaStatus, isStoreRole, isCourierRole } from '@/lib/founderQuota';
+import { getAsaasApiKey, getAsaasBaseUrl } from '@/lib/asaasConfig';
 
 export const dynamic = 'force-dynamic';
 
@@ -56,11 +57,46 @@ export async function GET(request: Request) {
 
     const partnerList = users || [];
 
-    // 2. Buscar status geral de cotas de fundadores
-    const quota = await getFounderQuotaStatus().catch(() => null);
-    const activationEnabled = quota?.activationEnabled ?? true;
+    // 2. Consultar cobranças reais de ativação no Asaas (ACTIVATE_...)
+    const apiKey = await getAsaasApiKey();
+    const baseUrl = getAsaasBaseUrl(apiKey);
 
-    // 3. Processar cada parceiro e categorizar no funil
+    const paidUserIds = new Set<string>();
+    const pendingUserIds = new Set<string>();
+    const paidCpfs = new Set<string>();
+    const pendingCpfs = new Set<string>();
+
+    if (apiKey) {
+      try {
+        const asaasRes = await fetch(`${baseUrl}/payments?limit=100`, {
+          headers: { 'access_token': apiKey },
+          cache: 'no-store'
+        });
+        if (asaasRes.ok) {
+          const asaasData = await asaasRes.json();
+          const payments = asaasData.data || [];
+          for (const p of payments) {
+            const ref = String(p.externalReference || '');
+            const isReceived = p.status === 'RECEIVED' || p.status === 'CONFIRMED';
+            const isPending = p.status === 'PENDING';
+
+            if (ref.startsWith('ACTIVATE_CPF_')) {
+              const cleanCpf = ref.replace('ACTIVATE_CPF_', '').replace(/\D/g, '');
+              if (isReceived) paidCpfs.add(cleanCpf);
+              else if (isPending) pendingCpfs.add(cleanCpf);
+            } else if (ref.startsWith('ACTIVATE_')) {
+              const uid = ref.replace('ACTIVATE_', '').trim();
+              if (isReceived) paidUserIds.add(uid);
+              else if (isPending) pendingUserIds.add(uid);
+            }
+          }
+        }
+      } catch (err) {
+        console.warn('[API /api/admin/partner-funnel] Erro ao consultar pagamentos Asaas:', err);
+      }
+    }
+
+    // 3. Processar cada parceiro e categorizar no funil com exatidão matemática
     let countPaidIncomplete = 0;
     let countPendingDocs = 0;
     let countAwaitingApproval = 0;
@@ -87,76 +123,63 @@ export async function GET(request: Request) {
 
       const asaasStatus = String(u.asaas_account_status || (u.asaas_account_id ? 'PENDING_DOCUMENTS' : 'NO_ACCOUNT')).toUpperCase();
 
-      // Ativação: pago direto por Pix, carteira existente, ou enquadrado na cota gratuita de fundador
+      // Ativação: apuração REAL baseada em cobranças Asaas
+      const hasPaidPix = paidUserIds.has(u.id) || (hasCpfCnpj && paidCpfs.has(rawDoc));
+      const hasPendingPix = !hasPaidPix && (pendingUserIds.has(u.id) || (hasCpfCnpj && pendingCpfs.has(rawDoc)));
+
       let isActivationPaid = false;
       let activationMethod: 'PAID' | 'FOUNDER_FREE' | 'PENDING' = 'PENDING';
 
-      if (!activationEnabled) {
-        // Ativação desativada na plataforma = todos são isentos
-        isActivationPaid = true;
-        activationMethod = 'FOUNDER_FREE';
-      } else if (Boolean(u.asaas_wallet_id) || asaasStatus === 'APPROVED') {
-        // Já possui carteira Asaas ou conta aprovada
+      if (hasPaidPix) {
+        // Pagou comprovadamente a taxa de R$ 15 via Pix no Asaas
         isActivationPaid = true;
         activationMethod = 'PAID';
+      } else if (hasPendingPix) {
+        // Cobrança Pix de R$ 15 foi gerada e está pendente
+        isActivationPaid = false;
+        activationMethod = 'PENDING';
       } else {
-        // Avaliar se este parceiro foi coberto pela cota gratuita na praça dele
-        const cityQuota = quota?.cityBreakdown?.find((c: any) => 
-          c.normalizedCity === String(u.cidade || '').toLowerCase().trim()
-        );
-
-        if (cityQuota) {
-          const storeLimit = cityQuota.storesFreeQuota || 20;
-          const courierLimit = cityQuota.couriersFreeQuota || 30;
-          if (isStore && (cityQuota.storesSubsidized || 0) <= storeLimit) {
-            isActivationPaid = true;
-            activationMethod = 'FOUNDER_FREE';
-          } else if (isCourier && (cityQuota.couriersSubsidized || 0) <= courierLimit) {
-            isActivationPaid = true;
-            activationMethod = 'FOUNDER_FREE';
-          }
-        } else {
-          // Se não houver divisão específica de cidade, usa a cota global
-          if (quota && quota.subsidizedCount <= quota.freeQuota) {
-            isActivationPaid = true;
-            activationMethod = 'FOUNDER_FREE';
-          }
-        }
+        // Não possui cobrança gerada: entrou pela Cota Grátis de Fundador
+        isActivationPaid = true;
+        activationMethod = 'FOUNDER_FREE';
       }
 
-      // Categorização do Funil
+      // Categorização estrita do Funil (sem engolir categorias)
       let funnelCategory: FunnelPartnerItem['funnelCategory'] = 'PENDING_ACTIVATION';
       let categoryLabel = 'Aguardando Pagamento da Ativação';
 
-      if (asaasStatus === 'APPROVED' && isActivationPaid) {
+      if (asaasStatus === 'APPROVED') {
+        // 1. Liberado para ficar Online
         funnelCategory = 'APPROVED';
         categoryLabel = '100% Aprovado & Liberado';
         countApproved++;
       } else if (asaasStatus === 'REJECTED') {
+        // 2. Documentos Recusados pelo banco Asaas
         funnelCategory = 'REJECTED';
         categoryLabel = 'Documentos Recusados pelo Asaas';
         countRejected++;
-        if (isActivationPaid) countPaidIncomplete++;
       } else if (asaasStatus === 'AWAITING_APPROVAL') {
+        // 3. Documentos em Análise pelo Asaas
         funnelCategory = 'AWAITING_APPROVAL';
         categoryLabel = 'Em Análise pelo Asaas';
         countAwaitingApproval++;
-        if (isActivationPaid) countPaidIncomplete++;
-      } else if (isActivationPaid && asaasStatus !== 'APPROVED') {
-        // CASO CRÍTICO: O parceiro pagou a taxa (ou ganhou cota), mas não tem subconta ou faltam docs
-        funnelCategory = 'PAID_BUT_INCOMPLETE';
-        categoryLabel = asaasStatus === 'NO_ACCOUNT' 
-          ? '🚨 Pagou Ativação — Falta Abrir Conta Asaas'
-          : '🚨 Pagou Ativação — Documentos Pendentes';
-        countPaidIncomplete++;
-      } else if (!isActivationPaid) {
-        funnelCategory = 'PENDING_ACTIVATION';
-        categoryLabel = 'Aguardando Pagamento da Ativação';
-        countPendingActivation++;
-      } else {
+      } else if (asaasStatus === 'PENDING_DOCUMENTS') {
+        // 4. Subconta Asaas criada, mas faltam enviar documentos (RG/CNH ou selfie)
         funnelCategory = 'PENDING_DOCUMENTS';
         categoryLabel = 'Documentos Pendentes no Asaas';
         countPendingDocs++;
+      } else if (!isActivationPaid) {
+        // 5. Falta pagamento da ativação (Pix pendente)
+        funnelCategory = 'PENDING_ACTIVATION';
+        categoryLabel = 'Pix de Ativação Pendente (R$ 15)';
+        countPendingActivation++;
+      } else {
+        // 6. Subconta Asaas ainda não criada (asaasStatus === 'NO_ACCOUNT')
+        funnelCategory = 'PAID_BUT_INCOMPLETE';
+        categoryLabel = activationMethod === 'PAID'
+          ? '🚨 Pagou R$ 15 — Falta Abrir Conta Asaas'
+          : 'Cota Grátis — Falta Abrir Conta Asaas';
+        countPaidIncomplete++;
       }
 
       return {

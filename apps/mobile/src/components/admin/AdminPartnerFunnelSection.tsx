@@ -21,7 +21,8 @@ import {
   ArrowRight,
   Pencil,
   Laptop,
-  Globe
+  Globe,
+  ShieldCheck
 } from 'lucide-react';
 import { getAuthHeaders } from '@/store/useAppStore';
 
@@ -64,21 +65,16 @@ export function generateWhatsAppMessage(partner: FunnelPartner): string {
 
   switch (partner.funnelCategory) {
     case 'PAID_BUT_INCOMPLETE':
-      if (partner.asaasAccountStatus === 'NO_ACCOUNT') {
-        return (
-          `Olá, ${firstName}! Tudo bem? Aqui é da equipe AçaíFood.\n\n` +
-          `Confirmamos com sucesso a ativação do seu cadastro como ${roleText}! 🎉\n\n` +
-          `Porém, para que seu perfil seja liberado para ficar Online e receber pedidos/corridas, falta apenas abrir sua conta bancária de recebimento no Asaas.\n\n` +
-          `👉 Abra seu aplicativo AçaíFood agora e clique no cartão "Minha conta Asaas" no topo da tela para cadastrar seus dados e enviar sua foto e documento.\n\n` +
-          `Qualquer dúvida, é só nos responder por aqui que te ajudamos!`
-        );
-      }
+      const intro = partner.activationMethod === 'PAID'
+        ? `Confirmamos com sucesso o pagamento da sua taxa de ativação Pix de R$ 15,00 como ${roleText}! 🎉\n\n`
+        : `Seu cadastro como ${roleText} no AçaíFood foi contemplado na Cota Grátis de Fundador! 🎉\n\n`;
+
       return (
         `Olá, ${firstName}! Tudo bem? Aqui é da equipe AçaíFood.\n\n` +
-        `Confirmamos com sucesso a ativação do seu cadastro como ${roleText}! 🎉\n\n` +
-        `Porém, para que você possa ficar Online e começar a faturar, falta apenas concluir o envio dos seus documentos da conta bancária Asaas.\n\n` +
-        `👉 Abra seu app AçaíFood e toque no cartão "Minha conta Asaas" no topo da tela para enviar sua foto do documento e selfie.\n\n` +
-        `Assim que enviar, o banco analisa e seu acesso fica 100% liberado!`
+        intro +
+        `Porém, para que seu perfil seja liberado para ficar Online e receber pedidos/corridas, falta apenas abrir sua conta bancária de recebimento no Asaas.\n\n` +
+        `👉 Abra seu aplicativo AçaíFood agora e clique no cartão "Minha conta Asaas" no topo da tela para cadastrar seus dados e enviar sua foto e documento.\n\n` +
+        `Qualquer dúvida, é só nos responder por aqui que te ajudamos!`
       );
 
     case 'REJECTED':
@@ -92,7 +88,8 @@ export function generateWhatsAppMessage(partner: FunnelPartner): string {
     case 'PENDING_DOCUMENTS':
       return (
         `Olá, ${firstName}! Tudo bem? Vimos que seu cadastro como ${roleText} no AçaíFood está quase concluído!\n\n` +
-        `Para que você possa abrir sua loja ou aceitar corridas, finalize o envio dos seus documentos no cartão "Minha conta Asaas" no topo do seu aplicativo.\n\n` +
+        `Sua subconta no Asaas já foi iniciada, mas ainda falta o envio das fotos dos seus documentos (RG/CNH ou selfie) para validação do banco.\n\n` +
+        `👉 Abra seu app AçaíFood e toque no cartão "Minha conta Asaas" no topo da tela para enviar as fotos.\n\n` +
         `É bem rápido e garante que seus repasses caiam direto e com segurança na sua conta. Vamos concluir?`
       );
 
@@ -105,7 +102,8 @@ export function generateWhatsAppMessage(partner: FunnelPartner): string {
     case 'PENDING_ACTIVATION':
       return (
         `Olá, ${firstName}! Notamos que você iniciou seu cadastro como ${roleText} no AçaíFood em ${partner.cidade}.\n\n` +
-        `Para garantir sua vaga e ativar sua conta para começar a receber pedidos e fretes, finalize o pagamento da ativação Pix no seu aplicativo.\n\n` +
+        `Para garantir sua vaga e ativar sua conta para começar a receber pedidos e fretes, finalize o pagamento da taxa de ativação Pix de R$ 15,00 no seu aplicativo.\n\n` +
+        `👉 Abra seu aplicativo AçaíFood e clique em "Pagar Ativação Pix" para copiar a chave Pix ou escanear o QR Code.\n\n` +
         `Precisa de alguma ajuda para concluir? Estamos por aqui!`
       );
 
@@ -203,14 +201,8 @@ export function AdminPartnerFunnelSection() {
   const filteredPartners = useMemo(() => {
     return partners.filter(p => {
       // 1. Filtro por categoria do funil
-      if (selectedFilter !== 'ALL') {
-        if (selectedFilter === 'PAID_BUT_INCOMPLETE') {
-          if (p.funnelCategory !== 'PAID_BUT_INCOMPLETE' && !(p.isActivationPaid && p.asaasAccountStatus !== 'APPROVED')) {
-            return false;
-          }
-        } else if (p.funnelCategory !== selectedFilter) {
-          return false;
-        }
+      if (selectedFilter !== 'ALL' && p.funnelCategory !== selectedFilter) {
+        return false;
       }
 
       // 2. Filtro por papel
@@ -296,7 +288,7 @@ export function AdminPartnerFunnelSection() {
 
       {/* 2. Cards de Resumo no Topo */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        {/* Card 1: Crítico - Pagou e Incompleto */}
+        {/* Card 1: Sem Conta Asaas */}
         <div 
           onClick={() => setSelectedFilter('PAID_BUT_INCOMPLETE')}
           className={`p-3.5 rounded-2xl border transition cursor-pointer relative overflow-hidden ${
@@ -306,13 +298,13 @@ export function AdminPartnerFunnelSection() {
           }`}
         >
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-black uppercase text-red-600 dark:text-red-400">🚨 Pagou & Travado</span>
+            <span className="text-[10px] font-black uppercase text-red-600 dark:text-red-400">🚨 Sem Conta Asaas</span>
             <div className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
           </div>
           <p className="text-2xl font-black text-red-600 dark:text-red-400 mt-1">
             {summary.paidIncomplete}
           </p>
-          <p className="text-[10px] text-zinc-500 leading-tight mt-0.5">Ativação confirmada mas sem Asaas</p>
+          <p className="text-[10px] text-zinc-500 leading-tight mt-0.5">Falta abrir subconta no app</p>
         </div>
 
         {/* Card 2: Docs Pendentes */}
@@ -420,7 +412,7 @@ export function AdminPartnerFunnelSection() {
             }`}
           >
             <AlertTriangle size={12} />
-            <span>🚨 Pagou & Travado ({summary.paidIncomplete})</span>
+            <span>🚨 Sem Conta Asaas ({summary.paidIncomplete})</span>
           </button>
 
           <button
@@ -592,7 +584,7 @@ export function AdminPartnerFunnelSection() {
               </thead>
               <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
                 {filteredPartners.map((p) => {
-                  const isPaidAndStuck = p.isActivationPaid && p.asaasAccountStatus !== 'APPROVED';
+                  const isPaidAndStuck = p.activationMethod === 'PAID' && p.asaasAccountStatus === 'NO_ACCOUNT';
 
                   return (
                     <tr 
@@ -607,8 +599,8 @@ export function AdminPartnerFunnelSection() {
                           <p className="font-extrabold text-zinc-900 dark:text-white flex items-center gap-1.5">
                             {p.name}
                             {isPaidAndStuck && (
-                              <span className="bg-red-500 text-white text-[9px] font-black px-1.5 py-0.2 rounded-full uppercase">
-                                Travado
+                              <span className="bg-red-500 text-white text-[9px] font-black px-1.5 py-0.2 rounded-full uppercase" title="Pagou a taxa de R$ 15 no Asaas, mas ainda não abriu a subconta">
+                                Pagou & Sem Conta
                               </span>
                             )}
                           </p>
@@ -630,15 +622,20 @@ export function AdminPartnerFunnelSection() {
 
                       {/* Taxa de Ativação */}
                       <td className="py-3 px-4">
-                        {p.isActivationPaid ? (
+                        {p.activationMethod === 'PAID' ? (
+                          <span className="inline-flex items-center gap-1 bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 font-bold px-2 py-0.5 rounded-full text-[10px] border border-purple-200 dark:border-purple-800">
+                            <CheckCircle2 size={11} className="text-purple-600 dark:text-purple-400" />
+                            Taxa Paga (R$ 15)
+                          </span>
+                        ) : p.activationMethod === 'FOUNDER_FREE' ? (
                           <span className="inline-flex items-center gap-1 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-bold px-2 py-0.5 rounded-full text-[10px] border border-emerald-200 dark:border-emerald-800">
-                            <CheckCircle2 size={11} />
-                            {p.activationMethod === 'FOUNDER_FREE' ? 'Cota Grátis' : 'Ativação Paga'}
+                            <ShieldCheck size={11} className="text-emerald-600 dark:text-emerald-400" />
+                            Cota Grátis (Fundador)
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1 bg-orange-50 dark:bg-orange-950/40 text-orange-700 dark:text-orange-300 font-bold px-2 py-0.5 rounded-full text-[10px] border border-orange-200 dark:border-orange-800">
-                            <CreditCard size={11} />
-                            Falta Pagamento
+                            <CreditCard size={11} className="text-orange-600 dark:text-orange-400" />
+                            Falta Pagamento (Pix)
                           </span>
                         )}
                       </td>
