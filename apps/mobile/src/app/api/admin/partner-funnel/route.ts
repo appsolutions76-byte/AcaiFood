@@ -42,11 +42,11 @@ export async function GET(request: Request) {
   try {
     const supabase = getSupabaseAdmin();
 
-    // 1. Buscar todos os parceiros cadastrados (loja, motorista, fornecedor, caminhao)
+    // 1. Buscar todos os parceiros cadastrados (excluindo clientes e administradores)
     const { data: users, error } = await supabase
       .from('users')
       .select('id, name, email, phone, telefone, role, cidade, bairro, endereco, cpf_cnpj, status, is_online, asaas_account_id, asaas_wallet_id, asaas_account_status, asaas_account_status_detail, created_at')
-      .or('role.eq.loja,role.eq.motorista,role.eq.fornecedor,role.eq.caminhao,role.eq.PARTNER,role.eq.partner')
+      .not('role', 'in', '("CLIENT","client","ADMIN","admin")')
       .order('created_at', { ascending: false });
 
     if (error) {
@@ -69,7 +69,18 @@ export async function GET(request: Request) {
     let countApproved = 0;
 
     const partners: FunnelPartnerItem[] = partnerList.map((u: any) => {
-      const role = String(u.role || '').toLowerCase();
+      const rawRole = String(u.role || '').toLowerCase();
+      const isStore = rawRole === 'partner' || rawRole === 'loja';
+      const isCourier = rawRole === 'courier' || rawRole === 'motorista' || rawRole === 'caminhao';
+      const isSupplier = rawRole === 'supplier' || rawRole === 'fornecedor';
+
+      const role = isStore ? 'loja' : (isCourier ? 'motorista' : (isSupplier ? 'fornecedor' : rawRole));
+      const roleLabel = 
+        isStore ? 'Batedeira / Loja' :
+        (rawRole === 'caminhao' ? 'Motorista de Caminhão' :
+        (isCourier ? 'Motoboy / Entregador' :
+        (isSupplier ? 'Fornecedor de Frutos' : 'Parceiro')));
+
       const rawPhone = String(u.phone || u.telefone || '').replace(/\D/g, '');
       const rawDoc = String(u.cpf_cnpj || '').replace(/\D/g, '');
       const hasCpfCnpj = rawDoc.length === 11 || rawDoc.length === 14;
@@ -90,8 +101,6 @@ export async function GET(request: Request) {
         activationMethod = 'PAID';
       } else {
         // Avaliar se este parceiro foi coberto pela cota gratuita na praça dele
-        const isStore = isStoreRole(role);
-        const isCourier = isCourierRole(role);
         const cityQuota = quota?.cityBreakdown?.find((c: any) => 
           c.normalizedCity === String(u.cidade || '').toLowerCase().trim()
         );
