@@ -42,6 +42,7 @@ const AdminFiscalCloseSection = dynamic(() => import("@/components/admin/AdminFi
 const AdminRatingsSection = dynamic(() => import("@/components/ratings/AdminRatingsSection").then(m => m.AdminRatingsSection), { ssr: false });
 const AdminAffiliatesTab = dynamic(() => import("@/components/admin/AdminAffiliatesTab").then(m => m.AdminAffiliatesTab), { ssr: false });
 const AdminProfitSharingTab = dynamic(() => import("@/components/admin/AdminProfitSharingTab").then(m => m.AdminProfitSharingTab), { ssr: false });
+const AdminPartnerFunnelSection = dynamic(() => import("@/components/admin/AdminPartnerFunnelSection").then(m => m.AdminPartnerFunnelSection), { ssr: false });
 
 const emptySubscribe = () => () => {};
 
@@ -129,7 +130,7 @@ function AdminDashboardContent() {
   }>({ open: false, origem: null, destino: null, motorista: null });
   const [ratesModalOpen, setRatesModalOpen] = useState(false);
   const [localRates, setLocalRates] = useState<CityRates>(() => rates);
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'estrutura' | 'simulador' | 'usuarios' | 'pedidos' | 'cidades' | 'ocorrencias' | 'ativacoes' | 'anuncios' | 'suporte' | 'saques' | 'conciliacao' | 'fiscal' | 'mapa' | 'subcontas' | 'repasses' | 'conta' | 'pagamentos' | 'auditoria' | 'afiliados' | 'socios'>('dashboard');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'estrutura' | 'simulador' | 'usuarios' | 'funil_parceiros' | 'pedidos' | 'cidades' | 'ocorrencias' | 'ativacoes' | 'anuncios' | 'suporte' | 'saques' | 'conciliacao' | 'fiscal' | 'mapa' | 'subcontas' | 'repasses' | 'conta' | 'pagamentos' | 'auditoria' | 'afiliados' | 'socios'>('dashboard');
   const [selectedSupportUserId, setSelectedSupportUserId] = useState<string | null>(null);
   const [auditSearchQuery, setAuditSearchQuery] = useState<string>('');
   const [activationConfig, setActivationConfig] = useState<{
@@ -2141,7 +2142,7 @@ function AdminDashboardContent() {
           const groups: Array<{ id: string; label: string; badge?: number; badgeClass?: string; onEnter?: () => void; tabs: Array<[NavTab, string]> }> = [
             { id: 'inicio', label: '📊 Visão Geral', tabs: [['dashboard', '📊 Resumo'], ['estrutura', '🧭 Estrutura AçaíFood'], ['mapa', '🗺️ Mapa ao vivo']] },
             { id: 'pedidos', label: '🛒 Pedidos', tabs: [['pedidos', '🛒 Histórico de pedidos'], ['ocorrencias', '📋 Ocorrências']] },
-            { id: 'parceiros', label: '👥 Parceiros', tabs: [['usuarios', '👥 Usuários'], ['afiliados', '🤝 Parceiros Afiliados'], ['socios', '💎 Sócios Investidores'], ['ativacoes', `🛡️ Ativações (${subsidizedPartnersCount}/${activationConfig.freeQuota})`], ['subcontas', '🏦 Subcontas Asaas e contas vinculadas']] },
+            { id: 'parceiros', label: '👥 Parceiros', tabs: [['funil_parceiros', '🚦 Funil de Cadastro & WhatsApp'], ['usuarios', '👥 Usuários'], ['afiliados', '🤝 Parceiros Afiliados'], ['socios', '💎 Sócios Investidores'], ['ativacoes', `🛡️ Ativações (${subsidizedPartnersCount}/${activationConfig.freeQuota})`], ['subcontas', '🏦 Subcontas Asaas e contas vinculadas']] },
             {
               id: 'financeiro', label: '💰 Financeiro',
               badge: partnersWithPendingPayouts.length, badgeClass: 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300',
@@ -2959,6 +2960,10 @@ function AdminDashboardContent() {
               </div>
             </div>
           </div>
+        )}
+
+        {activeTab === 'funil_parceiros' && (
+          <AdminPartnerFunnelSection />
         )}
 
         {activeTab === 'usuarios' && (
