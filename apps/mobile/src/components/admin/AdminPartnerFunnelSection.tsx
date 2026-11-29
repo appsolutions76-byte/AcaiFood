@@ -235,18 +235,35 @@ export function AdminPartnerFunnelSection() {
 
   const handleSendWhatsApp = (phone: string, text: string, forcedMode?: 'app' | 'web') => {
     const cleanPhone = phone.replace(/\D/g, '');
-    if (!cleanPhone) return;
-    const fullPhone = cleanPhone.startsWith('55') ? cleanPhone : `55${cleanPhone}`;
+    if (!cleanPhone) {
+      alert('Este parceiro não possui telefone cadastrado.');
+      return;
+    }
+    const fullPhone = cleanPhone.length <= 11 ? `55${cleanPhone}` : (cleanPhone.startsWith('55') ? cleanPhone : `55${cleanPhone}`);
+    const encodedText = encodeURIComponent(text);
     const mode = forcedMode || waMode;
 
     if (mode === 'app') {
-      // Protocolo nativo whatsapp://send abre/foca direto no app WhatsApp Desktop no Windows
-      // e muda para a conversa do contato com a mensagem preparada SEM abrir novas abas no navegador
-      window.location.href = `whatsapp://send?phone=${fullPhone}&text=${encodeURIComponent(text)}`;
+      // 1. Tenta acionar diretamente o aplicativo WhatsApp Desktop instalado via elemento <a> real
+      try {
+        const link = document.createElement('a');
+        link.href = `whatsapp://send/?phone=${fullPhone}&text=${encodedText}`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+      } catch (_e) {}
+
+      // 2. Fallback garantido: caso o navegador bloqueie a abertura direta de protocolos personalizados (comum no Chrome/Edge),
+      // abre via link oficial https://wa.me na mesma aba fixa 'whatsapp_admin_chat', acionando o WhatsApp sem acumular abas
+      setTimeout(() => {
+        if (document.hasFocus()) {
+          window.open(`https://wa.me/${fullPhone}?text=${encodedText}`, 'whatsapp_admin_chat');
+        }
+      }, 350);
     } else {
-      // No modo Web, reutiliza a mesma janela/aba com target fixo para não poluir o navegador com várias abas
-      const url = `https://web.whatsapp.com/send?phone=${fullPhone}&text=${encodeURIComponent(text)}`;
-      window.open(url, 'whatsapp_web_admin');
+      // Modo WhatsApp Web reutilizando a mesma aba
+      const webUrl = `https://web.whatsapp.com/send?phone=${fullPhone}&text=${encodedText}`;
+      window.open(webUrl, 'whatsapp_admin_chat');
     }
   };
 

@@ -3223,8 +3223,8 @@ function AdminDashboardContent() {
                                             const telFmt = (u.telefone || (u as any).phone);
                                             return (
                                               <a
-                                                href={`https://wa.me/55${tel}`}
-                                                target="_blank"
+                                                href={`https://wa.me/${tel.length <= 11 ? `55${tel}` : (tel.startsWith('55') ? tel : `55${tel}`)}`}
+                                                target="whatsapp_admin_chat"
                                                 rel="noopener noreferrer"
                                                 title="Abrir WhatsApp"
                                                 className="inline-flex items-center gap-1 text-[10px] text-emerald-700 dark:text-emerald-400 hover:underline font-mono"
