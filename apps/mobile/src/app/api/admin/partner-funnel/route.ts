@@ -45,13 +45,13 @@ export async function GET(request: Request) {
     // 1. Buscar todos os parceiros cadastrados (loja, motorista, fornecedor, caminhao)
     const { data: users, error } = await supabase
       .from('users')
-      .select('id, name, email, phone, telefone, role, cidade, bairro, endereco, cpf_cnpj, status, is_online, asaas_account_id, asaas_wallet_id, asaas_account_status, asaas_account_status_detail, activation_payment_id, created_at')
+      .select('id, name, email, phone, telefone, role, cidade, bairro, endereco, cpf_cnpj, status, is_online, asaas_account_id, asaas_wallet_id, asaas_account_status, asaas_account_status_detail, created_at')
       .or('role.eq.loja,role.eq.motorista,role.eq.fornecedor,role.eq.caminhao,role.eq.PARTNER,role.eq.partner')
       .order('created_at', { ascending: false });
 
     if (error) {
       console.error('[API /api/admin/partner-funnel] Erro ao buscar usuários:', error);
-      return NextResponse.json({ error: 'Erro ao carregar parceiros.' }, { status: 500 });
+      return NextResponse.json({ error: 'Erro ao carregar parceiros: ' + error.message }, { status: 500 });
     }
 
     const partnerList = users || [];
@@ -76,19 +76,16 @@ export async function GET(request: Request) {
 
       const asaasStatus = String(u.asaas_account_status || (u.asaas_account_id ? 'PENDING_DOCUMENTS' : 'NO_ACCOUNT')).toUpperCase();
 
-      // Ativação: pago direto por Pix, ou enquadrado na cota gratuita de fundador
+      // Ativação: pago direto por Pix, carteira existente, ou enquadrado na cota gratuita de fundador
       let isActivationPaid = false;
       let activationMethod: 'PAID' | 'FOUNDER_FREE' | 'PENDING' = 'PENDING';
 
-      if (u.activation_payment_id) {
-        isActivationPaid = true;
-        activationMethod = 'PAID';
-      } else if (!activationEnabled) {
+      if (!activationEnabled) {
         // Ativação desativada na plataforma = todos são isentos
         isActivationPaid = true;
         activationMethod = 'FOUNDER_FREE';
-      } else if (Boolean(u.asaas_wallet_id)) {
-        // Já tem carteira consolidada
+      } else if (Boolean(u.asaas_wallet_id) || asaasStatus === 'APPROVED') {
+        // Já possui carteira Asaas ou conta aprovada
         isActivationPaid = true;
         activationMethod = 'PAID';
       } else {
