@@ -47,7 +47,8 @@ function ManualCliente() {
           </h4>
           <div className="bg-zinc-50 dark:bg-zinc-950 p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 text-xs space-y-2.5">
             <p>1. 🏙️ <strong>Seleção de Cidade</strong>: O app exibe as batedeiras e lojas da sua cidade. Certifique-se de que sua praça/município está correto no topo da tela.</p>
-            <p>2. 🔍 <strong>Busca & Filtros Inteligentes</strong>: Mesmo com centenas de lojas cadastradas, encontre rapidamente o que procura:</p>
+            <p>2. 📍 <strong>Localização & Raio de Atendimento</strong>: O app calcula a distância exata em km entre você e cada batedeira por GPS pelas ruas da cidade. Peça de lojas próximas para receber seu açaí mais rápido e com menor taxa de frete!</p>
+            <p>3. 🔍 <strong>Busca & Filtros Inteligentes</strong>: Mesmo com centenas de lojas cadastradas, encontre rapidamente o que procura:</p>
             <ul className="pl-4 space-y-1 list-disc text-zinc-600 dark:text-zinc-400">
               <li><strong>📍 Mais Próximas</strong>: Ordena as batedeiras por proximidade GPS do seu local.</li>
               <li><strong>🟢 Abertas Agora</strong>: Mostra apenas estabelecimentos disponíveis no momento.</li>
@@ -55,8 +56,8 @@ function ManualCliente() {
               <li><strong>🥣 Açaí Grosso / Branco / Menor Preço</strong>: Filtra na hora pelo padrão de polpa ou melhor valor.</li>
               <li><strong>🔎 Barra de Busca</strong>: Digite o nome da loja, bairro ou produto desejado.</li>
             </ul>
-            <p>3. 🏪 <strong>Escolha a Loja</strong>: Toque em <em>"Ver Cardápio & Pedir"</em> para abrir a vitrine oficial do estabelecimento.</p>
-            <p>4. 🛍️ <strong>Monte seu Pedido</strong>: Escolha seu açaí favorito, refeições, bebidas e adicionais.</p>
+            <p>4. 🏪 <strong>Escolha a Loja</strong>: Toque em <em>"Ver Cardápio & Pedir"</em> para abrir a vitrine oficial do estabelecimento.</p>
+            <p>5. 🛍️ <strong>Monte seu Pedido</strong>: Escolha seu açaí favorito, refeições, bebidas e adicionais.</p>
           </div>
           <div className="bg-purple-50 dark:bg-purple-950/40 p-3 rounded-xl border border-purple-200 dark:border-purple-800 text-xs">
             <p className="font-bold text-purple-900 dark:text-purple-300">💡 Dica de Economia:</p>
@@ -160,7 +161,7 @@ function ManualCliente() {
             <div className="bg-amber-50 dark:bg-amber-950/40 p-3 rounded-xl border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-300 space-y-1.5">
               <p>• O <strong>PIN de 4 dígitos</strong> aparece em destaque no card do seu pedido.</p>
               <p>• <strong>IMPORTANTE:</strong> Somente dite o código PIN para o motoboy <strong>após receber o seu pedido em mãos</strong>.</p>
-              <p>• A digitação desse PIN pelo motoboy no aplicativo dele é a comprovação de que a entrega foi concluída. É esse PIN que faz o app pagar a corrida ao motoboy. Se ditar antes de receber, você confirma uma entrega que não aconteceu.</p>
+              <p>• <strong>NUNCA passe o PIN por WhatsApp ou ligação:</strong> A digitação desse PIN pelo motoboy no aplicativo dele é a comprovação legal de que a entrega foi concluída fisicamente e dispara o pagamento da corrida. Se ditar antes de receber, você confirma uma entrega que ainda não aconteceu.</p>
             </div>
           </div>
         </div>
@@ -211,12 +212,26 @@ function ManualBatedeira() {
           <h4 className="font-bold text-zinc-900 dark:text-white flex items-center gap-1.5">
             <Store size={16} className="text-purple-600" /> Operação de Vendas B2C & Fluxo do Radar
           </h4>
+
+          {/* ALERTA DE STATUS ONLINE & ASAAS */}
+          <div className="bg-amber-50 dark:bg-amber-950/40 p-3.5 rounded-xl border border-amber-200 dark:border-amber-800 text-xs space-y-1.5">
+            <p className="font-bold text-amber-900 dark:text-amber-300 flex items-center gap-1.5 text-sm">
+              <ShieldCheck size={16} className="text-amber-600" /> 🚦 Regra Obrigatória para Ficar Online: Aprovação Asaas
+            </p>
+            <p className="text-amber-800 dark:text-amber-300">
+              Para ligar a chave <strong>"Loja Aberta (Online)"</strong> e receber pedidos dos clientes, sua subconta bancária no <strong>Asaas</strong> precisa estar com status <strong>Aprovada</strong>.
+            </p>
+            <p className="text-zinc-600 dark:text-zinc-400">
+              Se o seu cadastro estiver com documentos pendentes (RG/CNH ou selfie) ou em análise pelo banco, o sistema manterá o estabelecimento em <strong>Offline (Incompleto)</strong> para segurança jurídica e financeira da sua empresa. Acompanhe pelo cartão <em>"Minha conta Asaas"</em> no topo do seu painel e envie as fotos solicitadas.
+            </p>
+          </div>
+
           <div className="bg-zinc-50 dark:bg-zinc-950 p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 text-xs space-y-2.5">
             <p>1. 🔔 <strong>Chegada de Pedido</strong>: O pedido chega com status <strong>Pagamento Confirmado (Pix Pago)</strong> e emite aviso sonoro.</p>
             <p>2. 👨‍🍳 <strong>Aceitar e Preparar</strong>: Clique em <em>Aceitar e Preparar</em>. O pedido passa para o status <code>preparo</code>.</p>
             <p>3. 🔑 <strong>PIN de Balcão (Retirada Segura)</strong>: A comanda e o app geram o PIN de Balcão da loja. Ao entregar o pacote ao motoboy, confirme este código.</p>
             <p>4. 🏍️ <strong>Acionamento sob Demanda (Chamar Moto)</strong>: Quando o açaí e os pratos estiverem embalados e prontos, clique em <strong>"Chamar Moto"</strong>. O pedido entra no radar dos entregadores disponíveis da praça.</p>
-            <p>5. 🗺️ <strong>Acompanhamento no Mapa</strong>: Visualize em tempo real o trajeto real do motoboy até sua loja e da loja até o cliente.</p>
+            <p>5. 🗺️ <strong>Localização no Mapa & GPS</strong>: O sistema usa o endereço e coordenadas cadastrados no seu perfil para posicionar sua loja no mapa dos clientes e traçar a rota do motoboy. Mantenha rua, número e bairro sempre atualizados.</p>
             <p>6. 💬 <strong>Chat Integrado & Suporte</strong>: Comunique-se com o cliente/motoboy pelo chat do pedido ou acione o suporte central.</p>
             <p>7. ↩️ <strong>Cancelamento com Estorno</strong>: Você pode recusar ou cancelar até o pedido ficar pronto (antes da retirada). O Asaas devolve 100% ao cliente a partir da sua conta, e a comissão do app volta junto.</p>
           </div>
@@ -226,8 +241,8 @@ function ManualBatedeira() {
               <p className="text-purple-800 dark:text-purple-300 mt-1">Na aba <em>Cardápio & Preços</em>, configure o <strong>Subsídio de Frete</strong> (de 0% a 100%): a parte subsidiada sai do seu valor de venda para atrair mais clientes na sua região.</p>
             </div>
             <div className="bg-emerald-50 dark:bg-emerald-950/40 p-3 rounded-xl border border-emerald-200 dark:border-emerald-800">
-              <p className="font-bold text-emerald-900 dark:text-emerald-300">✨ Batedeira Fundadora:</p>
-              <p className="text-emerald-800 dark:text-emerald-300 mt-1">Lojas cadastradas dentro da cota de fundadores da sua cidade têm taxa de adesão 100% isenta, com vaga vitalícia de parceiro pioneiro na praça.</p>
+              <p className="font-bold text-emerald-900 dark:text-emerald-300">✨ Cota Grátis vs Taxa de Ativação (R$ 15,00):</p>
+              <p className="text-emerald-800 dark:text-emerald-300 mt-1">Lojas cadastradas dentro da <strong>Cota Grátis de Fundadores</strong> têm taxa de adesão 100% isenta. Cadastros após o término das vagas pagam a taxa única de R$ 15,00 via Pix para liberação definitiva.</p>
             </div>
           </div>
         </div>
@@ -387,6 +402,17 @@ function ManualFornecedor() {
           <h4 className="font-bold text-zinc-900 dark:text-white flex items-center gap-1.5">
             <Factory size={16} className="text-emerald-600" /> Catálogo Atacadista de Sacas & Frutos
           </h4>
+
+          {/* ALERTA DE SUBCONTA ASAAS */}
+          <div className="bg-amber-50 dark:bg-amber-950/40 p-3.5 rounded-xl border border-amber-200 dark:border-amber-800 text-xs space-y-1.5">
+            <p className="font-bold text-amber-900 dark:text-amber-300 flex items-center gap-1.5 text-sm">
+              <ShieldCheck size={16} className="text-amber-600" /> 🚦 Aprovação Asaas Obrigatória para Vender no B2B
+            </p>
+            <p className="text-amber-800 dark:text-amber-300">
+              Para que seus lotes de frutos apareçam disponíveis para compra pelas batedeiras, sua subconta bancária Asaas precisa estar <strong>Aprovada</strong>. Certifique-se de ter enviado os documentos solicitados no cartão <em>"Minha conta Asaas"</em>.
+            </p>
+          </div>
+
           <div className="bg-zinc-50 dark:bg-zinc-950 p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 text-xs space-y-2.5">
             <p>1. 📦 <strong>Tabela de Sacas e Lotes</strong>: Na aba <em>Catálogo & Preços</em>, configure os tipos de frutos colhidos (Padrão, Chumbinho, BRS Pará, etc.), definindo:</p>
             <ul className="pl-4 space-y-1 list-disc text-zinc-600 dark:text-zinc-400">
@@ -485,8 +511,22 @@ function ManualMotoboy() {
       <h4 className="font-bold text-zinc-900 dark:text-white flex items-center gap-1.5">
         <Bike size={16} className="text-purple-600" /> Operação do Motoboy Urbano (B2C)
       </h4>
+
+      {/* ALERTA DE STATUS ONLINE & APROVAÇÃO ASAAS */}
+      <div className="bg-amber-50 dark:bg-amber-950/40 p-3.5 rounded-xl border border-amber-200 dark:border-amber-800 text-xs space-y-1.5">
+        <p className="font-bold text-amber-900 dark:text-amber-300 flex items-center gap-1.5 text-sm">
+          <ShieldCheck size={16} className="text-amber-600" /> 🚦 Regra Obrigatória para Ficar Online: Aprovação Asaas
+        </p>
+        <p className="text-amber-800 dark:text-amber-300">
+          Para ativar o botão <strong>"Online"</strong> e receber corridas no Radar, sua subconta bancária no <strong>Asaas</strong> precisa estar com status <strong>Aprovada</strong>.
+        </p>
+        <p className="text-zinc-600 dark:text-zinc-400">
+          Se você ainda não enviou as fotos do seu documento (RG ou CNH) e sua selfie, ou se os dados estiverem em análise pelo banco, seu status permanecerá como <strong>Offline (Incompleto)</strong>. Essa validação protege você e garante que o dinheiro de cada corrida caia direto na sua conta bancária imediatamente após o PIN.
+        </p>
+      </div>
+
       <div className="bg-zinc-50 dark:bg-zinc-950 p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 text-xs space-y-2.5">
-        <p>1. 📡 <strong>Status Online & GPS</strong>: Marque como <em>Online</em> para transmitir seu posicionamento em tempo real e receber chamados da sua praça.</p>
+        <p>1. 📡 <strong>Status Online & GPS</strong>: Estando com subconta Asaas aprovada, marque como <em>Online</em> para transmitir seu posicionamento em tempo real e receber chamados da sua praça.</p>
         <p>2. 🏍️ <strong>Radar de Prontos</strong>: Você só recebe chamados de pedidos que a batedeira já preparou e acionou <em>"Chamar Moto"</em>, eliminando tempo de espera na loja.</p>
         <p>3. 👁️ <strong>Transparência de Ganhos</strong>: Veja o valor líquido do frete, a distância em km e o mapa da rota antes de aceitar.</p>
         <p>4. 🧭 <strong>Navegação GPS Automatizada & Chegada</strong>:</p>
@@ -516,9 +556,9 @@ function ManualMotoboy() {
         </p>
       </div>
       <div className="bg-emerald-50 dark:bg-emerald-950/40 p-3 rounded-xl border border-emerald-200 dark:border-emerald-800 text-xs space-y-1">
-        <p className="font-bold text-emerald-900 dark:text-emerald-300">✨ Piloto Fundador & Vagas Gratuitas:</p>
+        <p className="font-bold text-emerald-900 dark:text-emerald-300">✨ Piloto Fundador (Cota Grátis) vs Taxa de Ativação (R$ 15,00):</p>
         <p className="text-emerald-800 dark:text-emerald-300">
-          Entregadores que se cadastram dentro da cota de vagas gratuitas da sua cidade ganham o status de <strong>Piloto Fundador</strong> com isenção total de taxa de ativação. A cota é exclusiva e independente das vagas de batedeiras.
+          Entregadores que se cadastram dentro da cota de vagas gratuitas da sua cidade ganham o status de <strong>Piloto Fundador</strong> com isenção total da taxa de ativação. Quem se cadastra após as cotas gratuitas se esgotarem efetua o pagamento único de R$ 15,00 via Pix.
         </p>
       </div>
       <ContasVinculadasInfo />
@@ -533,8 +573,19 @@ function ManualCaminhao() {
       <h4 className="font-bold text-zinc-900 dark:text-white flex items-center gap-1.5">
         <Truck size={16} className="text-blue-600" /> Operação do Caminhoneiro (B2B & Coleta ESG)
       </h4>
+
+      {/* ALERTA DE STATUS ONLINE & APROVAÇÃO ASAAS */}
+      <div className="bg-amber-50 dark:bg-amber-950/40 p-3.5 rounded-xl border border-amber-200 dark:border-amber-800 text-xs space-y-1.5">
+        <p className="font-bold text-amber-900 dark:text-amber-300 flex items-center gap-1.5 text-sm">
+          <ShieldCheck size={16} className="text-amber-600" /> 🚦 Aprovação Asaas Obrigatória para Ficar Online
+        </p>
+        <p className="text-amber-800 dark:text-amber-300">
+          Para aceitar fretes atacadistas B2B ou coletas de caçamba no Radar, sua subconta bancária no <strong>Asaas</strong> precisa estar aprovada com envio de documento com foto e selfie no cartão <em>"Minha conta Asaas"</em>.
+        </p>
+      </div>
+
       <div className="bg-zinc-50 dark:bg-zinc-950 p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 text-xs space-y-2.5">
-        <p>1. 📡 <strong>Ficar Online</strong>: Ative seu GPS para receber notificações de fretes pesados na sua região.</p>
+        <p>1. 📡 <strong>Ficar Online</strong>: Com a subconta Asaas aprovada, ative seu GPS para receber notificações de fretes pesados na sua região.</p>
         <p>2. 🚛 <strong>2 Modalidades no Radar</strong>:</p>
         <ul className="pl-4 space-y-1 list-disc text-zinc-600 dark:text-zinc-400">
           <li><strong>Frete B2B</strong>: Transporte de sacas, latas e paneiros do Fornecedor para a Batedeira (acionado via <em>Chamar Caminhão</em>).</li>
@@ -845,11 +896,11 @@ function ManualLogin() {
             </div>
             <p>5. Complete o endereço com <strong>Cidade, Bairro e Endereço</strong> para cálculo territorial correto e roteamento por GPS.</p>
             <div className="bg-purple-50 dark:bg-purple-950/40 p-3.5 rounded-xl border border-purple-200 dark:border-purple-800 text-purple-900 dark:text-purple-300 mt-2 space-y-2">
-              <p className="font-bold flex items-center gap-1.5 text-sm">✨ Vagas Fundador Gratuitas & Ativação Segura via Pix:</p>
-              <p>• <strong>Vaga Gratuita Garantida na Sua Praça:</strong> Ao escolher o perfil de <strong>Batedeira</strong> ou <strong>Motoboy</strong> e selecionar a sua Cidade, o formulário verifica instantaneamente a cota promocional de fundadores da sua região. Se houver vaga livre, o seu cadastro é <strong>100% gratuito</strong> e isento de taxas de adesão!</p>
-              <p>• <strong>Cotas Exclusivas por Categoria:</strong> As vagas são separadas: batedeiras possuem suas próprias cotas de fundadores e motoboys possuem cotas independentes de pilotos fundadores, inclusive com regras personalizadas por cidade.</p>
-              <p>• <strong>Pagamento Protegido Pós-Cota:</strong> Se as vagas gratuitas da sua categoria na sua cidade já estiverem esgotadas, o app exibirá o QR Code e chave Pix Copia e Cola para pagamento da taxa de ativação única. Assim que você paga no seu banco, o sistema reconhece o Pix em segundos via Asaas e conclui a criação da sua conta imediatamente.</p>
-              <p>• <strong>Subconta Asaas:</strong> Após o cadastro, o app abre a sua <strong>conta Asaas em seu nome</strong> (subconta); envie os documentos pedidos pelo Asaas para começar a vender ou pilotar.</p>
+              <p className="font-bold flex items-center gap-1.5 text-sm">✨ Vagas Fundador Gratuitas, Taxa Pix & Homologação Asaas:</p>
+              <p>• <strong>Cota Grátis de Fundador:</strong> Ao escolher o perfil de <strong>Batedeira</strong> ou <strong>Motoboy</strong> e selecionar sua Cidade, o formulário verifica a cota de fundadores. Se houver vaga livre, o seu cadastro é <strong>100% gratuito</strong> e isento da taxa de adesão!</p>
+              <p>• <strong>Taxa de Ativação Única (R$ 15,00) pós-cota:</strong> Se as vagas gratuitas da sua categoria na sua praça já estiverem esgotadas, o sistema gera o QR Code e chave Pix Copia e Cola de R$ 15,00. Assim que você paga no seu banco, o sistema reconhece o Pix em segundos via Asaas e conclui a criação da sua conta imediatamente.</p>
+              <p>• <strong>Envio de Documentos no Asaas:</strong> Após entrar no app, acesse o cartão <em>"Minha conta Asaas"</em> no topo do seu painel e envie as fotos do documento (RG ou CNH) e sua selfie.</p>
+              <p>• <strong>Liberação do Botão Online:</strong> Enquanto os documentos estiverem em análise, seu perfil permanece em <em>Offline (Incompleto)</em>. Assim que o Asaas aprova a subconta, o status passa para <strong>Liberado (Online OK)</strong> e você já pode abrir a loja ou aceitar corridas!</p>
             </div>
           </div>
         </div>

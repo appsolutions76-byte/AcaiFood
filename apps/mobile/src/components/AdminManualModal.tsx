@@ -1,27 +1,28 @@
 "use client";
 
 import React, { useState } from "react";
-import { X, BookOpen, Settings, Users, DollarSign, ShieldCheck, MapPin, Truck, RefreshCw, ArrowDownToLine, Headphones, Megaphone, CheckCircle2 } from "lucide-react";
+import { X, BookOpen, Settings, Users, DollarSign, ShieldCheck, MapPin, Truck, RefreshCw, ArrowDownToLine, Headphones, Megaphone, CheckCircle2, MessageSquare } from "lucide-react";
 
 interface AdminManualModalProps {
   isOpen: boolean;
   onClose: () => void;
 }
 
-type Section = 'visao_geral' | 'taxas' | 'usuarios' | 'saques' | 'pagamentos' | 'operacao_radar' | 'seguranca' | 'ocorrencias' | 'suporte_anuncios' | 'notas_vinculos' | 'afiliados_socios';
+type Section = 'visao_geral' | 'taxas' | 'funil_cadastro' | 'usuarios' | 'saques' | 'pagamentos' | 'operacao_radar' | 'seguranca' | 'ocorrencias' | 'suporte_anuncios' | 'notas_vinculos' | 'afiliados_socios';
 
 const sections: { key: Section; label: string; icon: React.ReactNode }[] = [
   { key: 'visao_geral',      label: '1. Visão Geral',             icon: <BookOpen size={13} /> },
   { key: 'taxas',            label: '2. Taxas & Cidades',         icon: <Settings size={13} /> },
-  { key: 'usuarios',         label: '3. Usuários & Repasses',     icon: <Users size={13} /> },
-  { key: 'saques',           label: '4. Gestão de Saques',        icon: <ArrowDownToLine size={13} /> },
-  { key: 'pagamentos',       label: '5. Pix, Split & Comprovantes', icon: <DollarSign size={13} /> },
-  { key: 'operacao_radar',   label: '6. Radar & Rotas OSRM',      icon: <Truck size={13} /> },
-  { key: 'seguranca',        label: '7. Segurança, Reset & PIN',  icon: <ShieldCheck size={13} /> },
-  { key: 'ocorrencias',      label: '8. Relatório de Ocorrências', icon: <BookOpen size={13} /> },
-  { key: 'suporte_anuncios', label: '9. Suporte & Anúncios',      icon: <Headphones size={13} /> },
-  { key: 'notas_vinculos',   label: '10. Notas do mês & Contas vinculadas', icon: <DollarSign size={13} /> },
-  { key: 'afiliados_socios', label: '11. Afiliados & Sócios',     icon: <Users size={13} /> },
+  { key: 'funil_cadastro',   label: '3. Funil & WhatsApp',        icon: <MessageSquare size={13} /> },
+  { key: 'usuarios',         label: '4. Usuários & Repasses',     icon: <Users size={13} /> },
+  { key: 'saques',           label: '5. Gestão de Saques',        icon: <ArrowDownToLine size={13} /> },
+  { key: 'pagamentos',       label: '6. Pix, Split & Comprovantes', icon: <DollarSign size={13} /> },
+  { key: 'operacao_radar',   label: '7. Radar, Mapa & OSRM',      icon: <Truck size={13} /> },
+  { key: 'seguranca',        label: '8. Segurança, Reset & PIN',  icon: <ShieldCheck size={13} /> },
+  { key: 'ocorrencias',      label: '9. Relatório de Ocorrências', icon: <BookOpen size={13} /> },
+  { key: 'suporte_anuncios', label: '10. Suporte & Anúncios',     icon: <Headphones size={13} /> },
+  { key: 'notas_vinculos',   label: '11. Notas do mês & Contas vinculadas', icon: <DollarSign size={13} /> },
+  { key: 'afiliados_socios', label: '12. Afiliados & Sócios',     icon: <Users size={13} /> },
 ];
 
 export function AdminManualModal({ isOpen, onClose }: AdminManualModalProps) {
@@ -91,9 +92,9 @@ export function AdminManualModal({ isOpen, onClose }: AdminManualModalProps) {
               </div>
               <div className="bg-zinc-50 dark:bg-zinc-950 p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 text-xs space-y-1.5">
                 <p className="font-bold text-zinc-800 dark:text-white mb-2">🖥️ Abas do painel (cada uma com subabas):</p>
-                <p>📊 <strong>Visão Geral</strong>: Resumo do período (pedidos, receita com <em>taxas de vendas</em> e <em>taxas de transporte</em> separadas, bruta e líquida, faturamento dos parceiros) · Mapa ao vivo.</p>
+                <p>📊 <strong>Visão Geral</strong>: Resumo do período (pedidos, receita com <em>taxas de vendas</em> e <em>taxas de transporte</em> separadas, bruta e líquida, faturamento dos parceiros) · <strong>🗺️ Mapa ao vivo</strong> (localização geográfica de batedeiras, motoboys e pedidos com filtro por praça).</p>
                 <p>🛒 <strong>Pedidos</strong>: Histórico de pedidos (rotas, comprovantes, baixa de contingência) · Ocorrências.</p>
-                <p>👥 <strong>Parceiros</strong>: Usuários · Parceiros Afiliados · Ativações · Subcontas Asaas e contas vinculadas · Sócios Investidores.</p>
+                <p>👥 <strong>Parceiros</strong>: <strong>🚦 Funil de Cadastro & WhatsApp</strong> · Usuários · Parceiros Afiliados · Sócios Investidores · Ativações · Subcontas Asaas e contas vinculadas.</p>
                 <p>💰 <strong>Financeiro</strong>: Saques · Notas do mês (valor da nota por parceiro) · Repasses dos pedidos · Conta da plataforma (saldo Asaas).</p>
                 <p>🎧 <strong>Suporte</strong> e 📢 <strong>Anúncios</strong>: Atendimento em tempo real e publicidade.</p>
                 <p>⚙️ <strong>Configurações</strong>: Pagamentos (modelo de cobrança, tarifa nos estornos, validação de saques) · Cidades e taxas · Simulador · Auditoria (log, SLA e requisições ao Asaas).</p>
@@ -138,10 +139,88 @@ export function AdminManualModal({ isOpen, onClose }: AdminManualModalProps) {
             </div>
           )}
 
+          {activeSection === 'funil_cadastro' && (
+            <div className="space-y-4 animate-in fade-in duration-150">
+              <h3 className="text-base font-bold text-zinc-900 dark:text-white">🚦 Funil de Cadastro & Acompanhamento de Parceiros via WhatsApp</h3>
+              <p>
+                Em <strong>👥 Parceiros → Funil de Cadastro & WhatsApp</strong>, o administrador acompanha em tempo real cada etapa do credenciamento dos parceiros (batedeiras, motoboys, fornecedores e caminhoneiros), identifica gargalos e aciona os usuários diretamente via WhatsApp em 1 clique.
+              </p>
+
+              {/* Os 6 Cartões do Funil */}
+              <div className="space-y-2 text-xs bg-zinc-50 dark:bg-zinc-950 p-4 rounded-xl border border-zinc-200 dark:border-zinc-800">
+                <p className="font-bold text-zinc-900 dark:text-white mb-2">📊 Os 6 Estágios Oficiais do Funil:</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="p-2.5 rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50/50 dark:bg-red-950/30">
+                    <span className="font-bold text-red-900 dark:text-red-300">⚠️ 1. Pagou & Travado (Sem Asaas)</span>
+                    <p className="text-zinc-600 dark:text-zinc-400 text-[11px] mt-0.5">Parceiros com ativação confirmada (taxa de R$ 15 paga ou cota grátis), mas que ainda não possuem subconta criada no Asaas. Estão com status <strong>Offline (Incompleto)</strong>.</p>
+                  </div>
+
+                  <div className="p-2.5 rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50/50 dark:bg-amber-950/30">
+                    <span className="font-bold text-amber-900 dark:text-amber-300">📄 2. Docs Pendentes</span>
+                    <p className="text-zinc-600 dark:text-zinc-400 text-[11px] mt-0.5">Possuem subconta no Asaas, mas ainda falta o parceiro enviar documento com foto (RG/CNH) e selfie no app. Estão <strong>Offline</strong> aguardando envio.</p>
+                  </div>
+
+                  <div className="p-2.5 rounded-lg border border-rose-200 dark:border-rose-900/60 bg-rose-50/50 dark:bg-rose-950/30">
+                    <span className="font-bold text-rose-900 dark:text-rose-300">❌ 3. Recusados</span>
+                    <p className="text-zinc-600 dark:text-zinc-400 text-[11px] mt-0.5">Documentos enviados foram rejeitados pela mesa de análise do Asaas (ex: foto ilegível, documento vencido ou divergência). O parceiro precisa reenviar.</p>
+                  </div>
+
+                  <div className="p-2.5 rounded-lg border border-blue-200 dark:border-blue-900/60 bg-blue-50/50 dark:bg-blue-950/30">
+                    <span className="font-bold text-blue-900 dark:text-blue-300">⏳ 4. Em Análise</span>
+                    <p className="text-zinc-600 dark:text-zinc-400 text-[11px] mt-0.5">Documentos e selfie já foram enviados pelo parceiro e estão na fila de homologação bancária do Asaas (prazo médio de poucas horas).</p>
+                  </div>
+
+                  <div className="p-2.5 rounded-lg border border-orange-200 dark:border-orange-900/60 bg-orange-50/50 dark:bg-orange-950/30">
+                    <span className="font-bold text-orange-900 dark:text-orange-300">💳 5. Falta Ativação (Pix Pendente)</span>
+                    <p className="text-zinc-600 dark:text-zinc-400 text-[11px] mt-0.5">Usuários que tentaram se cadastrar fora da cota grátis e ainda não pagaram o Pix da taxa de R$ 15,00. O botão de WhatsApp envia lembrete com a chave Pix de ativação.</p>
+                  </div>
+
+                  <div className="p-2.5 rounded-lg border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/50 dark:bg-emerald-950/30">
+                    <span className="font-bold text-emerald-900 dark:text-emerald-300">✅ 6. Liberados (Online OK)</span>
+                    <p className="text-zinc-600 dark:text-zinc-400 text-[11px] mt-0.5">Subconta Asaas 100% aprovada. O sistema separa visualmente quem pagou a taxa (<strong>Taxa Paga R$ 15</strong>) de quem usou a vaga pioneira (<strong>Cota Grátis</strong>).</p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Disparo WhatsApp sem Acúmulo de Abas */}
+              <div className="bg-emerald-50 dark:bg-emerald-950/40 p-4 rounded-xl border border-emerald-200 dark:border-emerald-800 text-xs space-y-2.5">
+                <p className="font-bold text-emerald-900 dark:text-emerald-300 flex items-center gap-1.5 text-sm">
+                  <MessageSquare size={16} /> Disparo de WhatsApp em 1 Clique (Zero Acúmulo de Abas)
+                </p>
+                <p className="text-emerald-800 dark:text-emerald-300">
+                  O painel conta com uma barra seletora de tecnologia de envio para tornar o contato ágil e organizado:
+                </p>
+                <div className="space-y-1.5 pl-2 border-l-2 border-emerald-500 text-zinc-700 dark:text-zinc-300">
+                  <p>• <strong>📱 App Instalado (Desktop) [Recomendado]:</strong> Abre o WhatsApp Desktop instalado no seu computador via protocolo nativo <code>whatsapp://send/?phone=...</code> com fallback automático. Ao clicar em cada contato, o aplicativo foca na conversa certa sem abrir novas páginas no navegador.</p>
+                  <p>• <strong>🌐 WhatsApp Web (Mesma Aba):</strong> Caso utilize o WhatsApp no navegador, essa opção reutiliza sempre a mesma janela/aba (<code>whatsapp_admin_chat</code>), impedindo que o navegador abra dezenas de abas repetidas ao disparar várias mensagens.</p>
+                  <p>• <strong>✏️ Botão de Lápis (Editar Mensagem):</strong> Ao lado de cada botão verde de WhatsApp, clique no lápis para pré-visualizar ou personalizar o texto da mensagem antes do envio.</p>
+                </div>
+              </div>
+
+              {/* Filtros e Busca */}
+              <div className="bg-zinc-50 dark:bg-zinc-950 p-3 rounded-xl border border-zinc-200 dark:border-zinc-800 text-xs space-y-1.5">
+                <p className="font-bold text-zinc-800 dark:text-white">🔍 Filtros Rápidos & Busca:</p>
+                <p className="text-zinc-600 dark:text-zinc-400">
+                  Filtre por <strong>Papel</strong> (Batedeira, Motoboy, Fornecedor, Caminhão), por <strong>Cidade</strong> (Belém, Afuá, Portel, etc.) ou digite na barra de busca o nome, telefone ou CPF/CNPJ do parceiro para localizar seu cadastro instantaneamente.
+                </p>
+              </div>
+            </div>
+          )}
+
           {activeSection === 'usuarios' && (
             <div className="space-y-4 animate-in fade-in duration-150">
               <h3 className="text-base font-bold text-zinc-900 dark:text-white">👥 Gestão de Parceiros & Liquidação</h3>
               <p>Em <strong>👥 Parceiros → Usuários</strong>, você gerencia cada parceiro e acompanha as pendências financeiras:</p>
+
+              {/* Bloqueio Automático Offline */}
+              <div className="bg-amber-50 dark:bg-amber-950/40 p-3.5 rounded-xl border border-amber-200 dark:border-amber-800 text-xs space-y-1.5">
+                <p className="font-bold text-amber-900 dark:text-amber-300 flex items-center gap-1.5">
+                  <ShieldCheck size={15} /> 🚦 Bloqueio Automático Offline para Subcontas Incompletas:
+                </p>
+                <p className="text-amber-800 dark:text-amber-300">
+                  O sistema bloqueia automaticamente a visibilidade e o botão "Online" de parceiros cujas subcontas não estejam no status <code>APPROVED</code> no Asaas. Parceiros com documentos pendentes aparecem como <strong>Offline (Incompleto)</strong> para preservar a conformidade financeira da plataforma.
+                </p>
+              </div>
 
               <div className="bg-emerald-50 dark:bg-emerald-950/40 p-4 rounded-xl border border-emerald-200 dark:border-emerald-800 text-xs space-y-2">
                 <p className="font-bold text-emerald-900 dark:text-emerald-300 flex items-center gap-1.5">
@@ -208,7 +287,22 @@ export function AdminManualModal({ isOpen, onClose }: AdminManualModalProps) {
 
           {activeSection === 'operacao_radar' && (
             <div className="space-y-4 animate-in fade-in duration-150">
-              <h3 className="text-base font-bold text-zinc-900 dark:text-white">📡 Funcionamento do Radar e Rotas OSRM</h3>
+              <h3 className="text-base font-bold text-zinc-900 dark:text-white">📡 Funcionamento do Radar, Mapa ao Vivo e Rotas OSRM</h3>
+
+              {/* Mapa ao Vivo */}
+              <div className="bg-blue-50 dark:bg-blue-950/40 p-4 rounded-xl border border-blue-200 dark:border-blue-800 text-xs space-y-2">
+                <p className="font-bold text-blue-900 dark:text-blue-300 flex items-center gap-1.5 text-sm">
+                  <MapPin size={16} /> 🗺️ Mapa ao Vivo das Batedeiras & Entregas (📊 Visão Geral → Mapa ao Vivo):
+                </p>
+                <p className="text-blue-800 dark:text-blue-300">
+                  O painel exibe a malha territorial interativa completa com todas as <strong>batedeiras cadastradas com coordenadas geográficas reais</strong>, motoboys e rotas ativas:
+                </p>
+                <ul className="pl-4 space-y-1 list-disc text-zinc-700 dark:text-zinc-300">
+                  <li><strong>Localização das Lojas:</strong> Marcadores indicam cada ponto de batedeira por praça (Belém, Afuá, Portel, etc.), permitindo inspecionar bairros atendidos e densidade comercial.</li>
+                  <li><strong>Filtro por Praça:</strong> Alterne entre cidades para focar a visão na praça desejada ou ver o mapa regional.</li>
+                  <li><strong>Proteção LGPD:</strong> As rotas preservam a privacidade dos clientes finais e exibem o traçado operacional real para auditoria.</li>
+                </ul>
+              </div>
 
               <div className="bg-zinc-50 dark:bg-zinc-950 p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 text-xs space-y-2.5">
                 <p className="font-bold text-zinc-900 dark:text-white">🚀 Regra do Radar sob Demanda:</p>
