@@ -27,6 +27,7 @@ interface AffiliateTermsModalProps {
     commission_pct?: number;
     commission_months?: number;
     bonus_per_store?: number;
+    bonus_per_courier?: number;
     bonus_per_client?: number;
   };
   alreadyAccepted?: boolean;
@@ -53,8 +54,18 @@ export function AffiliateTermsModal({
 
   const pctFormatted = ((Number(rules?.commission_pct) || 0) * 100).toFixed(1);
   const monthsFormatted = rules?.commission_months || 6;
-  const storeBonusFormatted = Number(rules?.bonus_per_store || 0).toFixed(2);
-  const clientBonusFormatted = Number(rules?.bonus_per_client || 0).toFixed(2);
+  const storeBonusVal = Number(rules?.bonus_per_store || 0);
+  const courierBonusVal = Number(rules?.bonus_per_courier ?? rules?.bonus_per_client ?? 0);
+  const storeBonusFormatted = storeBonusVal.toFixed(2);
+  const courierBonusFormatted = courierBonusVal.toFixed(2);
+
+  const visibleCardsCount = 2 + (storeBonusVal > 0 ? 1 : 0) + (courierBonusVal > 0 ? 1 : 0);
+  const gridColsClass =
+    visibleCardsCount === 4
+      ? 'grid-cols-2 sm:grid-cols-4'
+      : visibleCardsCount === 3
+      ? 'grid-cols-2 sm:grid-cols-3'
+      : 'grid-cols-2';
 
   const handleAccept = async () => {
     if (!agreed) {
@@ -140,27 +151,31 @@ export function AffiliateTermsModal({
               </span>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-center">
-              <div className="bg-zinc-950/70 p-2.5 rounded-xl border border-zinc-800">
+            <div className={`grid ${gridColsClass} gap-2.5 pt-1 text-center`}>
+              <div className="bg-zinc-950/70 p-3 rounded-xl border border-zinc-800">
                 <span className="block text-[10px] text-zinc-400">Comissão por Pedido</span>
-                <strong className="text-sm font-black text-purple-300">{pctFormatted}%</strong>
+                <strong className="text-base font-black text-purple-300">{pctFormatted}%</strong>
                 <span className="block text-[9px] text-zinc-500 mt-0.5">da taxa da plataforma</span>
               </div>
-              <div className="bg-zinc-950/70 p-2.5 rounded-xl border border-zinc-800">
+              <div className="bg-zinc-950/70 p-3 rounded-xl border border-zinc-800">
                 <span className="block text-[10px] text-zinc-400">Tempo de Vigência</span>
-                <strong className="text-sm font-black text-white">{monthsFormatted} meses</strong>
+                <strong className="text-base font-black text-white">{monthsFormatted} meses</strong>
                 <span className="block text-[9px] text-zinc-500 mt-0.5">por cada indicado</span>
               </div>
-              <div className="bg-zinc-950/70 p-2.5 rounded-xl border border-zinc-800">
-                <span className="block text-[10px] text-zinc-400">Bônus por Batedeira</span>
-                <strong className="text-sm font-black text-emerald-400">R$ {storeBonusFormatted}</strong>
-                <span className="block text-[9px] text-zinc-500 mt-0.5">após vendas iniciais</span>
-              </div>
-              <div className="bg-zinc-950/70 p-2.5 rounded-xl border border-zinc-800">
-                <span className="block text-[10px] text-zinc-400">Bônus por Cliente</span>
-                <strong className="text-sm font-black text-emerald-400">R$ {clientBonusFormatted}</strong>
-                <span className="block text-[9px] text-zinc-500 mt-0.5">no 1º pedido entregue</span>
-              </div>
+              {storeBonusVal > 0 && (
+                <div className="bg-zinc-950/70 p-3 rounded-xl border border-zinc-800">
+                  <span className="block text-[10px] text-zinc-400">Bônus por Batedeira</span>
+                  <strong className="text-base font-black text-emerald-400">R$ {storeBonusFormatted}</strong>
+                  <span className="block text-[9px] text-zinc-500 mt-0.5">após vendas iniciais</span>
+                </div>
+              )}
+              {courierBonusVal > 0 && (
+                <div className="bg-zinc-950/70 p-3 rounded-xl border border-zinc-800">
+                  <span className="block text-[10px] text-zinc-400">Bônus por Entregador</span>
+                  <strong className="text-base font-black text-emerald-400">R$ {courierBonusFormatted}</strong>
+                  <span className="block text-[9px] text-zinc-500 mt-0.5">após 1ª entrega concluída</span>
+                </div>
+              )}
             </div>
           </div>
 
@@ -168,16 +183,16 @@ export function AffiliateTermsModal({
           <div className="bg-amber-950/40 border border-amber-500/40 rounded-2xl p-4 text-amber-200 space-y-2">
             <div className="flex items-center gap-2 font-black text-amber-300 text-xs uppercase tracking-wide">
               <AlertTriangle size={16} className="text-amber-400 shrink-0" />
-              Regra de Ouro: Comissões e Bônus Somente em Ação Concluída
+              Regra de Ouro: Comissões Somente em Ação Concluída
             </div>
             <p className="text-xs text-amber-100/90 leading-relaxed">
               O simples cadastro de usuários através do seu link <strong>NÃO gera crédito financeiro</strong>.
               As comissões só são geradas e liberadas para saque quando seus indicados estiverem <strong>efetivamente comprando, vendendo ou transportando</strong> na plataforma:
             </p>
             <ul className="list-disc list-inside space-y-1 text-xs text-amber-200/90 pl-1">
-              <li><strong>Clientes:</strong> comissão creditada somente após pedido <strong>entregue fisicamente com conferência de PIN de 4 dígitos</strong> e pagamento aprovado.</li>
-              <li><strong>Batedeiras / Lojas:</strong> bônus liberado somente quando o estabelecimento abrir a loja e concluir suas primeiras vendas reais.</li>
-              <li><strong>Entregadores:</strong> quando realizarem o transporte das entregas gerando a movimentação operacional da plataforma.</li>
+              <li><strong>Batedeiras / Lojas:</strong> comissão recorrente sobre cada venda concluída{storeBonusVal > 0 ? ` (mais bônus de ativação de R$ ${storeBonusFormatted} após vendas iniciais)` : ''}.</li>
+              <li><strong>Entregadores:</strong> comissão recorrente sobre cada entrega concluída com PIN{courierBonusVal > 0 ? ` (mais bônus de ativação de R$ ${courierBonusFormatted} após a 1ª corrida concluída)` : ''}.</li>
+              <li><strong>Clientes:</strong> comissão recorrente creditada a cada pedido <strong>entregue fisicamente com conferência de PIN de 4 dígitos</strong> e pagamento aprovado.</li>
             </ul>
           </div>
 

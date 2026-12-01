@@ -659,42 +659,42 @@ function ManualAfiliado() {
           </div>
 
           <div className="space-y-2.5">
-            {/* Ganho 1: Batedeira */}
-            <div className="bg-zinc-50 dark:bg-zinc-950 p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-800 space-y-1">
-              <div className="flex items-center justify-between">
-                <span className="font-black text-purple-900 dark:text-purple-300 text-xs flex items-center gap-1.5">
-                  🏪 1. Bônus por Batedeira Cadastrada
-                </span>
-                <span className="text-[10px] bg-purple-500/20 text-purple-300 font-bold px-2 py-0.5 rounded">Bônus Fixo</span>
-              </div>
-              <p className="text-xs text-zinc-600 dark:text-zinc-400">
-                Apresente o aplicativo para batedeiras e pontos de açaí do seu bairro. Quando a loja se cadastrar pelo seu link e for homologada e ativada pela administração, o bônus acordado cai direto no seu saldo.
-              </p>
-            </div>
-
-            {/* Ganho 2: Cliente */}
-            <div className="bg-zinc-50 dark:bg-zinc-950 p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-800 space-y-1">
-              <div className="flex items-center justify-between">
-                <span className="font-black text-pink-900 dark:text-pink-300 text-xs flex items-center gap-1.5">
-                  🥣 2. Bônus por Novo Cliente (1º Pedido)
-                </span>
-                <span className="text-[10px] bg-pink-500/20 text-pink-300 font-bold px-2 py-0.5 rounded">Ativação</span>
-              </div>
-              <p className="text-xs text-zinc-600 dark:text-zinc-400">
-                Compartilhe com amigos, familiares e grupos. Assim que o novo cliente concluir e receber seu <strong>primeiro pedido pago</strong> com validação do PIN de entrega, o bônus de cliente é creditado.
-              </p>
-            </div>
-
-            {/* Ganho 3: Comissão Recorrente */}
+            {/* Ganho 1: Comissão Recorrente */}
             <div className="bg-zinc-50 dark:bg-zinc-950 p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-800 space-y-1">
               <div className="flex items-center justify-between">
                 <span className="font-black text-emerald-900 dark:text-emerald-300 text-xs flex items-center gap-1.5">
-                  📈 3. Comissão Recorrente sobre Cada Pedido
+                  📈 1. Comissão Recorrente sobre Pedidos Concluídos
                 </span>
                 <span className="text-[10px] bg-emerald-500/20 text-emerald-300 font-bold px-2 py-0.5 rounded">Renda Contínua</span>
               </div>
               <p className="text-xs text-zinc-600 dark:text-zinc-400">
-                Durante todo o período do seu contrato (ex: 6 meses), <strong>cada pedido</strong> feito pelas pessoas ou lojas que você indicou gera uma fatia da comissão para você em tempo real, somando no seu extrato.
+                Durante todo o período de vigência definido pela administração (ex: 6 meses), <strong>cada pedido pago e entregue com PIN</strong> envolvendo os <strong>Clientes, Batedeiras ou Entregadores</strong> que você indicou gera comissão automática no seu extrato em tempo real.
+              </p>
+            </div>
+
+            {/* Ganho 2: Batedeira */}
+            <div className="bg-zinc-50 dark:bg-zinc-950 p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-800 space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="font-black text-purple-900 dark:text-purple-300 text-xs flex items-center gap-1.5">
+                  🏪 2. Bônus por Batedeira Ativada (Opcional)
+                </span>
+                <span className="text-[10px] bg-purple-500/20 text-purple-300 font-bold px-2 py-0.5 rounded">Conforme Contrato</span>
+              </div>
+              <p className="text-xs text-zinc-600 dark:text-zinc-400">
+                Quando habilitado pela administração nas regras da sua conta, você recebe um bônus de ativação assim que a batedeira/loja indicada concluir suas primeiras vendas reais na plataforma.
+              </p>
+            </div>
+
+            {/* Ganho 3: Entregador */}
+            <div className="bg-zinc-50 dark:bg-zinc-950 p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-800 space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="font-black text-pink-900 dark:text-pink-300 text-xs flex items-center gap-1.5">
+                  🛵 3. Bônus por Entregador Ativado (Opcional)
+                </span>
+                <span className="text-[10px] bg-pink-500/20 text-pink-300 font-bold px-2 py-0.5 rounded">Conforme Contrato</span>
+              </div>
+              <p className="text-xs text-zinc-600 dark:text-zinc-400">
+                Quando habilitado pela administração nas regras da sua conta, você recebe um bônus extra assim que o entregador indicado concluir sua <strong>primeira corrida entregue</strong> com validação do PIN de 4 dígitos.
               </p>
             </div>
           </div>

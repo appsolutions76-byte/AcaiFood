@@ -37,6 +37,7 @@ export async function GET(request: Request) {
         commission_pct: Number(affiliate.commission_pct || 0.015),
         commission_months: Number(affiliate.commission_months || 6),
         bonus_per_store: Number(affiliate.bonus_per_store || 0),
+        bonus_per_courier: Number(affiliate.bonus_per_client || 0),
         bonus_per_client: Number(affiliate.bonus_per_client || 0),
       },
     });

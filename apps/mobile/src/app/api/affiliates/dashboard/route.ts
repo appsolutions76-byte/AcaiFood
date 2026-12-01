@@ -143,6 +143,7 @@ export async function GET(request: Request) {
       withdrawals: withdrawals || [],
       rules: {
         bonus_per_store: Number(affiliate.bonus_per_store || 0),
+        bonus_per_courier: Number(affiliate.bonus_per_client || 0),
         bonus_per_client: Number(affiliate.bonus_per_client || 0),
         commission_pct: Number(affiliate.commission_pct || 0),
         commission_months: affiliate.commission_months,

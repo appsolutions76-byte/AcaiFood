@@ -33,6 +33,7 @@ function ConviteAfiliadoForm() {
     commission_pct?: number;
     commission_months?: number;
     bonus_per_store?: number;
+    bonus_per_courier?: number;
     bonus_per_client?: number;
   } | null>(null);
   const [tokenError, setTokenError] = useState('');
@@ -365,30 +366,47 @@ function ConviteAfiliadoForm() {
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
-                <div className="bg-zinc-900/80 p-2 rounded-xl border border-zinc-800">
-                  <span className="block text-[10px] text-zinc-400">Comissão Pedido</span>
-                  <strong className="text-purple-300 font-bold">
-                    {((partnerData?.commission_pct || 0.015) * 100).toFixed(1)}%
-                  </strong>
-                </div>
-                <div className="bg-zinc-900/80 p-2 rounded-xl border border-zinc-800">
-                  <span className="block text-[10px] text-zinc-400">Vigência</span>
-                  <strong className="text-white font-bold">{partnerData?.commission_months || 6} meses</strong>
-                </div>
-                <div className="bg-zinc-900/80 p-2 rounded-xl border border-zinc-800">
-                  <span className="block text-[10px] text-zinc-400">Bônus Batedeira</span>
-                  <strong className="text-emerald-400 font-bold">
-                    R$ {Number(partnerData?.bonus_per_store || 0).toFixed(2)}
-                  </strong>
-                </div>
-                <div className="bg-zinc-900/80 p-2 rounded-xl border border-zinc-800">
-                  <span className="block text-[10px] text-zinc-400">Bônus Cliente</span>
-                  <strong className="text-emerald-400 font-bold">
-                    R$ {Number(partnerData?.bonus_per_client || 0).toFixed(2)}
-                  </strong>
-                </div>
-              </div>
+              {(() => {
+                const storeBonus = Number(partnerData?.bonus_per_store || 0);
+                const courierBonus = Number(partnerData?.bonus_per_courier ?? partnerData?.bonus_per_client ?? 0);
+                const colsCount = 2 + (storeBonus > 0 ? 1 : 0) + (courierBonus > 0 ? 1 : 0);
+                const colsClass =
+                  colsCount === 4
+                    ? 'grid-cols-2 sm:grid-cols-4'
+                    : colsCount === 3
+                    ? 'grid-cols-2 sm:grid-cols-3'
+                    : 'grid-cols-2';
+                return (
+                  <div className={`grid ${colsClass} gap-2 text-center text-xs`}>
+                    <div className="bg-zinc-900/80 p-2.5 rounded-xl border border-zinc-800">
+                      <span className="block text-[10px] text-zinc-400">Comissão Pedido</span>
+                      <strong className="text-purple-300 font-bold text-sm">
+                        {((partnerData?.commission_pct || 0.015) * 100).toFixed(1)}%
+                      </strong>
+                    </div>
+                    <div className="bg-zinc-900/80 p-2.5 rounded-xl border border-zinc-800">
+                      <span className="block text-[10px] text-zinc-400">Vigência</span>
+                      <strong className="text-white font-bold text-sm">{partnerData?.commission_months || 6} meses</strong>
+                    </div>
+                    {storeBonus > 0 && (
+                      <div className="bg-zinc-900/80 p-2.5 rounded-xl border border-zinc-800">
+                        <span className="block text-[10px] text-zinc-400">Bônus Batedeira</span>
+                        <strong className="text-emerald-400 font-bold text-sm">
+                          R$ {storeBonus.toFixed(2)}
+                        </strong>
+                      </div>
+                    )}
+                    {courierBonus > 0 && (
+                      <div className="bg-zinc-900/80 p-2.5 rounded-xl border border-zinc-800">
+                        <span className="block text-[10px] text-zinc-400">Bônus Entregador</span>
+                        <strong className="text-emerald-400 font-bold text-sm">
+                          R$ {courierBonus.toFixed(2)}
+                        </strong>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               <div className="bg-amber-950/30 border border-amber-500/30 rounded-xl p-2.5 text-[11px] text-amber-200 leading-relaxed">
                 🚨 <strong>Aviso Importante:</strong> As comissões e bônus só são computados e liberados após a <strong>conclusão real e entrega física (com validação de PIN de 4 dígitos)</strong> das vendas das batedeiras, compras dos clientes e corridas dos entregadores. Cadastros inativos não geram comissões. Saques via Pix a partir de R$ 20,00 para mesma titularidade de CPF/CNPJ.

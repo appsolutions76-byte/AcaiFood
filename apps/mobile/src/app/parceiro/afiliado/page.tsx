@@ -361,28 +361,56 @@ export default function PainelAfiliadoPage() {
             {/* Como Ganha */}
             <div className="bg-zinc-950/60 border border-zinc-800/80 rounded-2xl p-4 space-y-3">
               <h4 className="text-xs font-bold uppercase tracking-wider text-purple-300 flex items-center gap-2">
-                <DollarSign size={14} className="text-purple-400" /> 3 Formas de Ganhar Dinheiro
+                <DollarSign size={14} className="text-purple-400" /> Como Você Ganha Dinheiro
               </h4>
-              <ul className="space-y-2.5 text-xs text-zinc-300">
-                <li className="flex items-start gap-2">
-                  <span className="w-5 h-5 rounded-full bg-purple-900/60 text-purple-300 flex items-center justify-center text-[10px] font-black shrink-0 mt-0.5">1</span>
-                  <div>
-                    <strong className="text-white">Bônus por Batedeira (R$ {Number(data?.rules?.bonus_per_store || 0).toFixed(2)}):</strong> creditado assim que a loja indicada se cadastra e conclui suas primeiras vendas.
-                  </div>
-                </li>
-                <li className="flex items-start gap-2">
-                  <span className="w-5 h-5 rounded-full bg-purple-900/60 text-purple-300 flex items-center justify-center text-[10px] font-black shrink-0 mt-0.5">2</span>
-                  <div>
-                    <strong className="text-white">Bônus por Cliente (R$ {Number(data?.rules?.bonus_per_client || 0).toFixed(2)}):</strong> creditado assim que seu amigo indicado recebe o 1º pedido entregue.
-                  </div>
-                </li>
-                <li className="flex items-start gap-2">
-                  <span className="w-5 h-5 rounded-full bg-purple-900/60 text-purple-300 flex items-center justify-center text-[10px] font-black shrink-0 mt-0.5">3</span>
-                  <div>
-                    <strong className="text-emerald-400">Comissão Recorrente ({(Number(data?.rules?.commission_pct || 0) * 100).toFixed(1)}% por {data?.rules?.commission_months || 6} meses):</strong> toda vez que seus indicados pedirem açaí durante a vigência, você ganha comissão automática direto no saldo.
-                  </div>
-                </li>
-              </ul>
+              {(() => {
+                const storeBonus = Number(data?.rules?.bonus_per_store || 0);
+                const courierBonus = Number(data?.rules?.bonus_per_courier ?? data?.rules?.bonus_per_client ?? 0);
+                const pct = (Number(data?.rules?.commission_pct || 0) * 100).toFixed(1);
+                const months = data?.rules?.commission_months || 6;
+                return (
+                  <ul className="space-y-2.5 text-xs text-zinc-300">
+                    <li className="flex items-start gap-2">
+                      <span className="w-5 h-5 rounded-full bg-purple-900/60 text-purple-300 flex items-center justify-center text-[10px] font-black shrink-0 mt-0.5">1</span>
+                      <div>
+                        <strong className="text-emerald-400">Comissão Recorrente ({pct}% por {months} meses):</strong> toda vez que seus indicados (batedeiras, entregadores ou clientes) concluírem pedidos na plataforma durante a vigência, você ganha comissão automática no seu saldo.
+                      </div>
+                    </li>
+                    {storeBonus > 0 && (
+                      <li className="flex items-start gap-2">
+                        <span className="w-5 h-5 rounded-full bg-purple-900/60 text-purple-300 flex items-center justify-center text-[10px] font-black shrink-0 mt-0.5">2</span>
+                        <div>
+                          <strong className="text-white">Bônus por Batedeira (R$ {storeBonus.toFixed(2)}):</strong> creditado assim que a loja indicada conclui suas vendas iniciais.
+                        </div>
+                      </li>
+                    )}
+                    {courierBonus > 0 && (
+                      <li className="flex items-start gap-2">
+                        <span className="w-5 h-5 rounded-full bg-purple-900/60 text-purple-300 flex items-center justify-center text-[10px] font-black shrink-0 mt-0.5">{storeBonus > 0 ? '3' : '2'}</span>
+                        <div>
+                          <strong className="text-white">Bônus por Entregador (R$ {courierBonus.toFixed(2)}):</strong> creditado assim que o entregador indicado concluir sua 1ª corrida entregue com PIN.
+                        </div>
+                      </li>
+                    )}
+                    {storeBonus <= 0 && courierBonus <= 0 && (
+                      <>
+                        <li className="flex items-start gap-2">
+                          <span className="w-5 h-5 rounded-full bg-purple-900/60 text-purple-300 flex items-center justify-center text-[10px] font-black shrink-0 mt-0.5">2</span>
+                          <div>
+                            <strong className="text-white">Indique Batedeiras, Entregadores e Clientes:</strong> todos os perfis cadastrados pelo seu link movimentam a plataforma e geram comissão recorrente para você.
+                          </div>
+                        </li>
+                        <li className="flex items-start gap-2">
+                          <span className="w-5 h-5 rounded-full bg-purple-900/60 text-purple-300 flex items-center justify-center text-[10px] font-black shrink-0 mt-0.5">3</span>
+                          <div>
+                            <strong className="text-white">Somente em Ação Concluída:</strong> o saldo é creditado exclusivamente após pedidos pagos e entregues fisicamente (com validação do PIN de 4 dígitos).
+                          </div>
+                        </li>
+                      </>
+                    )}
+                  </ul>
+                );
+              })()}
             </div>
 
             {/* Como Sacar via Pix */}
@@ -536,15 +564,19 @@ export default function PainelAfiliadoPage() {
             </h3>
 
             <div className="space-y-3 text-xs">
-              <div className="flex items-center justify-between p-3 rounded-2xl bg-zinc-800/60 border border-zinc-800">
-                <span className="text-zinc-400">Bônus por Loja</span>
-                <strong className="text-white text-sm">R$ {Number(data?.rules?.bonus_per_store || 0).toFixed(2)}</strong>
-              </div>
+              {Number(data?.rules?.bonus_per_store || 0) > 0 && (
+                <div className="flex items-center justify-between p-3 rounded-2xl bg-zinc-800/60 border border-zinc-800">
+                  <span className="text-zinc-400">Bônus por Batedeira</span>
+                  <strong className="text-emerald-400 text-sm">R$ {Number(data?.rules?.bonus_per_store || 0).toFixed(2)}</strong>
+                </div>
+              )}
 
-              <div className="flex items-center justify-between p-3 rounded-2xl bg-zinc-800/60 border border-zinc-800">
-                <span className="text-zinc-400">Bônus por Cliente</span>
-                <strong className="text-white text-sm">R$ {Number(data?.rules?.bonus_per_client || 0).toFixed(2)}</strong>
-              </div>
+              {Number(data?.rules?.bonus_per_courier ?? data?.rules?.bonus_per_client ?? 0) > 0 && (
+                <div className="flex items-center justify-between p-3 rounded-2xl bg-zinc-800/60 border border-zinc-800">
+                  <span className="text-zinc-400">Bônus por Entregador</span>
+                  <strong className="text-emerald-400 text-sm">R$ {Number(data?.rules?.bonus_per_courier ?? data?.rules?.bonus_per_client ?? 0).toFixed(2)}</strong>
+                </div>
+              )}
 
               <div className="flex items-center justify-between p-3 rounded-2xl bg-zinc-800/60 border border-zinc-800">
                 <span className="text-zinc-400">Comissão por Pedido</span>

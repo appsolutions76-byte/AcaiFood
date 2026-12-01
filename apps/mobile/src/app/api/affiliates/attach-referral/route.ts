@@ -76,12 +76,16 @@ export async function POST(request: Request) {
       .update({ referred_by_affiliate: affiliate.id })
       .eq('id', userId);
 
-    // 5. Calcular valor do bônus conforme o perfil
+    // 5. Calcular valor do bônus conforme o perfil (somente Batedeiras/Fornecedores e Entregadores)
+    // Clientes geram exclusivamente comissão recorrente sobre cada pedido concluído.
     const normalizedRole = String(user.role || '').toUpperCase();
     const isStoreOrSupplier = ['PARTNER', 'SUPPLIER', 'LOJA', 'FORNECEDOR', 'BATEDEIRA'].includes(normalizedRole);
+    const isCourier = ['COURIER', 'DRIVER', 'MOTOBOY', 'MOTORISTA', 'CAMINHAO'].includes(normalizedRole);
     const bonusAmount = isStoreOrSupplier
       ? Number(affiliate.bonus_per_store || 0)
-      : Number(affiliate.bonus_per_client || 0);
+      : isCourier
+      ? Number(affiliate.bonus_per_client || 0)
+      : 0;
 
     // 6. Inserir ou atualizar na tabela affiliate_referrals
     const { data: existingRef } = await supabase

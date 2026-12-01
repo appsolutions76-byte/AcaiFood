@@ -499,7 +499,7 @@ export function AdminAffiliatesTab() {
                   {/* Formulário Inline de Aprovação */}
                   <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-1">
                     <div>
-                      <label className="block text-[11px] font-bold text-zinc-400 mb-1">Bônus Loja (R$)</label>
+                      <label className="block text-[11px] font-bold text-zinc-400 mb-1">Bônus Batedeira (R$)</label>
                       <input
                         type="number"
                         step="0.50"
@@ -514,7 +514,7 @@ export function AdminAffiliatesTab() {
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-bold text-zinc-400 mb-1">Bônus Cliente (R$)</label>
+                      <label className="block text-[11px] font-bold text-zinc-400 mb-1">Bônus Entregador (R$)</label>
                       <input
                         type="number"
                         step="0.50"
@@ -899,7 +899,7 @@ export function AdminAffiliatesTab() {
                 <div className="space-y-3">
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-bold text-zinc-400 mb-1">Bônus por Loja (R$)</label>
+                      <label className="block text-xs font-bold text-zinc-400 mb-1">Bônus por Batedeira (R$)</label>
                       <input
                         type="number"
                         step="0.50"
@@ -909,7 +909,7 @@ export function AdminAffiliatesTab() {
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-bold text-zinc-400 mb-1">Bônus por Cliente (R$)</label>
+                      <label className="block text-xs font-bold text-zinc-400 mb-1">Bônus por Entregador (R$)</label>
                       <input
                         type="number"
                         step="0.50"
