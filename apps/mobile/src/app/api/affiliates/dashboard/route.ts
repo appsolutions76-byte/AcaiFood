@@ -112,11 +112,25 @@ export async function GET(request: Request) {
     const totalEarned = Number(affiliate.total_earned || 0);
     const availableBalance = Math.max(0, Number((totalEarned - totalWithdrawn).toFixed(2)));
 
+    // 6. Verificar se o parceiro já aceitou o Termo de Parceria e Ciência
+    const { data: termsAcceptance } = await supabase
+      .from('terms_acceptances')
+      .select('accepted_at, version')
+      .eq('user_id', userId)
+      .eq('document', 'affiliate_partnership_terms')
+      .order('accepted_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    const termsAccepted = !!termsAcceptance;
+
     return NextResponse.json({
       success: true,
       affiliate,
       referral_code: affiliate.referral_code,
       status: affiliate.status,
+      terms_accepted: termsAccepted,
+      terms_accepted_at: termsAcceptance?.accepted_at || null,
       metrics: {
         total_earned_month: Number(monthTotal.toFixed(2)),
         total_earned_history: totalEarned,

@@ -17,7 +17,7 @@ export async function GET(request: Request) {
 
     const { data: affiliate, error } = await supabase
       .from('partner_affiliates')
-      .select('id, name, contact, referral_code, status, invite_expires_at')
+      .select('id, name, contact, referral_code, status, invite_expires_at, commission_pct, commission_months, bonus_per_store, bonus_per_client')
       .eq('invite_token', token.trim())
       .gt('invite_expires_at', nowIso)
       .eq('status', 'pending')
@@ -34,6 +34,10 @@ export async function GET(request: Request) {
         name: affiliate.name,
         contact: affiliate.contact,
         referral_code: affiliate.referral_code,
+        commission_pct: Number(affiliate.commission_pct || 0.015),
+        commission_months: Number(affiliate.commission_months || 6),
+        bonus_per_store: Number(affiliate.bonus_per_store || 0),
+        bonus_per_client: Number(affiliate.bonus_per_client || 0),
       },
     });
   } catch (error: any) {

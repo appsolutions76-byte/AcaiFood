@@ -34,6 +34,7 @@ import {
 import { supabase } from '@/lib/supabase';
 
 const PartnerManualModal = dynamic(() => import('@/components/PartnerManualModal').then(m => m.PartnerManualModal), { ssr: false });
+const AffiliateTermsModal = dynamic(() => import('@/components/AffiliateTermsModal').then(m => m.AffiliateTermsModal), { ssr: false });
 
 export default function PainelAfiliadoPage() {
   const router = useRouter();
@@ -42,6 +43,7 @@ export default function PainelAfiliadoPage() {
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState('');
   const [manualOpen, setManualOpen] = useState(false);
+  const [termsModalOpen, setTermsModalOpen] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [requestingWithdrawal, setRequestingWithdrawal] = useState(false);
   const [withdrawAmount, setWithdrawAmount] = useState('');
@@ -70,6 +72,9 @@ export default function PainelAfiliadoPage() {
       }
 
       setData(resData);
+      if (resData.terms_accepted === false) {
+        setTermsModalOpen(true);
+      }
     } catch (err: any) {
       setError(err.message || 'Falha na conexão.');
     } finally {
@@ -209,6 +214,14 @@ export default function PainelAfiliadoPage() {
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              onClick={() => setTermsModalOpen(true)}
+              className="text-xs bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 px-3 py-1.5 rounded-xl font-bold flex items-center gap-1.5 transition cursor-pointer"
+              title="Visualizar Termo de Ciência e Parceria"
+            >
+              <ShieldCheck size={14} className="text-purple-400" />
+              <span className="hidden sm:inline">Termo</span>
+            </button>
             <button
               onClick={() => setManualOpen(true)}
               className="text-xs bg-purple-900/60 hover:bg-purple-800 text-purple-200 border border-purple-700/60 px-3 py-1.5 rounded-xl font-bold flex items-center gap-1.5 transition cursor-pointer"
@@ -669,6 +682,21 @@ export default function PainelAfiliadoPage() {
         isOpen={manualOpen}
         onClose={() => setManualOpen(false)}
         role="afiliado"
+      />
+
+      <AffiliateTermsModal
+        isOpen={termsModalOpen}
+        isMandatory={data?.terms_accepted === false}
+        onClose={() => setTermsModalOpen(false)}
+        partnerName={data?.affiliate?.name || 'Parceiro'}
+        referralCode={data?.referral_code || ''}
+        rules={data?.rules}
+        alreadyAccepted={data?.terms_accepted === true}
+        acceptedAt={data?.terms_accepted_at}
+        onAccepted={() => {
+          setTermsModalOpen(false);
+          loadDashboard();
+        }}
       />
     </div>
   );

@@ -10,7 +10,8 @@ export const LEGAL_DOCUMENTS = [
   'asaas_terms',
   'asaas_privacy',
   'subaccount_mandate',
-  'pix_random_key_consent'
+  'pix_random_key_consent',
+  'affiliate_partnership_terms'
 ] as const;
 
 export type LegalDocument = typeof LEGAL_DOCUMENTS[number];

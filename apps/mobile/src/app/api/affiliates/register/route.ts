@@ -127,6 +127,24 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: `Erro ao vincular parceiro: ${affUpdateErr.message}` }, { status: 500 });
     }
 
+    // 5. Registrar aceite formal do Termo de Ciência e Parceria Comercial
+    const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+               request.headers.get('x-real-ip') || null;
+    const userAgent = request.headers.get('user-agent') || null;
+
+    try {
+      await supabase.from('terms_acceptances').insert({
+        user_id: authUserId,
+        document: 'affiliate_partnership_terms',
+        version: '2026-10-24',
+        accepted_at: nowIso,
+        ip,
+        user_agent: userAgent,
+      });
+    } catch (termsErr) {
+      console.warn('[Affiliate Register] Aviso ao gravar terms_acceptances:', termsErr);
+    }
+
     return NextResponse.json({
       success: true,
       message: 'Cadastro de parceiro afiliado realizado com sucesso! Aguarde a aprovação do administrador para ativação das comissões.',

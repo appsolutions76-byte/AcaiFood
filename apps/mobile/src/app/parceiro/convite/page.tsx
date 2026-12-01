@@ -26,7 +26,15 @@ function ConviteAfiliadoForm() {
 
   const [loadingToken, setLoadingToken] = useState(true);
   const [tokenValid, setTokenValid] = useState(false);
-  const [partnerData, setPartnerData] = useState<{ name: string; contact?: string; referral_code?: string } | null>(null);
+  const [partnerData, setPartnerData] = useState<{
+    name: string;
+    contact?: string;
+    referral_code?: string;
+    commission_pct?: number;
+    commission_months?: number;
+    bonus_per_store?: number;
+    bonus_per_client?: number;
+  } | null>(null);
   const [tokenError, setTokenError] = useState('');
 
   // Form states
@@ -38,6 +46,7 @@ function ConviteAfiliadoForm() {
   const [howWillPromote, setHowWillPromote] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [agreedTerms, setAgreedTerms] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
@@ -92,6 +101,11 @@ function ConviteAfiliadoForm() {
 
     if (password !== confirmPassword) {
       setSubmitError('As senhas não coincidem.');
+      return;
+    }
+
+    if (!agreedTerms) {
+      setSubmitError('Você deve ler e concordar com o Termo de Ciência e Parceria Comercial para continuar.');
       return;
     }
 
@@ -336,6 +350,62 @@ function ConviteAfiliadoForm() {
                 placeholder="••••••"
                 className="w-full bg-zinc-800/90 border border-zinc-700/80 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 transition"
               />
+            </div>
+          </div>
+
+          {/* TERMO DE CIÊNCIA E REGRAS PERSONALIZADAS DO ADMIN */}
+          <div className="pt-2">
+            <div className="bg-purple-950/40 border border-purple-500/30 rounded-2xl p-4 space-y-3">
+              <div className="flex items-center justify-between border-b border-purple-500/20 pb-2">
+                <span className="text-xs font-bold text-purple-300 flex items-center gap-1.5">
+                  <ShieldCheck size={14} className="text-purple-400" /> Suas Condições de Parceria:
+                </span>
+                <span className="text-[10px] bg-purple-500/20 text-purple-200 px-2 py-0.5 rounded font-mono">
+                  Definido pelo Admin
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
+                <div className="bg-zinc-900/80 p-2 rounded-xl border border-zinc-800">
+                  <span className="block text-[10px] text-zinc-400">Comissão Pedido</span>
+                  <strong className="text-purple-300 font-bold">
+                    {((partnerData?.commission_pct || 0.015) * 100).toFixed(1)}%
+                  </strong>
+                </div>
+                <div className="bg-zinc-900/80 p-2 rounded-xl border border-zinc-800">
+                  <span className="block text-[10px] text-zinc-400">Vigência</span>
+                  <strong className="text-white font-bold">{partnerData?.commission_months || 6} meses</strong>
+                </div>
+                <div className="bg-zinc-900/80 p-2 rounded-xl border border-zinc-800">
+                  <span className="block text-[10px] text-zinc-400">Bônus Batedeira</span>
+                  <strong className="text-emerald-400 font-bold">
+                    R$ {Number(partnerData?.bonus_per_store || 0).toFixed(2)}
+                  </strong>
+                </div>
+                <div className="bg-zinc-900/80 p-2 rounded-xl border border-zinc-800">
+                  <span className="block text-[10px] text-zinc-400">Bônus Cliente</span>
+                  <strong className="text-emerald-400 font-bold">
+                    R$ {Number(partnerData?.bonus_per_client || 0).toFixed(2)}
+                  </strong>
+                </div>
+              </div>
+
+              <div className="bg-amber-950/30 border border-amber-500/30 rounded-xl p-2.5 text-[11px] text-amber-200 leading-relaxed">
+                🚨 <strong>Aviso Importante:</strong> As comissões e bônus só são computados e liberados após a <strong>conclusão real e entrega física (com validação de PIN de 4 dígitos)</strong> das vendas das batedeiras, compras dos clientes e corridas dos entregadores. Cadastros inativos não geram comissões. Saques via Pix a partir de R$ 20,00 para mesma titularidade de CPF/CNPJ.
+              </div>
+
+              <label className="flex items-start gap-2 cursor-pointer pt-1 text-left text-xs text-zinc-300 select-none">
+                <input
+                  type="checkbox"
+                  required
+                  checked={agreedTerms}
+                  onChange={(e) => setAgreedTerms(e.target.checked)}
+                  className="mt-0.5 rounded border-zinc-700 text-purple-600 focus:ring-purple-500 h-4 w-4 shrink-0 bg-zinc-800 cursor-pointer"
+                />
+                <span>
+                  Declaro que li, compreendi e concordo com o <strong>Termo de Ciência e Parceria Comercial da AçaíFood</strong>.
+                </span>
+              </label>
             </div>
           </div>
 
