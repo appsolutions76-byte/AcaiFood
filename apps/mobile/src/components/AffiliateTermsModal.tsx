@@ -31,6 +31,8 @@ interface AffiliateTermsModalProps {
     bonus_per_courier?: number;
     bonus_per_client?: number;
   };
+  monthBaseVolume?: number;
+  totalEarnedMonth?: number;
   totalEarned?: number;
   alreadyAccepted?: boolean;
   acceptedAt?: string | null;
@@ -44,6 +46,8 @@ export function AffiliateTermsModal({
   partnerName,
   referralCode,
   rules,
+  monthBaseVolume = 0,
+  totalEarnedMonth = 0,
   totalEarned = 0,
   alreadyAccepted = false,
   acceptedAt,
@@ -64,25 +68,7 @@ export function AffiliateTermsModal({
   const courierBonusFormatted = courierBonusVal.toFixed(2);
 
   const formatBRL = (value: number) =>
-    value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-
-  const sampleScenarios = [
-    { label: 'Iniciante', monthlyBase: 1000 },
-    { label: 'Ativo', monthlyBase: 5000 },
-    { label: 'Destaque', monthlyBase: 20000 },
-  ].map((s) => ({
-    ...s,
-    monthlyGain: s.monthlyBase * pctDecimal,
-    accumulatedGain: s.monthlyBase * pctDecimal * monthsFormatted,
-  }));
-
-  const visibleCardsCount = 2 + (storeBonusVal > 0 ? 1 : 0) + (courierBonusVal > 0 ? 1 : 0);
-  const gridColsClass =
-    visibleCardsCount === 4
-      ? 'grid-cols-2 sm:grid-cols-4'
-      : visibleCardsCount === 3
-      ? 'grid-cols-2 sm:grid-cols-3'
-      : 'grid-cols-2';
+    Number(value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
   const handleAccept = async () => {
     if (!agreed) {
@@ -168,75 +154,55 @@ export function AffiliateTermsModal({
               </span>
             </div>
 
-            <div className={`grid ${gridColsClass} gap-2.5 pt-1 text-center`}>
-              <div className="bg-zinc-950/70 p-3 rounded-xl border border-zinc-800">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1 text-center">
+              <div className="bg-zinc-950/75 p-3.5 rounded-xl border border-zinc-800 flex flex-col items-center justify-center">
                 <span className="block text-[10px] text-zinc-400">Comissão por Pedido</span>
-                <strong className="text-base font-black text-purple-300">{pctFormatted}%</strong>
-                <span className="block text-[9px] text-zinc-500 mt-0.5">da taxa da plataforma</span>
+                <strong className="text-lg font-black text-purple-300 my-0.5">{pctFormatted}%</strong>
+                <span className="block text-[9px] text-zinc-500">da taxa da plataforma</span>
               </div>
-              <div className="bg-zinc-950/70 p-3 rounded-xl border border-zinc-800">
+
+              <div className="bg-zinc-950/75 p-3.5 rounded-xl border border-zinc-800 flex flex-col items-center justify-center">
                 <span className="block text-[10px] text-zinc-400">Tempo de Vigência</span>
-                <strong className="text-base font-black text-white">{monthsFormatted} meses</strong>
-                <span className="block text-[9px] text-zinc-500 mt-0.5">por cada indicado</span>
+                <strong className="text-lg font-black text-white my-0.5">{monthsFormatted} meses</strong>
+                <span className="block text-[9px] text-zinc-500">por cada indicado</span>
               </div>
-              {storeBonusVal > 0 && (
-                <div className="bg-zinc-950/70 p-3 rounded-xl border border-zinc-800">
-                  <span className="block text-[10px] text-zinc-400">Bônus por Batedeira</span>
-                  <strong className="text-base font-black text-emerald-400">R$ {storeBonusFormatted}</strong>
-                  <span className="block text-[9px] text-zinc-500 mt-0.5">após vendas iniciais</span>
+
+              <div className="bg-zinc-950/85 p-3.5 rounded-xl border border-zinc-800 flex flex-col justify-between">
+                <div>
+                  <span className="block text-[10px] text-zinc-400 font-semibold">
+                    Base de {formatBRL(monthBaseVolume)}/mês
+                  </span>
+                  <span className="block text-xs text-purple-300 font-bold mt-1">
+                    {formatBRL(totalEarnedMonth)} / mês
+                  </span>
                 </div>
-              )}
-              {courierBonusVal > 0 && (
-                <div className="bg-zinc-950/70 p-3 rounded-xl border border-zinc-800">
-                  <span className="block text-[10px] text-zinc-400">Bônus por Entregador</span>
-                  <strong className="text-base font-black text-emerald-400">R$ {courierBonusFormatted}</strong>
-                  <span className="block text-[9px] text-zinc-500 mt-0.5">após 1ª entrega concluída</span>
+                <div className="mt-2 pt-2 border-t border-zinc-800/80">
+                  <span className="block text-[9px] text-zinc-500 uppercase tracking-wider">
+                    Acumulado em {monthsFormatted}m
+                  </span>
+                  <strong className="text-lg font-black text-emerald-400">
+                    {formatBRL(totalEarned)}
+                  </strong>
                 </div>
-              )}
+              </div>
             </div>
 
-            {/* AMOSTRA DE VALOR ACUMULADO PELO PERCENTUAL */}
-            {pctDecimal > 0 && (
-              <div className="mt-2 pt-3 border-t border-purple-500/20 space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold text-emerald-300 flex items-center gap-1.5">
-                    <TrendingUp size={13} className="text-emerald-400" />
-                    Amostra de Acúmulo Estimado ({pctFormatted}% × {monthsFormatted} meses)
-                  </span>
-                  {Number(totalEarned) > 0 && (
-                    <span className="text-[10px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 rounded-full font-bold">
-                      Seu acumulado atual: {formatBRL(Number(totalEarned))}
-                    </span>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-center">
-                  {sampleScenarios.map((scenario) => (
-                    <div
-                      key={scenario.label}
-                      className="bg-zinc-950/80 border border-zinc-800/90 rounded-xl p-2.5 flex flex-col justify-between"
-                    >
-                      <span className="text-[10px] text-zinc-400 font-semibold">
-                        Base de {formatBRL(scenario.monthlyBase)}/mês
-                      </span>
-                      <span className="text-[11px] text-purple-300 font-bold mt-1">
-                        {formatBRL(scenario.monthlyGain)} / mês
-                      </span>
-                      <div className="mt-1.5 pt-1.5 border-t border-zinc-800/80">
-                        <span className="block text-[9px] text-zinc-500 uppercase tracking-wider">
-                          Acumulado em {monthsFormatted}m
-                        </span>
-                        <strong className="text-sm font-black text-emerald-400">
-                          {formatBRL(scenario.accumulatedGain)}
-                        </strong>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                <p className="text-[10px] text-zinc-400 leading-snug">
-                  *Simulação ilustrativa conforme a base mensal movimentada pelos pedidos concluídos dos seus indicados. O ganho real acompanha o volume efetivo de compras, vendas e entregas finalizadas.
-                </p>
+            {(storeBonusVal > 0 || courierBonusVal > 0) && (
+              <div className={`grid ${storeBonusVal > 0 && courierBonusVal > 0 ? 'grid-cols-2' : 'grid-cols-1'} gap-2.5 text-center`}>
+                {storeBonusVal > 0 && (
+                  <div className="bg-zinc-950/70 p-2.5 rounded-xl border border-zinc-800">
+                    <span className="block text-[10px] text-zinc-400">Bônus por Batedeira</span>
+                    <strong className="text-sm font-black text-emerald-400">R$ {storeBonusFormatted}</strong>
+                    <span className="block text-[9px] text-zinc-500 mt-0.5">após vendas iniciais</span>
+                  </div>
+                )}
+                {courierBonusVal > 0 && (
+                  <div className="bg-zinc-950/70 p-2.5 rounded-xl border border-zinc-800">
+                    <span className="block text-[10px] text-zinc-400">Bônus por Entregador</span>
+                    <strong className="text-sm font-black text-emerald-400">R$ {courierBonusFormatted}</strong>
+                    <span className="block text-[9px] text-zinc-500 mt-0.5">após 1ª entrega concluída</span>
+                  </div>
+                )}
               </div>
             )}
           </div>

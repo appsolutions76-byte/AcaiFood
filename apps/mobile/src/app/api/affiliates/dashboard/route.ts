@@ -89,12 +89,16 @@ export async function GET(request: Request) {
 
     const { data: monthLedger } = await supabase
       .from('affiliate_commission_ledger')
-      .select('affiliate_amount')
+      .select('affiliate_amount, platform_commission')
       .eq('affiliate_id', affiliate.id)
       .gte('credited_at', firstDayOfMonth);
 
     const monthTotal = (monthLedger || []).reduce(
       (sum, row) => sum + Number(row.affiliate_amount || 0),
+      0
+    );
+    const monthBaseVolume = (monthLedger || []).reduce(
+      (sum, row) => sum + Number(row.platform_commission || 0),
       0
     );
 
@@ -132,6 +136,7 @@ export async function GET(request: Request) {
       terms_accepted: termsAccepted,
       terms_accepted_at: termsAcceptance?.accepted_at || null,
       metrics: {
+        month_base_volume: Number(monthBaseVolume.toFixed(2)),
         total_earned_month: Number(monthTotal.toFixed(2)),
         total_earned_history: totalEarned,
         total_withdrawn: Number(totalWithdrawn.toFixed(2)),

@@ -369,67 +369,56 @@ function ConviteAfiliadoForm() {
               {(() => {
                 const storeBonus = Number(partnerData?.bonus_per_store || 0);
                 const courierBonus = Number(partnerData?.bonus_per_courier ?? partnerData?.bonus_per_client ?? 0);
-                const colsCount = 2 + (storeBonus > 0 ? 1 : 0) + (courierBonus > 0 ? 1 : 0);
-                const colsClass =
-                  colsCount === 4
-                    ? 'grid-cols-2 sm:grid-cols-4'
-                    : colsCount === 3
-                    ? 'grid-cols-2 sm:grid-cols-3'
-                    : 'grid-cols-2';
+                const months = partnerData?.commission_months || 6;
                 return (
-                  <div className={`grid ${colsClass} gap-2 text-center text-xs`}>
-                    <div className="bg-zinc-900/80 p-2.5 rounded-xl border border-zinc-800">
-                      <span className="block text-[10px] text-zinc-400">Comissão Pedido</span>
-                      <strong className="text-purple-300 font-bold text-sm">
-                        {((partnerData?.commission_pct || 0.015) * 100).toFixed(1)}%
-                      </strong>
-                    </div>
-                    <div className="bg-zinc-900/80 p-2.5 rounded-xl border border-zinc-800">
-                      <span className="block text-[10px] text-zinc-400">Vigência</span>
-                      <strong className="text-white font-bold text-sm">{partnerData?.commission_months || 6} meses</strong>
-                    </div>
-                    {storeBonus > 0 && (
-                      <div className="bg-zinc-900/80 p-2.5 rounded-xl border border-zinc-800">
-                        <span className="block text-[10px] text-zinc-400">Bônus Batedeira</span>
-                        <strong className="text-emerald-400 font-bold text-sm">
-                          R$ {storeBonus.toFixed(2)}
+                  <div className="space-y-2 text-center text-xs">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <div className="bg-zinc-900/80 p-3 rounded-xl border border-zinc-800 flex flex-col items-center justify-center">
+                        <span className="block text-[10px] text-zinc-400">Comissão Pedido</span>
+                        <strong className="text-purple-300 font-black text-base my-0.5">
+                          {((partnerData?.commission_pct || 0.015) * 100).toFixed(1)}%
                         </strong>
+                        <span className="block text-[9px] text-zinc-500">da taxa da plataforma</span>
                       </div>
-                    )}
-                    {courierBonus > 0 && (
-                      <div className="bg-zinc-900/80 p-2.5 rounded-xl border border-zinc-800">
-                        <span className="block text-[10px] text-zinc-400">Bônus Entregador</span>
-                        <strong className="text-emerald-400 font-bold text-sm">
-                          R$ {courierBonus.toFixed(2)}
-                        </strong>
+                      <div className="bg-zinc-900/80 p-3 rounded-xl border border-zinc-800 flex flex-col items-center justify-center">
+                        <span className="block text-[10px] text-zinc-400">Vigência</span>
+                        <strong className="text-white font-black text-base my-0.5">{months} meses</strong>
+                        <span className="block text-[9px] text-zinc-500">por cada indicado</span>
                       </div>
-                    )}
-                  </div>
-                );
-              })()}
-
-              {/* Amostra de Valor Acumulado pelo Percentual */}
-              {(() => {
-                const pct = Number(partnerData?.commission_pct || 0.015);
-                const months = Number(partnerData?.commission_months || 6);
-                const fmt = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-                return (
-                  <div className="pt-2 border-t border-purple-500/20 space-y-2">
-                    <span className="block text-[11px] font-bold text-emerald-300">
-                      📊 Amostra de Acúmulo ({(pct * 100).toFixed(1)}% × {months} meses):
-                    </span>
-                    <div className="grid grid-cols-3 gap-1.5 text-center">
-                      {[1000, 5000, 20000].map((base) => (
-                        <div key={base} className="bg-zinc-950/70 border border-zinc-800 rounded-xl p-2">
-                          <span className="block text-[9px] text-zinc-400">Base {fmt(base)}/mês</span>
-                          <span className="block text-[10px] text-purple-300 font-bold mt-0.5">{fmt(base * pct)}/mês</span>
-                          <strong className="block text-[11px] text-emerald-400 font-black mt-0.5">
-                            {fmt(base * pct * months)}
-                          </strong>
-                          <span className="block text-[8px] text-zinc-500">em {months} meses</span>
+                      <div className="bg-zinc-950/85 p-3 rounded-xl border border-zinc-800 flex flex-col justify-between">
+                        <div>
+                          <span className="block text-[10px] text-zinc-400 font-semibold">Base de R$ 0,00/mês</span>
+                          <span className="block text-xs text-purple-300 font-bold mt-0.5">R$ 0,00 / mês</span>
                         </div>
-                      ))}
+                        <div className="mt-1.5 pt-1.5 border-t border-zinc-800/80">
+                          <span className="block text-[9px] text-zinc-500 uppercase tracking-wider">
+                            Acumulado em {months}m
+                          </span>
+                          <strong className="text-base font-black text-emerald-400">R$ 0,00</strong>
+                        </div>
+                      </div>
                     </div>
+
+                    {(storeBonus > 0 || courierBonus > 0) && (
+                      <div className={`grid ${storeBonus > 0 && courierBonus > 0 ? 'grid-cols-2' : 'grid-cols-1'} gap-2`}>
+                        {storeBonus > 0 && (
+                          <div className="bg-zinc-900/80 p-2 rounded-xl border border-zinc-800">
+                            <span className="block text-[10px] text-zinc-400">Bônus Batedeira</span>
+                            <strong className="text-emerald-400 font-bold text-sm">
+                              R$ {storeBonus.toFixed(2)}
+                            </strong>
+                          </div>
+                        )}
+                        {courierBonus > 0 && (
+                          <div className="bg-zinc-900/80 p-2 rounded-xl border border-zinc-800">
+                            <span className="block text-[10px] text-zinc-400">Bônus Entregador</span>
+                            <strong className="text-emerald-400 font-bold text-sm">
+                              R$ {courierBonus.toFixed(2)}
+                            </strong>
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })()}
