@@ -25,14 +25,36 @@ export async function POST(request: Request) {
     const supabase = getSupabaseAdmin();
 
     // 1. Verificar se o parceiro existe
-    const { data: affiliate } = await supabase
+    const { data: affiliate, error: affErr } = await supabase
       .from('partner_affiliates')
       .select('id, user_id, referral_code, name, notes')
       .eq('user_id', userId)
       .maybeSingle();
 
-    // 2. Inserir ou atualizar aceite em terms_acceptances
-    const { error: insertError } = await supabase
+    if (affErr || !affiliate) {
+      return NextResponse.json({ error: 'Cadastro de parceiro afiliado não encontrado' }, { status: 404 });
+    }
+
+    // 2. Registrar aceite de forma definitiva e auditável em partner_affiliates.notes
+    const existingNotes = String(affiliate.notes || '');
+    const alreadyInNotes = /Termo v[^\s]+ aceito em /.test(existingNotes);
+    const stamp = `Termo v${CURRENT_TERMS_VERSION} aceito em ${nowIso} (IP: ${ip || 'N/A'})`;
+
+    if (!alreadyInNotes) {
+      const updatedNotes = existingNotes ? `${existingNotes} | ${stamp}` : stamp;
+      const { error: updateErr } = await supabase
+        .from('partner_affiliates')
+        .update({ notes: updatedNotes })
+        .eq('id', affiliate.id);
+
+      if (updateErr) {
+        console.error('[Affiliate Terms Accept] Erro ao salvar aceite em partner_affiliates:', updateErr);
+        return NextResponse.json({ error: 'Falha ao salvar registro de aceite.' }, { status: 500 });
+      }
+    }
+
+    // 3. Best-effort em terms_acceptances (ignora se a check constraint do banco ainda não listar o novo documento)
+    await supabase
       .from('terms_acceptances')
       .insert({
         user_id: userId,
@@ -42,22 +64,6 @@ export async function POST(request: Request) {
         ip,
         user_agent: userAgent,
       });
-
-    if (insertError && !insertError.message?.includes('duplicate')) {
-      console.error('[Affiliate Terms Accept] Erro ao gravar terms_acceptances:', insertError);
-    }
-
-    // 3. Atualizar notas ou registro de aceite no próprio partner_affiliates se necessário
-    if (affiliate) {
-      await supabase
-        .from('partner_affiliates')
-        .update({
-          notes: affiliate.notes 
-            ? `${affiliate.notes} | Termo v${CURRENT_TERMS_VERSION} aceito em ${nowIso} (IP: ${ip || 'N/A'})`
-            : `Termo v${CURRENT_TERMS_VERSION} aceito em ${nowIso} (IP: ${ip || 'N/A'})`
-        })
-        .eq('id', affiliate.id);
-    }
 
     return NextResponse.json({
       success: true,

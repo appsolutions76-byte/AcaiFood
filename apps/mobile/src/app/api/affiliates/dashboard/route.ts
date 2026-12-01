@@ -117,6 +117,7 @@ export async function GET(request: Request) {
     const availableBalance = Math.max(0, Number((totalEarned - totalWithdrawn).toFixed(2)));
 
     // 6. Verificar se o parceiro já aceitou o Termo de Parceria e Ciência
+    // Checa tanto em terms_acceptances quanto no registro oficial em partner_affiliates.notes
     const { data: termsAcceptance } = await supabase
       .from('terms_acceptances')
       .select('accepted_at, version')
@@ -126,7 +127,10 @@ export async function GET(request: Request) {
       .limit(1)
       .maybeSingle();
 
-    const termsAccepted = !!termsAcceptance;
+    const notesText = String(affiliate.notes || '');
+    const notesMatch = notesText.match(/Termo v[^\s]+ aceito em ([^\s)]+)/);
+    const termsAccepted = !!termsAcceptance || !!notesMatch;
+    const termsAcceptedAt = termsAcceptance?.accepted_at || (notesMatch ? notesMatch[1] : null);
 
     return NextResponse.json({
       success: true,
@@ -134,7 +138,7 @@ export async function GET(request: Request) {
       referral_code: affiliate.referral_code,
       status: affiliate.status,
       terms_accepted: termsAccepted,
-      terms_accepted_at: termsAcceptance?.accepted_at || null,
+      terms_accepted_at: termsAcceptedAt,
       metrics: {
         month_base_volume: Number(monthBaseVolume.toFixed(2)),
         total_earned_month: Number(monthTotal.toFixed(2)),

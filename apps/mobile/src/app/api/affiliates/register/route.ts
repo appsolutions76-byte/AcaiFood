@@ -110,7 +110,14 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: `Erro ao salvar perfil: ${userInsertErr.message}` }, { status: 500 });
     }
 
-    // 4. Atualizar partner_affiliates: vincular user_id, zerar invite_token
+    // 4. Atualizar partner_affiliates: vincular user_id, zerar invite_token e registrar aceite do termo
+    const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+               request.headers.get('x-real-ip') || null;
+    const userAgent = request.headers.get('user-agent') || null;
+    const termStamp = `Termo v2026-10-24 aceito em ${nowIso} (IP: ${ip || 'N/A'})`;
+    const existingNotes = String(affiliate.notes || '');
+    const updatedNotes = existingNotes ? `${existingNotes} | ${termStamp}` : termStamp;
+
     const { error: affUpdateErr } = await supabase
       .from('partner_affiliates')
       .update({
@@ -119,6 +126,7 @@ export async function POST(request: Request) {
         contact: cleanPhone,
         how_will_promote: how_will_promote ? String(how_will_promote).trim() : affiliate.how_will_promote,
         invite_token: null, // Queima o token
+        notes: updatedNotes,
       })
       .eq('id', affiliate.id);
 
@@ -127,11 +135,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: `Erro ao vincular parceiro: ${affUpdateErr.message}` }, { status: 500 });
     }
 
-    // 5. Registrar aceite formal do Termo de Ciência e Parceria Comercial
-    const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-               request.headers.get('x-real-ip') || null;
-    const userAgent = request.headers.get('user-agent') || null;
-
+    // 5. Best-effort em terms_acceptances
     try {
       await supabase.from('terms_acceptances').insert({
         user_id: authUserId,
