@@ -408,6 +408,32 @@ function ConviteAfiliadoForm() {
                 );
               })()}
 
+              {/* Amostra de Valor Acumulado pelo Percentual */}
+              {(() => {
+                const pct = Number(partnerData?.commission_pct || 0.015);
+                const months = Number(partnerData?.commission_months || 6);
+                const fmt = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+                return (
+                  <div className="pt-2 border-t border-purple-500/20 space-y-2">
+                    <span className="block text-[11px] font-bold text-emerald-300">
+                      📊 Amostra de Acúmulo ({(pct * 100).toFixed(1)}% × {months} meses):
+                    </span>
+                    <div className="grid grid-cols-3 gap-1.5 text-center">
+                      {[1000, 5000, 20000].map((base) => (
+                        <div key={base} className="bg-zinc-950/70 border border-zinc-800 rounded-xl p-2">
+                          <span className="block text-[9px] text-zinc-400">Base {fmt(base)}/mês</span>
+                          <span className="block text-[10px] text-purple-300 font-bold mt-0.5">{fmt(base * pct)}/mês</span>
+                          <strong className="block text-[11px] text-emerald-400 font-black mt-0.5">
+                            {fmt(base * pct * months)}
+                          </strong>
+                          <span className="block text-[8px] text-zinc-500">em {months} meses</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
+
               <div className="bg-amber-950/30 border border-amber-500/30 rounded-xl p-2.5 text-[11px] text-amber-200 leading-relaxed">
                 🚨 <strong>Aviso Importante:</strong> As comissões e bônus só são computados e liberados após a <strong>conclusão real e entrega física (com validação de PIN de 4 dígitos)</strong> das vendas das batedeiras, compras dos clientes e corridas dos entregadores. Cadastros inativos não geram comissões. Saques via Pix a partir de R$ 20,00 para mesma titularidade de CPF/CNPJ.
               </div>

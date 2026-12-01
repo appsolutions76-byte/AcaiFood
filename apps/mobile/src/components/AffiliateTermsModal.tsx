@@ -14,6 +14,7 @@ import {
   Lock,
   Loader2,
   X,
+  TrendingUp,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 
@@ -30,6 +31,7 @@ interface AffiliateTermsModalProps {
     bonus_per_courier?: number;
     bonus_per_client?: number;
   };
+  totalEarned?: number;
   alreadyAccepted?: boolean;
   acceptedAt?: string | null;
   onAccepted?: () => void;
@@ -42,6 +44,7 @@ export function AffiliateTermsModal({
   partnerName,
   referralCode,
   rules,
+  totalEarned = 0,
   alreadyAccepted = false,
   acceptedAt,
   onAccepted,
@@ -52,12 +55,26 @@ export function AffiliateTermsModal({
 
   if (!isOpen) return null;
 
-  const pctFormatted = ((Number(rules?.commission_pct) || 0) * 100).toFixed(1);
-  const monthsFormatted = rules?.commission_months || 6;
+  const pctDecimal = Number(rules?.commission_pct) || 0;
+  const pctFormatted = (pctDecimal * 100).toFixed(1);
+  const monthsFormatted = Number(rules?.commission_months) || 6;
   const storeBonusVal = Number(rules?.bonus_per_store || 0);
   const courierBonusVal = Number(rules?.bonus_per_courier ?? rules?.bonus_per_client ?? 0);
   const storeBonusFormatted = storeBonusVal.toFixed(2);
   const courierBonusFormatted = courierBonusVal.toFixed(2);
+
+  const formatBRL = (value: number) =>
+    value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+
+  const sampleScenarios = [
+    { label: 'Iniciante', monthlyBase: 1000 },
+    { label: 'Ativo', monthlyBase: 5000 },
+    { label: 'Destaque', monthlyBase: 20000 },
+  ].map((s) => ({
+    ...s,
+    monthlyGain: s.monthlyBase * pctDecimal,
+    accumulatedGain: s.monthlyBase * pctDecimal * monthsFormatted,
+  }));
 
   const visibleCardsCount = 2 + (storeBonusVal > 0 ? 1 : 0) + (courierBonusVal > 0 ? 1 : 0);
   const gridColsClass =
@@ -177,6 +194,51 @@ export function AffiliateTermsModal({
                 </div>
               )}
             </div>
+
+            {/* AMOSTRA DE VALOR ACUMULADO PELO PERCENTUAL */}
+            {pctDecimal > 0 && (
+              <div className="mt-2 pt-3 border-t border-purple-500/20 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-emerald-300 flex items-center gap-1.5">
+                    <TrendingUp size={13} className="text-emerald-400" />
+                    Amostra de Acúmulo Estimado ({pctFormatted}% × {monthsFormatted} meses)
+                  </span>
+                  {Number(totalEarned) > 0 && (
+                    <span className="text-[10px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 rounded-full font-bold">
+                      Seu acumulado atual: {formatBRL(Number(totalEarned))}
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-center">
+                  {sampleScenarios.map((scenario) => (
+                    <div
+                      key={scenario.label}
+                      className="bg-zinc-950/80 border border-zinc-800/90 rounded-xl p-2.5 flex flex-col justify-between"
+                    >
+                      <span className="text-[10px] text-zinc-400 font-semibold">
+                        Base de {formatBRL(scenario.monthlyBase)}/mês
+                      </span>
+                      <span className="text-[11px] text-purple-300 font-bold mt-1">
+                        {formatBRL(scenario.monthlyGain)} / mês
+                      </span>
+                      <div className="mt-1.5 pt-1.5 border-t border-zinc-800/80">
+                        <span className="block text-[9px] text-zinc-500 uppercase tracking-wider">
+                          Acumulado em {monthsFormatted}m
+                        </span>
+                        <strong className="text-sm font-black text-emerald-400">
+                          {formatBRL(scenario.accumulatedGain)}
+                        </strong>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <p className="text-[10px] text-zinc-400 leading-snug">
+                  *Simulação ilustrativa conforme a base mensal movimentada pelos pedidos concluídos dos seus indicados. O ganho real acompanha o volume efetivo de compras, vendas e entregas finalizadas.
+                </p>
+              </div>
+            )}
           </div>
 
           {/* ALERTA DE OURO: COMISSÕES SOMENTE APÓS CONCLUSÃO REAL */}

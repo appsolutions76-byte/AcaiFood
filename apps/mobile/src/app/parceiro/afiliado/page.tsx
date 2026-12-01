@@ -723,6 +723,7 @@ export default function PainelAfiliadoPage() {
         partnerName={data?.affiliate?.name || 'Parceiro'}
         referralCode={data?.referral_code || ''}
         rules={data?.rules}
+        totalEarned={data?.metrics?.total_earned_history || 0}
         alreadyAccepted={data?.terms_accepted === true}
         acceptedAt={data?.terms_accepted_at}
         onAccepted={() => {
