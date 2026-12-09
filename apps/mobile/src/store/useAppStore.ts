@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabase';
 import { validateCpfCnpjDigits } from '@/lib/pix';
 import { cpfCnpjErrorMessage } from '@/lib/document';
 import { initAudioUnlock, playNewOrderChime, playDeliveryAlertTone } from '@/lib/soundAlerts';
+import { detectSignupOrigin, getStoredAffiliateRef } from '@/lib/signupOrigin';
 
 // R37 (segurança): chaves/segredos que NUNCA podem ficar no estado do app, no
 // localStorage nem ser gravados em cities.rates. A chave do Asaas vive só na
@@ -173,6 +174,8 @@ export interface User {
   cpfCnpj?: string;
   /** Ephemeral field: used only during registration (supabase.auth.signUp). Never persisted to localStorage. */
   password?: string;
+  /** Ephemeral field: código de indicação de parceiro afiliado usado apenas no cadastro. */
+  referralCode?: string;
   status?: 'active' | 'paused' | 'blocked';
   pixKey?: string;
   isFounderSubsidized?: boolean;
@@ -223,11 +226,19 @@ export interface Order {
     repasse: number;
   };
   createdAt?: string;
+  paidAt?: string | null;
   pickedUpAt?: string;
   deliveredAt?: string;
   acceptedAt?: string;
   readyAt?: string;
   receivedAt?: string;
+  cancelledAt?: string | null;
+  cancellationReason?: string | null;
+  asaasRefundStatus?: string | null;
+  refundValue?: number | null;
+  refundedAt?: string | null;
+  refundReceiptUrl?: string | null;
+  refundE2eId?: string | null;
   deliveryPin?: string;
   pickupPin?: string;
   deliveryAddress?: string;
@@ -861,9 +872,19 @@ export const useAppStore = create<AppState>()(
 
         await supabase.auth.signOut(); // Wipe any stale sessions from localStorage
 
+        // Resolve código de indicação (campo do formulário, URL, cookie ou localStorage) e origem do cadastro
+        const resolvedAffiliateRef =
+          String(data.referralCode || '').trim().toUpperCase() ||
+          getStoredAffiliateRef() ||
+          null;
+        const signupOriginMeta = detectSignupOrigin(resolvedAffiliateRef);
+
         const signUpRes = await supabase.auth.signUp({
           email: cleanEmail,
           password: String(data.password),
+          options: {
+            data: signupOriginMeta,
+          },
         });
         let authData = signUpRes.data;
         const authError = signUpRes.error;
@@ -929,19 +950,8 @@ export const useAppStore = create<AppState>()(
           } catch (_e) {}
         }
 
-        // Verificação de cookie ou localStorage de afiliado parceiro (Fase 2.2)
-        let affiliateRefCode: string | null = null;
-        if (typeof document !== 'undefined') {
-          const cookieMatch = document.cookie.match(/(?:^|;\s*)affiliate_ref=([^;]*)/);
-          if (cookieMatch) {
-            affiliateRefCode = decodeURIComponent(cookieMatch[1]).trim().toUpperCase();
-          } else {
-            try {
-              const ls = localStorage.getItem('affiliate_ref');
-              if (ls) affiliateRefCode = ls.trim().toUpperCase();
-            } catch (_e) {}
-          }
-        }
+        // Verificação de código de indicação de afiliado parceiro (campo, URL, cookie ou localStorage)
+        const affiliateRefCode: string | null = resolvedAffiliateRef;
 
         const insertPayload: any = {
           id: newUser.id,
@@ -3436,6 +3446,7 @@ export const useAppStore = create<AppState>()(
                        items: dbItems || localOrder?.items,
                        status: finalStatus as any,
                        createdAt: dbOrder.created_at,
+                       paidAt: dbOrder.paid_at || localOrder?.paidAt || null,
                        pickedUpAt: dbOrder.picked_up_at || localOrder?.pickedUpAt,
                        deliveredAt: dbOrder.delivered_at || localOrder?.deliveredAt,
                        acceptedAt: dbOrder.accepted_at || localOrder?.acceptedAt,

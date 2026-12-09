@@ -43,6 +43,7 @@ const AdminRatingsSection = dynamic(() => import("@/components/ratings/AdminRati
 const AdminAffiliatesTab = dynamic(() => import("@/components/admin/AdminAffiliatesTab").then(m => m.AdminAffiliatesTab), { ssr: false });
 const AdminProfitSharingTab = dynamic(() => import("@/components/admin/AdminProfitSharingTab").then(m => m.AdminProfitSharingTab), { ssr: false });
 const AdminPartnerFunnelSection = dynamic(() => import("@/components/admin/AdminPartnerFunnelSection").then(m => m.AdminPartnerFunnelSection), { ssr: false });
+const AdminOrderAsaasXray = dynamic(() => import("@/components/admin/AdminOrderAsaasXray").then(m => m.AdminOrderAsaasXray), { ssr: false });
 
 const emptySubscribe = () => () => {};
 
@@ -1510,9 +1511,10 @@ function AdminDashboardContent() {
       
       // Status filter
       if (orderStatusFilter !== 'all') {
+        if (orderStatusFilter === 'aguardando_pagamento' && o.status !== 'aguardando_pagamento') return false;
         if (orderStatusFilter === 'concluidos' && !(o.status === 'entregue' || o.status === 'arquivado')) return false;
         if (orderStatusFilter === 'em_rota' && o.status !== 'em_rota') return false;
-        if (orderStatusFilter === 'preparo' && o.status !== 'preparo') return false;
+        if (orderStatusFilter === 'preparo' && !(o.status === 'preparo' || o.status === 'pronto')) return false;
         if (orderStatusFilter === 'pendentes' && o.status !== 'pendente') return false;
         if (orderStatusFilter === 'aguardando_pin' && o.status !== 'aguardando_cliente') return false;
         if (orderStatusFilter === 'bloqueado_pin' && !((o as any).status === 'PIN_LOCKED' || (o as any).status === 'bloqueado_pin')) return false;
@@ -2610,12 +2612,13 @@ function AdminDashboardContent() {
                     className="w-full py-2.5 px-3 text-xs bg-zinc-50 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700 rounded-xl outline-none focus:ring-2 focus:ring-purple-500 font-medium"
                   >
                     <option value="all">🚦 Todos os Status</option>
-                    <option value="concluidos">✅ Concluídos (Entregues)</option>
+                    <option value="aguardando_pagamento">💳 Aguardando Pagamento (Não Pagos)</option>
+                    <option value="pendentes">✅ Pagos • Aguardando Loja</option>
+                    <option value="preparo">👨‍🍳 Em Preparo / Pronto</option>
                     <option value="em_rota">🛵 Em Transporte (Rota)</option>
                     <option value="aguardando_pin">📍 Aguardando PIN</option>
                     <option value="bloqueado_pin">🔒 PIN Bloqueado</option>
-                    <option value="preparo">👨‍🍳 Em Preparo / Pronto</option>
-                    <option value="pendentes">⏳ Pendentes</option>
+                    <option value="concluidos">✅ Concluídos (Entregues)</option>
                     <option value="cancelados">❌ Cancelados</option>
                     <option value="estornados">↩️ Estornados</option>
                     <option value="estorno_falhou">⚠️ Estorno não concluído</option>
@@ -2801,6 +2804,8 @@ function AdminDashboardContent() {
                                   </div>
                                 )}
                               </>
+                            ) : o.status === 'aguardando_pagamento' ? (
+                              <span className="text-amber-600/90 dark:text-amber-400/90 italic text-[11px]">Aguardando pagamento Pix...</span>
                             ) : (
                               <span className="text-zinc-400 italic text-[11px]">Aguardando entregador...</span>
                             )}
@@ -2808,6 +2813,11 @@ function AdminDashboardContent() {
 
                           {/* Coluna 5: Valores & Repasses */}
                           <td className="p-4 align-top text-xs space-y-1">
+                            {o.status === 'aguardando_pagamento' && (
+                              <div className="text-[9px] uppercase font-bold text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 px-1.5 py-0.5 rounded inline-block mb-0.5">
+                                Previsto (não pago)
+                              </div>
+                            )}
                             <div className="flex justify-between gap-2">
                               <span className="text-zinc-500">Produtos:</span>
                               <span className="font-bold text-zinc-900 dark:text-white">{formatMoney(o.valor)}</span>
@@ -2844,8 +2854,14 @@ function AdminDashboardContent() {
 
                           {/* Coluna 6: Status & PIN */}
                           <td className="p-4 align-top space-y-1.5">
-                            {o.status === 'pendente' && <span className="bg-yellow-100 dark:bg-yellow-950/60 text-yellow-800 dark:text-yellow-300 px-2 py-1 rounded-md text-[10px] font-bold uppercase inline-block">⏳ Pendente</span>}
+                            {o.status === 'aguardando_pagamento' && (
+                              <span className="bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/70 px-2 py-1 rounded-md text-[10px] font-bold uppercase inline-block">
+                                💳 Aguardando Pagamento
+                              </span>
+                            )}
+                            {o.status === 'pendente' && <span className="bg-yellow-100 dark:bg-yellow-950/60 text-yellow-800 dark:text-yellow-300 px-2 py-1 rounded-md text-[10px] font-bold uppercase inline-block">✅ Pago • Aguardando Loja</span>}
                             {o.status === 'preparo' && <span className="bg-blue-100 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 px-2 py-1 rounded-md text-[10px] font-bold uppercase inline-block">👨‍🍳 Em Preparo</span>}
+                            {o.status === 'pronto' && <span className="bg-orange-100 dark:bg-orange-950/60 text-orange-800 dark:text-orange-300 px-2 py-1 rounded-md text-[10px] font-bold uppercase inline-block">📦 Pronto (Retirada)</span>}
                             {o.status === 'em_rota' && <span className="bg-purple-100 dark:bg-purple-950/60 text-purple-800 dark:text-purple-300 px-2 py-1 rounded-md text-[10px] font-bold uppercase inline-block">🛵 Em Rota</span>}
                             {o.status === 'aguardando_cliente' && (
                               <div className="flex flex-col gap-1 items-start">
@@ -2904,8 +2920,8 @@ function AdminDashboardContent() {
                             )}
                             <RefundInfo order={o} viewer="admin" compact />
 
-                            {/* PIN de Retirada */}
-                            {(o.pickupPin || (o as any).pickup_pin) && (
+                            {/* PIN de Retirada (oculto na tabela enquanto não pago para evitar confusão visual) */}
+                            {o.status !== 'aguardando_pagamento' && (o.pickupPin || (o as any).pickup_pin) && (
                               <div className="text-[10px] bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 px-1.5 py-0.5 rounded font-mono text-amber-900 dark:text-amber-300 flex items-center justify-between">
                                 <span className="text-[9px] text-amber-700 dark:text-amber-400 font-sans font-bold">Retirada:</span>
                                 <strong>{o.pickupPin || (o as any).pickup_pin}</strong>
@@ -2913,10 +2929,15 @@ function AdminDashboardContent() {
                             )}
 
                             {/* PIN de Entrega */}
-                            {o.deliveryPin && (
+                            {o.status !== 'aguardando_pagamento' && o.deliveryPin && (
                               <div className="text-[10px] bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 rounded font-mono text-zinc-700 dark:text-zinc-300 flex items-center justify-between">
                                 <span className="text-[9px] text-zinc-500 font-sans">Entrega:</span>
                                 <strong>{o.deliveryPin}</strong>
+                              </div>
+                            )}
+                            {o.status === 'aguardando_pagamento' && (
+                              <div className="text-[10px] text-zinc-400 italic">
+                                Pix ainda não confirmado
                               </div>
                             )}
                           </td>
@@ -4850,8 +4871,23 @@ function AdminDashboardContent() {
                 <div>
                   <span className="text-[10px] text-zinc-500 font-bold uppercase block">Status Atual</span>
                   <span className="font-bold text-sm text-zinc-900 dark:text-white uppercase">
-                    {selectedAuditOrder.status}
+                    {({
+                      aguardando_pagamento: '💳 Aguardando Pagamento',
+                      pendente: '✅ Pago • Aguardando Loja',
+                      preparo: '👨‍🍳 Em Preparo',
+                      pronto: '📦 Pronto (Retirada)',
+                      em_rota: '🛵 Em Rota',
+                      aguardando_cliente: '📍 Aguardando PIN',
+                      entregue: '✅ Entregue',
+                      arquivado: '✅ Concluído',
+                      cancelado: '❌ Cancelado'
+                    } as Record<string, string>)[selectedAuditOrder.status] || selectedAuditOrder.status}
                   </span>
+                  {selectedAuditOrder.asaasChargeStatus && (
+                    <span className="block text-[10px] text-zinc-500 font-mono mt-0.5">
+                      Cobrança DB: {selectedAuditOrder.asaasChargeStatus}
+                    </span>
+                  )}
                 </div>
                 <div>
                   <span className="text-[10px] text-zinc-500 font-bold uppercase block">Tipo de Pedido</span>
@@ -4963,32 +4999,49 @@ function AdminDashboardContent() {
                 <h4 className="font-bold text-zinc-900 dark:text-white flex items-center gap-2">
                   <Clock size={16} className="text-purple-600" /> Linha do Tempo e Auditoria de Horários
                 </h4>
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-center">
+                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 text-center">
                   <div className="p-2.5 bg-white dark:bg-zinc-900 rounded-lg border border-zinc-200 dark:border-zinc-800">
                     <span className="text-[10px] text-zinc-500 uppercase font-bold block">1. Criado</span>
                     <span className="font-bold text-xs text-zinc-800 dark:text-zinc-200">{safeTime(selectedAuditOrder.createdAt) || '---'}</span>
                   </div>
                   <div className="p-2.5 bg-white dark:bg-zinc-900 rounded-lg border border-zinc-200 dark:border-zinc-800">
-                    <span className="text-[10px] text-purple-600 uppercase font-bold block">2. Aceito</span>
+                    <span className="text-[10px] text-emerald-600 uppercase font-bold block">2. Pago</span>
+                    <span className="font-bold text-xs text-emerald-700 dark:text-emerald-300">
+                      {selectedAuditOrder.paidAt ? (safeTime(selectedAuditOrder.paidAt) || 'Sim') : (selectedAuditOrder.status === 'aguardando_pagamento' ? 'Não pago' : '---')}
+                    </span>
+                  </div>
+                  <div className="p-2.5 bg-white dark:bg-zinc-900 rounded-lg border border-zinc-200 dark:border-zinc-800">
+                    <span className="text-[10px] text-purple-600 uppercase font-bold block">3. Aceito</span>
                     <span className="font-bold text-xs text-purple-700 dark:text-purple-300">{safeTime(selectedAuditOrder.acceptedAt) || '---'}</span>
                   </div>
                   <div className="p-2.5 bg-white dark:bg-zinc-900 rounded-lg border border-zinc-200 dark:border-zinc-800">
-                    <span className="text-[10px] text-orange-600 uppercase font-bold block">3. Pronto</span>
+                    <span className="text-[10px] text-orange-600 uppercase font-bold block">4. Pronto</span>
                     <span className="font-bold text-xs text-orange-700 dark:text-orange-300">{safeTime(selectedAuditOrder.readyAt) || '---'}</span>
                   </div>
                   <div className="p-2.5 bg-white dark:bg-zinc-900 rounded-lg border border-zinc-200 dark:border-zinc-800">
-                    <span className="text-[10px] text-blue-600 uppercase font-bold block">4. Coletado</span>
+                    <span className="text-[10px] text-blue-600 uppercase font-bold block">5. Coletado</span>
                     <span className="font-bold text-xs text-blue-700 dark:text-blue-300">{safeTime(selectedAuditOrder.pickedUpAt) || '---'}</span>
                   </div>
                   <div className="p-2.5 bg-white dark:bg-zinc-900 rounded-lg border border-zinc-200 dark:border-zinc-800">
-                    <span className="text-[10px] text-teal-600 uppercase font-bold block">5. Chegou</span>
+                    <span className="text-[10px] text-teal-600 uppercase font-bold block">6. Chegou</span>
                     <span className="font-bold text-xs text-teal-700 dark:text-teal-300">{safeTime(selectedAuditOrder.deliveredAt) || '---'}</span>
                   </div>
                   <div className="p-2.5 bg-white dark:bg-zinc-900 rounded-lg border border-zinc-200 dark:border-zinc-800">
-                    <span className="text-[10px] text-emerald-600 uppercase font-bold block">6. Concluído</span>
+                    <span className="text-[10px] text-emerald-600 uppercase font-bold block">7. Concluído</span>
                     <span className="font-bold text-xs text-emerald-700 dark:text-emerald-300">{safeTime(selectedAuditOrder.receivedAt) || '---'}</span>
                   </div>
                 </div>
+                {(selectedAuditOrder.cancelledAt || selectedAuditOrder.cancellationReason || selectedAuditOrder.asaasRefundStatus || selectedAuditOrder.refundValue) && (
+                  <div className="pt-2 border-t border-zinc-200 dark:border-zinc-700 space-y-1.5">
+                    {selectedAuditOrder.cancellationReason && (
+                      <p className="text-[11px] text-red-700 dark:text-red-300">
+                        <strong>Cancelamento:</strong> {selectedAuditOrder.cancellationReason}
+                        {selectedAuditOrder.cancelledAt && ` (${new Date(selectedAuditOrder.cancelledAt).toLocaleString('pt-BR')})`}
+                      </p>
+                    )}
+                    <RefundInfo order={selectedAuditOrder} viewer="admin" />
+                  </div>
+                )}
               </div>
 
               {/* Itens do Pedido */}
@@ -5052,7 +5105,11 @@ function AdminDashboardContent() {
                       </div>
                       {dyn.fromSnapshot && (
                         <div className="p-2.5 bg-white dark:bg-zinc-900 rounded-lg border border-purple-100 dark:border-purple-900/50">
-                          <span className="text-[10px] text-zinc-500 uppercase font-bold block">Cliente Pagou</span>
+                          <span className="text-[10px] text-zinc-500 uppercase font-bold block">
+                            {selectedAuditOrder.status === 'aguardando_pagamento' && !selectedAuditOrder.paidAt
+                              ? 'Valor Cobrado (Não Pago)'
+                              : 'Cliente Pagou'}
+                          </span>
                           <span className="font-bold text-sm text-zinc-900 dark:text-white">{formatMoney(dyn.totalCliente ?? 0)}</span>
                         </div>
                       )}
@@ -5081,6 +5138,12 @@ function AdminDashboardContent() {
                   <span className="font-mono font-bold text-zinc-900 dark:text-white">{selectedAuditOrder.asaasPaymentId}</span>
                 </div>
               )}
+
+              {/* Raio-X em Tempo Real (Asaas + Estornos + Suporte — Somente Leitura) */}
+              <AdminOrderAsaasXray
+                orderId={selectedAuditOrder.id}
+                asaasPaymentId={selectedAuditOrder.asaasPaymentId}
+              />
             </div>
 
             {/* Rodapé com Botões de Ação */}

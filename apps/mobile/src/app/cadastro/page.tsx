@@ -7,6 +7,7 @@ import { SeloAsaas } from "@/components/SeloAsaas";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { getAuthHeaders, supabase } from "@/lib/supabase";
 import { cpfCnpjErrorMessage, formatCpfCnpj } from "@/lib/document";
+import { captureUrlAttribution } from "@/lib/signupOrigin";
 import { Role, useAppStore, User } from "@/store/useAppStore";
 import {
   ArrowRight,
@@ -54,6 +55,8 @@ function CadastroForm() {
   const [cep, setCep] = useState("");
   const [cidade, setCidade] = useState("Belém");
   const [bairro, setBairro] = useState("");
+  const [referralCode, setReferralCode] = useState("");
+  const [referralAutoDetected, setReferralAutoDetected] = useState(false);
 
   // KYC Asaas BaaS
   const [birthDate, setBirthDate] = useState("");
@@ -148,6 +151,12 @@ function CadastroForm() {
   useEffect(() => {
     fetchCities();
     loadActivationInfo(role, cidade);
+
+    const { referralCode: detectedRef } = captureUrlAttribution();
+    if (detectedRef) {
+      setReferralCode((prev) => prev || detectedRef);
+      setReferralAutoDetected(true);
+    }
 
     const pendingId = searchParams?.get("pendingUserId");
     if (pendingId) {
@@ -379,6 +388,7 @@ function CadastroForm() {
         birthDate: birthDate || undefined,
         monthlyIncome: parsedIncome,
         companyType: cleanCpf.length === 14 ? companyType : undefined,
+        referralCode: referralCode.trim().toUpperCase() || undefined,
       };
 
       if (role !== "cliente") {
@@ -1504,6 +1514,33 @@ function CadastroForm() {
                     onChange={(e) => setPassword(e.target.value)}
                     className="mt-1 block w-full border border-zinc-300 dark:border-zinc-700 rounded-xl p-3 bg-zinc-50 dark:bg-zinc-800 dark:text-white focus:ring-purple-500 focus:border-purple-500 outline-none"
                   />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300">
+                      Código de indicação <span className="text-xs text-zinc-400 font-normal">(opcional)</span>
+                    </label>
+                    {referralAutoDetected && referralCode && (
+                      <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/50 px-2 py-0.5 rounded-full">
+                        ✓ Convite aplicado
+                      </span>
+                    )}
+                  </div>
+                  <input
+                    type="text"
+                    value={referralCode}
+                    onChange={(e) => {
+                      setReferralCode(e.target.value.toUpperCase().replace(/\s+/g, ""));
+                      setReferralAutoDetected(false);
+                    }}
+                    placeholder="Ex.: CESAR01 (se recebeu de um parceiro)"
+                    maxLength={32}
+                    className="mt-1 block w-full border border-zinc-300 dark:border-zinc-700 rounded-xl p-3 bg-zinc-50 dark:bg-zinc-800 dark:text-white font-mono uppercase text-sm focus:ring-purple-500 focus:border-purple-500 outline-none"
+                  />
+                  <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+                    Baixou pela Play Store por indicação de alguém? Digite o código do parceiro acima.
+                  </p>
                 </div>
 
                 {/* SEÇÃO DE ACEITES REGULATÓRIOS (CONTRATO ASAAS CL. 8.2.4) */}
