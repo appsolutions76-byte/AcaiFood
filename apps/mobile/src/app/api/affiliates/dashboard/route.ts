@@ -102,30 +102,36 @@ export async function GET(request: Request) {
       0
     );
 
-    // 5. Histórico de solicitações de saque (withdrawal_requests)
-    const { data: withdrawals } = await supabase
-      .from('withdrawal_requests')
-      .select('*')
-      .eq('partner_id', userId)
-      .order('created_at', { ascending: false });
+    // 5. Histórico de solicitações de saque (withdrawal_requests do user_id do afiliado)
+    const affiliateUserId = affiliate.user_id || userId;
+    const { data: withdrawals } = affiliate.user_id
+      ? await supabase
+          .from('withdrawal_requests')
+          .select('*')
+          .eq('partner_id', affiliateUserId)
+          .order('created_at', { ascending: false })
+      : { data: [] };
 
-    const totalWithdrawn = (withdrawals || [])
+    const withdrawnFromRequests = (withdrawals || [])
       .filter((w) => w.status === 'PAGO')
-      .reduce((sum, w) => sum + Number(w.amount || 0), 0);
+      .reduce((sum, w) => sum + Number(w.requested_amount ?? w.amount ?? 0), 0);
 
+    const totalWithdrawn = Math.max(withdrawnFromRequests, Number(affiliate.total_withdrawn || 0));
     const totalEarned = Number(affiliate.total_earned || 0);
     const availableBalance = Math.max(0, Number((totalEarned - totalWithdrawn).toFixed(2)));
 
     // 6. Verificar se o parceiro já aceitou o Termo de Parceria e Ciência
     // Checa tanto em terms_acceptances quanto no registro oficial em partner_affiliates.notes
-    const { data: termsAcceptance } = await supabase
-      .from('terms_acceptances')
-      .select('accepted_at, version')
-      .eq('user_id', userId)
-      .eq('document', 'affiliate_partnership_terms')
-      .order('accepted_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
+    const { data: termsAcceptance } = affiliate.user_id
+      ? await supabase
+          .from('terms_acceptances')
+          .select('accepted_at, version')
+          .eq('user_id', affiliateUserId)
+          .eq('document', 'affiliate_partnership_terms')
+          .order('accepted_at', { ascending: false })
+          .limit(1)
+          .maybeSingle()
+      : { data: null };
 
     const notesText = String(affiliate.notes || '');
     const notesMatch = notesText.match(/Termo v[^\s]+ aceito em ([^\s)]+)/);

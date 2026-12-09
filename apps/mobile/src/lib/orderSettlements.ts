@@ -91,7 +91,13 @@ async function getMasterCtx(): Promise<AsaasCtx | null> {
 
 export async function isSettlementsEnabled(): Promise<boolean> {
   const supabase = getSupabaseAdmin();
-  const { data } = await supabase.from('platform_settings').select('settlements_enabled').limit(1).maybeSingle();
+  const { data } = await supabase
+    .from('platform_settings')
+    .select('settlements_enabled')
+    .is('key', null)
+    .order('created_at', { ascending: true })
+    .limit(1)
+    .maybeSingle();
   return data?.settlements_enabled !== false;
 }
 

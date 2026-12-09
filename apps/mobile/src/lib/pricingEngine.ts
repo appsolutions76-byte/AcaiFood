@@ -57,10 +57,12 @@ export interface PricingResult {
 export async function getMergedRatesForCity(cityName?: string | null, supabaseClient?: any): Promise<Record<string, any>> {
   const supabase = supabaseClient || getSupabaseAdmin();
 
-  // 1. Buscar platform_settings
+  // 1. Buscar platform_settings (linha principal onde key IS NULL)
   const { data: globalSettings } = await supabase
     .from('platform_settings')
     .select('*')
+    .is('key', null)
+    .order('created_at', { ascending: true })
     .limit(1)
     .maybeSingle();
 

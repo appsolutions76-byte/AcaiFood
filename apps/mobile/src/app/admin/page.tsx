@@ -394,19 +394,26 @@ function AdminDashboardContent() {
 
     const pendingOrders = orders.filter((o: Order) => {
       if (!o) return false;
-      // Saldo de repasse liberado ESTRITAMENTE após entrega concluída validada por PIN
+      // Saldo de repasse liberado ESTRITAMENTE após entrega concluída validada por PIN (exclui 'delivered' que é pré-PIN)
       const validStatuses = [
-        'delivered', 'completed', 'received', 'entregue', 'arquivado', 'concluido', 'concluído'
+        'completed', 'received', 'entregue', 'arquivado', 'concluido', 'concluído'
       ];
       const st = String(o.status || '').toLowerCase().trim();
       const isValidOrder = validStatuses.includes(st);
       if (!isValidOrder) return false;
 
+      const snap = (o as any).pricingSnapshot || (o as any).pricing_snapshot || null;
+      const isSellerSplit = String(snap?.paymentModel || '').toUpperCase() === 'SELLER_SPLIT';
+
       if (normRole === 'motorista') {
+        // Entrega própria da loja não gera repasse de motorista
+        if ((o as any).self_delivery) return false;
         const isThisDriver = o.motoristaId === u.id || (o as any).driver_id === u.id;
         const isPaid = !!o.payoutDriverDone || !!(o as any).payout_driver_done;
         return isThisDriver && !isPaid;
       } else if (normRole === 'loja') {
+        // No modelo SELLER_SPLIT a loja já recebeu diretamente na própria subconta no ato do pagamento
+        if (isSellerSplit) return false;
         const isThisStore = o.lojaId === u.id || 
                             (o as any).sellerStorefrontId === u.id || 
                             (o as any).seller_storefront_id === u.id || 
@@ -416,6 +423,7 @@ function AdminDashboardContent() {
         return isThisStore && !isPaid;
       } else {
         // fornecedor
+        if (isSellerSplit) return false;
         const isThisSupplier = o.fornecedorId === u.id || 
                                (o as any).sellerStorefrontId === u.id || 
                                (o as any).seller_storefront_id === u.id || 
@@ -1303,7 +1311,7 @@ function AdminDashboardContent() {
 
   // 6. Cálculos de Dashboard
   // 6. Cálculos de Dashboard
-  const concluidos = orders.filter((o: Order) => o && ['entregue', 'arquivado', 'received', 'delivered', 'completed', 'concluido'].includes(String(o.status || '').toLowerCase().trim()));
+  const concluidos = orders.filter((o: Order) => o && ['entregue', 'arquivado', 'received', 'completed', 'concluido'].includes(String(o.status || '').toLowerCase().trim()));
   
   const getDynamicTaxes = (o: Order) => {
     if (!o) return { repasseLoja: 0, repasseForn: 0, repasseMoto: 0, platVenda: 0, platEntrega: 0, entregaTotal: 0, asaasTotal: 0, asaasVendedor: 0, asaasEntregador: 0, asaasPlataforma: 0, platLiquida: 0, freteSubsidioLoja: 0, totalCliente: null as number | null, fromSnapshot: false };
@@ -1312,8 +1320,8 @@ function AdminDashboardContent() {
     return calculateOrderTaxes(o, activeRates, users);
   };
 
-  // R42: só pedidos concluídos geram repasse/receita (cancelados e estornados não entram nos totais)
-  const isFinalizedOrder = (o: Order) => ['entregue', 'arquivado', 'received', 'delivered', 'completed', 'concluido'].includes(String(o?.status || '').toLowerCase().trim());
+  // R42: só pedidos concluídos (pós-PIN) geram repasse/receita (cancelados, estornados e pré-PIN não entram nos totais)
+  const isFinalizedOrder = (o: Order) => ['entregue', 'arquivado', 'received', 'completed', 'concluido'].includes(String(o?.status || '').toLowerCase().trim());
 
   const isMoto = (motId?: string | null) => { 
     if (!motId || typeof motId !== 'string') return false;
@@ -1352,7 +1360,7 @@ function AdminDashboardContent() {
       return true;
     });
 
-    const concluidosList = periodOrders.filter((o: Order) => ['entregue', 'arquivado', 'received', 'delivered', 'completed', 'concluido'].includes(String(o.status || '').toLowerCase().trim()));
+    const concluidosList = periodOrders.filter((o: Order) => ['entregue', 'arquivado', 'received', 'completed', 'concluido'].includes(String(o.status || '').toLowerCase().trim()));
     const aceitosList = periodOrders.filter((o: Order) => ['preparo', 'pronto', 'em_rota', 'aguardando_cliente', 'entregue', 'arquivado', 'received', 'delivered', 'completed', 'concluido'].includes(String(o.status || '').toLowerCase().trim()));
     const canceladosList = periodOrders.filter((o: Order) => o.status === 'cancelado');
     const emRotaList = periodOrders.filter((o: Order) => o.status === 'em_rota' || o.status === 'aguardando_cliente');

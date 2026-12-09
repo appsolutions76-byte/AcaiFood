@@ -4,13 +4,15 @@ import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
 // Substitui o JSON que ficava dentro de platform_settings.asaas_platform_wallet_id.
 // Enquanto a migration 20261006040000 não rodar, lê o JSON antigo como reserva.
 
-export type PlatformConfigKey = 'activation' | 'support' | 'payment_model' | 'refund_fee_payer' | 'root_balance_alert' | 'transfer_validation' | 'instant_payout';
+export type PlatformConfigKey = 'activation' | 'support' | 'payment_model' | 'refund_fee_payer' | 'root_balance_alert' | 'transfer_validation' | 'instant_payout' | 'affiliate_settings' | 'affiliate_referral_rules';
 
 async function readLegacyJson(): Promise<any> {
   try {
     const { data } = await getSupabaseAdmin()
       .from('platform_settings')
       .select('asaas_platform_wallet_id')
+      .is('key', null)
+      .order('created_at', { ascending: true })
       .limit(1)
       .maybeSingle();
     const raw = data?.asaas_platform_wallet_id;

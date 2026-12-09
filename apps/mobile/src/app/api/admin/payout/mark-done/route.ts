@@ -33,7 +33,7 @@ export async function POST(request: Request) {
       ? (await supabase
           .from('withdrawal_requests')
           .select('id, status, requested_amount')
-          .in('status', ['PENDENTE', 'APROVADO', 'FALHOU'])
+          .in('status', ['PENDENTE', 'APROVADO'])
           .eq('partner_id', partnerId)).data || []
       : [];
 
@@ -46,15 +46,30 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: ordErr.message }, { status: 500 });
     }
 
+    // Sincronizar linhas pendentes em settlements para não ficarem presas na fila
+    const settRole = role === 'seller' ? 'seller' : 'driver';
+    const nowIso = new Date().toISOString();
+    await supabase
+      .from('settlements')
+      .update({
+        status: 'DONE',
+        last_error: 'Quitado manualmente pelo administrador (mark-done)',
+        transferred_at: nowIso,
+        updated_at: nowIso
+      })
+      .in('order_id', orderIds)
+      .eq('role', settRole)
+      .in('status', ['PENDING', 'FAILED', 'WAITING_ACCOUNT', 'REVIEW']);
+
     if (partnerId) {
       await supabase
         .from('withdrawal_requests')
         .update({
           status: 'PAGO',
           failure_reason: null,
-          paid_at: new Date().toISOString()
+          paid_at: nowIso
         })
-        .in('status', ['PENDENTE', 'APROVADO', 'FALHOU'])
+        .in('status', ['PENDENTE', 'APROVADO'])
         .eq('partner_id', partnerId);
     }
 

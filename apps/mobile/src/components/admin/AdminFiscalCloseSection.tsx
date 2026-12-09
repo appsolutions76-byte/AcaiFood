@@ -94,7 +94,13 @@ export function AdminFiscalCloseSection() {
   const visible = useMemo(() => {
     const q = search.toLowerCase().trim();
     const filtered = partners.filter(p => {
-      if (tipo !== 'all' && p.tipo !== tipo) return false;
+      if (tipo !== 'all') {
+        if (tipo === 'Caminhão') {
+          if (p.tipo !== 'Caminhão' && p.tipo !== 'Caçamba') return false;
+        } else if (p.tipo !== tipo) {
+          return false;
+        }
+      }
       if (q && !(`${p.nome} ${p.documento} ${p.email} ${p.cidade}`.toLowerCase().includes(q))) return false;
       return true;
     }).map(p => ({

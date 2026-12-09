@@ -564,7 +564,7 @@ export default function BatedeiraDashboard() {
                       (o.type === 'B2C' && o.lojaNome && currentUser.name && o.lojaNome.toLowerCase().trim() === currentUser.name.toLowerCase().trim());
     return isMyStore;
   });
-  const vendasHoje = serverBalance !== null ? serverBalance : meusPedidosAll.filter((o: any) => (o.status === 'entregue' || o.status === 'arquivado') && o.type === 'B2C' && !o.payoutSellerDone).reduce((acc: number, curr: any) => acc + (curr.taxas?.repasse || 0), 0);
+  const vendasHoje = serverBalance !== null ? serverBalance : meusPedidosAll.filter((o: any) => (o.status === 'entregue' || o.status === 'arquivado') && o.type === 'B2C' && !o.payoutSellerDone && String(o.pricingSnapshot?.paymentModel || '').toUpperCase() !== 'SELLER_SPLIT').reduce((acc: number, curr: any) => acc + (curr.taxas?.repasse || 0), 0);
   
   const batedeiraActiveOrders = meusPedidosAll.filter((o: any) => 
     o.status !== 'aguardando_pagamento' && 
@@ -1080,9 +1080,9 @@ export default function BatedeiraDashboard() {
               {(o.status === 'entregue' || o.status === 'arquivado') && (
                 <div className="flex flex-col items-end gap-1">
                   <span className="bg-green-100 text-green-800 px-2 py-1 rounded text-[10px] font-bold uppercase">Concluído</span>
-                  {o.payoutSellerDone ? (
+                  {(o.payoutSellerDone || String((o as any).pricingSnapshot?.paymentModel || '').toUpperCase() === 'SELLER_SPLIT') ? (
                     <span className="text-[10px] bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 font-bold px-2 py-1 rounded border border-emerald-200 dark:border-emerald-800/60 shadow-sm flex items-center gap-1">
-                      ✅ Repasse Liquidado (R$ {o.taxas?.repasse?.toFixed(2)})
+                      ✅ {String((o as any).pricingSnapshot?.paymentModel || '').toUpperCase() === 'SELLER_SPLIT' ? 'Creditado na Subconta' : 'Repasse Liquidado'} (R$ {o.taxas?.repasse?.toFixed(2)})
                     </span>
                   ) : (
                     <span className="text-[10px] bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-400 font-bold px-2 py-1 rounded border border-purple-200 dark:border-purple-800/60 shadow-sm flex items-center gap-1">

@@ -18,6 +18,8 @@ export function PartnerWithdrawalSection({ partnerId, role, showToast, onBalance
   const [balanceData, setBalanceData] = useState<{
     totalDisponivel: number;
     minWithdrawalValue: number;
+    withdrawalPixFee?: number;
+    freeTransfersRemaining?: number | null;
     canRequest: boolean;
     accountStatus?: string;
     accountApproved?: boolean;
@@ -78,9 +80,13 @@ export function PartnerWithdrawalSection({ partnerId, role, showToast, onBalance
       alert(`O valor é maior que o seu saldo livre (${formatMoney(free)}).`);
       return;
     }
-    const net = Math.max(0, total - 0.99);
+    const pixFee = Number(balanceData.withdrawalPixFee ?? 0);
+    const net = Math.max(0, Number((total - pixFee).toFixed(2)));
+    const feeLine = pixFee > 0
+      ? `• Tarifa de transferência Pix Asaas: - ${formatMoney(pixFee)}\n`
+      : `• Tarifa de transferência Pix Asaas: Grátis (franquia mensal da subconta)\n`;
     const confirmMsg = `Confirmar saque de ${formatMoney(total)}?\n\n` +
-      `• Tarifa de transferência Pix Asaas: - ${formatMoney(0.99)}\n` +
+      feeLine +
       `• Valor líquido que cairá na sua chave Pix: ${formatMoney(net)}\n\n` +
       (balanceData.instantPayout
         ? `O Pix é enviado agora para a chave do seu CPF/CNPJ.`
@@ -201,11 +207,20 @@ export function PartnerWithdrawalSection({ partnerId, role, showToast, onBalance
                   A caminho da sua subconta: {formatMoney(Number(balanceData?.internalOrderBalance || 0))} <span className="text-zinc-400 font-normal">(entregas concluídas aguardando repasse)</span>
                 </div>
               )}
-              {totalDisponivel > 0.99 && (
-                <div className="text-[11px] text-emerald-400 font-semibold">
-                  Líquido Pix a receber: {formatMoney(totalDisponivel - 0.99)} <span className="text-zinc-400 font-normal">(tarifa Pix Asaas: {formatMoney(0.99)})</span>
-                </div>
-              )}
+              {totalDisponivel > 0 && (() => {
+                const pixFee = Number(balanceData?.withdrawalPixFee ?? 0);
+                const netPix = Math.max(0, Number((totalDisponivel - pixFee).toFixed(2)));
+                return (
+                  <div className="text-[11px] text-emerald-400 font-semibold">
+                    Líquido Pix a receber: {formatMoney(netPix)}{' '}
+                    <span className="text-zinc-400 font-normal">
+                      {pixFee > 0
+                        ? `(tarifa Pix Asaas: ${formatMoney(pixFee)})`
+                        : '(tarifa Pix Asaas: Grátis)'}
+                    </span>
+                  </div>
+                );
+              })()}
             </div>
           </div>
 
@@ -228,7 +243,18 @@ export function PartnerWithdrawalSection({ partnerId, role, showToast, onBalance
               <div className="text-sm font-black text-white">
                 {formatMoney(pendingReq.requested_amount)}
                 <span className="text-[11px] text-emerald-400 font-semibold block">
-                  Líquido Pix: {formatMoney(Math.max(0, Number(pendingReq.requested_amount || 0) - 0.99))} <span className="text-zinc-400 font-normal">(taxa: {formatMoney(0.99)})</span>
+                  {(() => {
+                    const pixFee = Number(balanceData?.withdrawalPixFee ?? 0);
+                    const netPix = Math.max(0, Number((Number(pendingReq.requested_amount || 0) - pixFee).toFixed(2)));
+                    return (
+                      <>
+                        Líquido Pix: {formatMoney(netPix)}{' '}
+                        <span className="text-zinc-400 font-normal">
+                          ({pixFee > 0 ? `taxa: ${formatMoney(pixFee)}` : 'tarifa isenta'})
+                        </span>
+                      </>
+                    );
+                  })()}
                 </span>
               </div>
               <div className={`text-[10px] ${

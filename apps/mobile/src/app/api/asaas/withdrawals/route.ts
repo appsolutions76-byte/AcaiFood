@@ -4,8 +4,10 @@ import { getPartnerAvailableBalance, reconcilePartnerWithdrawals } from '@/lib/p
 import { authorizeRequest } from '@/lib/apiAuth';
 import { settlePendingOrdersForPartner } from '@/lib/orderSettlements';
 import { getPayoutHold, isInstantPayoutEnabled, PAYOUT_HOLD_MESSAGE } from '@/lib/payoutHold';
-import { processWithdrawalApproval } from '@/lib/withdrawalApproval';
+import { processWithdrawalApproval, getSubaccountPixWithdrawalFee } from '@/lib/withdrawalApproval';
 import { getAccountGroup } from '@/lib/accountGroup';
+import { getPartnerCtx } from '@/lib/paymentAccount';
+import { getPlatformConfig } from '@/lib/platformConfig';
 
 const LINKED_NO_WITHDRAW_MSG = 'Esta conta recebe pela conta de recebimento da sua conta principal (mesmo CPF/CNPJ). O saque está liberado na conta principal ou com autorização dela.';
 
@@ -44,6 +46,9 @@ export async function GET(request: Request) {
       const withdrawn = Number(aff?.total_withdrawn || 0);
       const available = Math.max(0, Number((earned - withdrawn).toFixed(2)));
 
+      const affCfg = await getPlatformConfig<{ min_withdrawal?: number }>('affiliate_settings');
+      const affMinWithdrawal = Number(affCfg?.min_withdrawal ?? 20.00);
+
       const { data: pendingRows } = await adminSupabase
         .from('withdrawal_requests')
         .select('*')
@@ -62,7 +67,8 @@ export async function GET(request: Request) {
           status: aff?.status === 'active' ? 'APPROVED' : 'PENDING',
           approved: aff?.status === 'active'
         },
-        minWithdrawalValue: 20.00,
+        minWithdrawalValue: affMinWithdrawal,
+        withdrawalPixFee: 0,
         pendingRequest: pendingRows && pendingRows.length > 0 ? pendingRows[0] : null,
         payoutHold: false,
         instantPayout: false,
@@ -74,10 +80,12 @@ export async function GET(request: Request) {
     await reconcilePartnerWithdrawals(user.id, role);
     await settlePendingOrdersForPartner(user.id, role === 'motorista');
 
-    // 1. Obter valor mínimo de saque em platform_settings
+    // 1. Obter valor mínimo de saque em platform_settings (linha principal)
     const { data: ps } = await adminSupabase
       .from('platform_settings')
       .select('min_withdrawal_value')
+      .is('key', null)
+      .order('created_at', { ascending: true })
       .limit(1)
       .maybeSingle();
 
@@ -120,6 +128,18 @@ export async function GET(request: Request) {
     const instantPayout = await isInstantPayoutEnabled();
     const canRequest = accountApproved && group.canWithdraw && !pendingRequest && !payoutHold.hold && balanceInfo.totalDisponivel >= minWithdrawalValue;
 
+    // Tarifa real de saque Pix na subconta Asaas (0 enquanto dentro da franquia mensal gratuita)
+    let withdrawalPixFee = 0;
+    let freeTransfersRemaining: number | null = null;
+    try {
+      const subCtx = await getPartnerCtx(user.id);
+      if (subCtx) {
+        const feeInfo = await getSubaccountPixWithdrawalFee(subCtx.baseUrl, subCtx.apiKey);
+        withdrawalPixFee = feeInfo.fee;
+        freeTransfersRemaining = feeInfo.freeRemaining;
+      }
+    } catch (_feeErr) {}
+
     return NextResponse.json({
       success: true,
       partnerId: user.id,
@@ -131,6 +151,8 @@ export async function GET(request: Request) {
       internalOrderBalance: balanceInfo.internalOrderBalance,
       reservedBalance: balanceInfo.reservedBalance ?? 0,
       minWithdrawalValue,
+      withdrawalPixFee,
+      freeTransfersRemaining,
       canRequest,
       accountStatus,
       accountApproved,
@@ -178,15 +200,27 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: 'Conta de parceiro afiliado não está ativa para saques.' }, { status: 400 });
       }
 
+      const { data: existingAffPending } = await adminSupabase
+        .from('withdrawal_requests')
+        .select('id, status')
+        .eq('partner_id', user.id)
+        .in('status', ['PENDENTE', 'APROVADO', 'PROCESSING'])
+        .limit(1);
+
+      if (existingAffPending && existingAffPending.length > 0) {
+        return NextResponse.json({ error: 'Você já possui uma solicitação de saque em andamento. Aguarde a conclusão.' }, { status: 400 });
+      }
+
+      const affCfg = await getPlatformConfig<{ min_withdrawal?: number }>('affiliate_settings');
       const available = Math.max(0, Number(aff.total_earned || 0) - Number(aff.total_withdrawn || 0));
       const requested = body?.amount !== undefined ? Number(String(body.amount).replace(',', '.')) : available;
-      const minWithdrawal = 20.00;
+      const minWithdrawal = Number(affCfg?.min_withdrawal ?? 20.00);
 
       if (!Number.isFinite(requested) || requested < minWithdrawal) {
         return NextResponse.json({ error: `O valor mínimo para saque é R$ ${minWithdrawal.toFixed(2)}.` }, { status: 400 });
       }
 
-      if (requested > available) {
+      if (requested > available + 0.001) {
         return NextResponse.json({ error: `Saldo insuficiente. Disponível para saque: R$ ${available.toFixed(2)}.` }, { status: 400 });
       }
 
@@ -195,11 +229,10 @@ export async function POST(request: Request) {
         .insert({
           partner_id: user.id,
           role: 'afiliado',
-          requested_amount: requested,
-          amount: requested,
+          requested_amount: Number(requested.toFixed(2)),
           order_ids: [],
           status: 'PENDENTE',
-          pix_key: body?.pix_key || aff.pix_key || user.pix_key || null,
+          pix_key_used: body?.pix_key || aff.pix_key || user.pix_key || null,
         })
         .select()
         .single();
@@ -244,10 +277,12 @@ export async function POST(request: Request) {
       }, { status: 400 });
     }
 
-    // 2. Obter valor mínimo de saque
+    // 2. Obter valor mínimo de saque (linha principal)
     const { data: ps } = await adminSupabase
       .from('platform_settings')
       .select('min_withdrawal_value')
+      .is('key', null)
+      .order('created_at', { ascending: true })
       .limit(1)
       .maybeSingle();
 
@@ -352,7 +387,16 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Erro ao registrar solicitação de saque no banco de dados.' }, { status: 500 });
     }
 
-    const netVal = Math.max(0, requestedAmount - 0.99);
+    let pixFee = 0;
+    try {
+      const subCtx = await getPartnerCtx(user.id);
+      if (subCtx) {
+        const feeInfo = await getSubaccountPixWithdrawalFee(subCtx.baseUrl, subCtx.apiKey);
+        pixFee = feeInfo.fee;
+      }
+    } catch (_fErr) {}
+    const netVal = Math.max(0, Number((requestedAmount - pixFee).toFixed(2)));
+    const feeLabel = pixFee > 0 ? `tarifa Asaas: R$ ${pixFee.toFixed(2)}` : 'tarifa Asaas: isenta';
 
     // 6. R34: saque na hora — paga já, com as mesmas conferências da aprovação manual
     if (await isInstantPayoutEnabled()) {
@@ -362,7 +406,7 @@ export async function POST(request: Request) {
           return NextResponse.json({
             success: true,
             instant: true,
-            message: result.message || `Saque de R$ ${requestedAmount.toFixed(2)} enviado via Pix para a sua chave (taxa Asaas: R$ 0,99).`,
+            message: result.message || `Saque de R$ ${requestedAmount.toFixed(2)} enviado via Pix para a sua chave (${feeLabel}).`,
             request: { ...newRequest, status: result.status }
           });
         }
@@ -388,7 +432,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       success: true,
-      message: `Solicitação de saque de R$ ${requestedAmount.toFixed(2)} enviada! Líquido de R$ ${netVal.toFixed(2)} será transferido via Pix após aprovação (taxa Asaas: R$ 0,99).`,
+      message: `Solicitação de saque de R$ ${requestedAmount.toFixed(2)} enviada! Líquido de R$ ${netVal.toFixed(2)} será transferido via Pix após aprovação (${feeLabel}).`,
       request: newRequest
     });
   } catch (err: any) {

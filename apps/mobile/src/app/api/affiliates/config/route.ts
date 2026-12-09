@@ -45,20 +45,12 @@ export async function PATCH(request: Request) {
 
     const supabase = getSupabaseAdmin();
 
-    // Salvar em platform_config
+    // Salvar exclusivamente em platform_config (evita criar linha duplicada em platform_settings)
     await supabase.from('platform_config').upsert({
       key: 'affiliate_settings',
       value: newConfig,
       updated_at: new Date().toISOString(),
     }, { onConflict: 'key' });
-
-    // Salvar também em platform_settings se a coluna existir
-    try {
-      await supabase.from('platform_settings').upsert({
-        key: 'affiliate_settings',
-        value: newConfig,
-      }, { onConflict: 'key' });
-    } catch (_e) {}
 
     return NextResponse.json({ success: true, config: newConfig });
   } catch (error: any) {

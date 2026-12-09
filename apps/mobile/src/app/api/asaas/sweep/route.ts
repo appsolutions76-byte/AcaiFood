@@ -29,10 +29,12 @@ async function handleSweep(request: Request) {
     const { searchParams } = new URL(request.url);
     const isForce = searchParams.get('force') === 'true' || request.headers.get('x-force-sweep') === 'true';
 
-    // 1. Obter configurações de auto payout em platform_settings
+    // 1. Obter configurações de auto payout em platform_settings (linha principal)
     const { data: settings } = await adminSupabase
       .from('platform_settings')
       .select('auto_payout_enabled, auto_payout_time, auto_payout_timezone, last_auto_payout_run_at')
+      .is('key', null)
+      .order('created_at', { ascending: true })
       .limit(1)
       .maybeSingle();
 
@@ -175,6 +177,8 @@ async function handleSweep(request: Request) {
       const { data: firstRow } = await adminSupabase
         .from('platform_settings')
         .select('id')
+        .is('key', null)
+        .order('created_at', { ascending: true })
         .limit(1)
         .maybeSingle();
 

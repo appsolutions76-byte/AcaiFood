@@ -53,6 +53,66 @@ async function getSubaccountKey(partnerId: string): Promise<string | null> {
   return data?.asaas_account_api_key || null;
 }
 
+/**
+ * Consulta a tarifa REAL de saque Pix da subconta Asaas no mês corrente.
+ * Subcontas Asaas possuem franquia mensal gratuita (ex: 30 transferências Pix/mês sem tarifa).
+ * Retorna 0 enquanto estiver dentro da franquia gratuita; após exceder, retorna a tarifa Pix real (ex: R$ 2,00).
+ */
+export async function getSubaccountPixWithdrawalFee(
+  subBaseUrl: string,
+  subaccountApiKey: string
+): Promise<{ fee: number; freeRemaining: number | null; monthlyLimit: number | null }> {
+  try {
+    const nowBelem = new Date(Date.now() - 3 * 3600 * 1000);
+    const monthStart = `${nowBelem.getUTCFullYear()}-${String(nowBelem.getUTCMonth() + 1).padStart(2, '0')}-01`;
+
+    const [feesRes, trRes] = await Promise.all([
+      fetch(`${subBaseUrl}/myAccount/fees`, {
+        headers: { access_token: subaccountApiKey },
+        cache: 'no-store'
+      }),
+      fetch(`${subBaseUrl}/transfers?operationType=PIX&dateCreated[ge]=${monthStart}&limit=100`, {
+        headers: { access_token: subaccountApiKey },
+        cache: 'no-store'
+      })
+    ]);
+
+    if (!feesRes.ok) {
+      return { fee: 0, freeRemaining: null, monthlyLimit: null };
+    }
+    const feesData = await feesRes.json().catch(() => null);
+    const transferFees = feesData?.transfer;
+    const monthlyLimit = Number(transferFees?.monthlyTransfersWithoutFee ?? 0);
+    const pixFeeValue = Number(transferFees?.pix?.feeValue ?? 0);
+    const pixCountedInFree = transferFees?.pix?.consideredInMonthlyTransfersWithoutFee !== false;
+
+    if (!pixFeeValue || pixFeeValue <= 0) {
+      return { fee: 0, freeRemaining: monthlyLimit > 0 ? monthlyLimit : null, monthlyLimit: monthlyLimit > 0 ? monthlyLimit : null };
+    }
+
+    if (pixCountedInFree && monthlyLimit > 0) {
+      let usedCount = 0;
+      if (trRes.ok) {
+        const trData = await trRes.json().catch(() => null);
+        const list = Array.isArray(trData?.data) ? trData.data : [];
+        // Conta transferências Pix efetivas (exclui canceladas/falhas que não consomem franquia)
+        usedCount = list.filter((t: any) => !['CANCELLED', 'CANCELED', 'FAILED'].includes(String(t?.status || '').toUpperCase())).length;
+      }
+      const remaining = Math.max(0, monthlyLimit - usedCount);
+      return {
+        fee: remaining > 0 ? 0 : Number(pixFeeValue.toFixed(2)),
+        freeRemaining: remaining,
+        monthlyLimit
+      };
+    }
+
+    return { fee: Number(pixFeeValue.toFixed(2)), freeRemaining: 0, monthlyLimit };
+  } catch (err) {
+    console.warn('[getSubaccountPixWithdrawalFee] Aviso ao consultar tarifa real de transferência:', err);
+    return { fee: 0, freeRemaining: null, monthlyLimit: null };
+  }
+}
+
 async function failRequest(requestId: string, reason: string, actorId: string | null) {
   const adminSupabase = getSupabaseAdmin();
   await adminSupabase
@@ -83,7 +143,7 @@ async function finalizeWithdrawalPaid(requestId: string, transfer: any, actorId:
     })
     .eq('id', requestId)
     .neq('status', 'PAGO')
-    .select('id, partner_id, requested_amount, pix_key_used')
+    .select('id, partner_id, role, requested_amount, pix_key_used')
     .maybeSingle();
 
   if (!updated) return false;
@@ -93,9 +153,36 @@ async function finalizeWithdrawalPaid(requestId: string, transfer: any, actorId:
       partner_id: updated.partner_id,
       type: 'debit',
       amount: Number(updated.requested_amount || 0),
-      description: `Saque #${requestId.substring(0, 8)} pago via Pix da subconta Asaas (ID: ${transfer?.id})`
+      reason: `Saque #${requestId.substring(0, 8)} pago via Pix da subconta Asaas (ID: ${transfer?.id})`
     });
-  } catch (_lErr) {}
+  } catch (lErr) {
+    console.warn('[finalizeWithdrawalPaid] Aviso ao registrar débito em partner_ledger:', lErr);
+  }
+
+  // Se for saque de afiliado, atualizar total_withdrawn e marcar comissões pagas
+  if (String(updated.role || '').toLowerCase() === 'afiliado') {
+    try {
+      const { data: aff } = await adminSupabase
+        .from('partner_affiliates')
+        .select('id, total_withdrawn')
+        .eq('user_id', updated.partner_id)
+        .maybeSingle();
+      if (aff?.id) {
+        const nextWithdrawn = Number((Number(aff.total_withdrawn || 0) + Number(updated.requested_amount || 0)).toFixed(2));
+        await adminSupabase
+          .from('partner_affiliates')
+          .update({ total_withdrawn: nextWithdrawn })
+          .eq('id', aff.id);
+        await adminSupabase
+          .from('affiliate_commission_ledger')
+          .update({ paid_out: true, payout_at: nowIso })
+          .eq('affiliate_id', aff.id)
+          .eq('paid_out', false);
+      }
+    } catch (affErr) {
+      console.warn('[finalizeWithdrawalPaid] Aviso ao atualizar saldo sacado do afiliado:', affErr);
+    }
+  }
 
   await logAdminAction({
     actorId,
@@ -333,15 +420,17 @@ export async function processWithdrawalApproval(
     return { success: false, status: 'FALHOU', error: failMsg };
   }
 
-  // 7. Valores
-  const { data: psSettings } = await adminSupabase.from('platform_settings').select('asaas_pix_fee_fixed').limit(1).maybeSingle();
-  const pixFeeFixed = Number(psSettings?.asaas_pix_fee_fixed ?? 0.99);
+  // 7. Valores (consulta a tarifa REAL de transferência Pix da subconta no Asaas)
+  const feeInfo = await getSubaccountPixWithdrawalFee(subBaseUrl, subaccountApiKey);
+  const pixFeeFixed = feeInfo.fee;
   const requestedAmount = Number(requestRow.requested_amount || 0);
   const grossAmount = Number(Math.min(requestedAmount > 0 ? requestedAmount : availableBalance, availableBalance).toFixed(2));
   const netPixAmount = Number(Math.max(0, grossAmount - pixFeeFixed).toFixed(2));
 
   if (netPixAmount <= 0) {
-    const failMsg = `O saldo disponível (R$ ${grossAmount.toFixed(2)}) é insuficiente para cobrir a tarifa Pix do Asaas (R$ ${pixFeeFixed.toFixed(2)}).`;
+    const failMsg = pixFeeFixed > 0
+      ? `O saldo disponível (R$ ${grossAmount.toFixed(2)}) é insuficiente para cobrir a tarifa Pix do Asaas (R$ ${pixFeeFixed.toFixed(2)}).`
+      : `O saldo disponível (R$ ${grossAmount.toFixed(2)}) é insuficiente para realizar o saque.`;
     await failRequest(requestId, failMsg, actorId);
     return { success: false, status: 'FALHOU', error: failMsg };
   }

@@ -33,11 +33,11 @@ export default async function AffiliateReferralPage({ params }: Props) {
     redirect('/?ref_error=afiliado_invalido');
   }
 
-  // 2. Buscar duração do cookie em platform_settings (chave affiliate_settings)
+  // 2. Buscar duração do cookie em platform_config (chave affiliate_settings)
   let cookieDays = 7;
   try {
     const { data: cfgRow } = await supabase
-      .from('platform_settings')
+      .from('platform_config')
       .select('value')
       .eq('key', 'affiliate_settings')
       .maybeSingle();

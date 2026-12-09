@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
 import { authorizeRequest, unauthorizedResponse } from '@/lib/apiAuth';
+import { ORDER_FINANCE_FIELDS, orderFinance, r2 } from '@/lib/orderFinance';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,68 +32,59 @@ export async function POST(request: Request) {
 
     const sharePct = Number(partner.share_pct || 0);
 
-    // Ajuste de timestamp para abranger o período completo
-    const startIso = `${period_start}T00:00:00.000Z`;
-    const endIso = `${period_end}T23:59:59.999Z`;
+    // Ajuste de timestamp no horário de Belém (UTC-3): início 00:00 Belém = 03:00 UTC, fim 23:59:59 Belém = dia seguinte 02:59:59 UTC
+    const startIso = `${period_start}T03:00:00.000Z`;
+    const endDateObj = new Date(`${period_end}T03:00:00.000Z`);
+    endDateObj.setUTCDate(endDateObj.getUTCDate() + 1);
+    const endIso = endDateObj.toISOString();
 
-    // 2. Calcular taxas de plataforma dos pedidos entregues (RECEIVED) no período
-    const { data: orders } = await supabase
+    // 2. Calcular taxas reais da plataforma e tarifa Asaas dos pedidos concluídos no período (fonte oficial: orderFinance)
+    const { data: orders, error: ordErr } = await supabase
       .from('orders')
-      .select('applied_platform_fee, applied_platform_fee_driver')
-      .eq('status', 'RECEIVED')
-      .gte('created_at', startIso)
-      .lte('created_at', endIso);
+      .select(ORDER_FINANCE_FIELDS)
+      .in('status', ['RECEIVED', 'COMPLETED'])
+      .or(`and(received_at.gte.${startIso},received_at.lt.${endIso}),and(received_at.is.null,created_at.gte.${startIso},created_at.lt.${endIso})`);
 
-    const platformFees = Number(
-      (orders || [])
-        .reduce((sum, o: any) => sum + Number(o.applied_platform_fee || 0) + Number(o.applied_platform_fee_driver || 0), 0)
-        .toFixed(2)
-    );
-
-    // 3. Calcular taxas de ativação (store_activations se houver)
-    let activationFees = 0;
-    try {
-      const { data: activations } = await supabase
-        .from('store_activations')
-        .select('activation_fee')
-        .gte('created_at', startIso)
-        .lte('created_at', endIso);
-
-      if (activations) {
-        activationFees = Number(
-          activations.reduce((sum, a: any) => sum + Number(a.activation_fee || 0), 0).toFixed(2)
-        );
-      }
-    } catch (_e) {
-      activationFees = 0;
+    if (ordErr) {
+      return NextResponse.json({ error: `Erro ao consultar pedidos: ${ordErr.message}` }, { status: 500 });
     }
 
-    const grossRevenue = Number((platformFees + activationFees).toFixed(2));
+    let rawPlatformFees = 0;
+    let rawAsaasFees = 0;
+    for (const o of orders || []) {
+      const f = orderFinance(o);
+      rawPlatformFees += f.comissaoVenda + f.comissaoFrete;
+      rawAsaasFees += f.asaasPlataforma;
+    }
 
-    // 4. Custos com afiliados no período (affiliate_commission_ledger)
+    const platformFees = r2(rawPlatformFees);
+    const activationFees = 0;
+    const grossRevenue = r2(platformFees + activationFees);
+
+    // 3. Custos com afiliados no período (affiliate_commission_ledger)
     let affiliateCosts = 0;
     try {
       const { data: ledger } = await supabase
         .from('affiliate_commission_ledger')
         .select('affiliate_amount')
         .gte('credited_at', startIso)
-        .lte('credited_at', endIso);
+        .lt('credited_at', endIso);
 
       if (ledger) {
-        affiliateCosts = Number(
-          ledger.reduce((sum, l: any) => sum + Number(l.affiliate_amount || 0), 0).toFixed(2)
+        affiliateCosts = r2(
+          ledger.reduce((sum, l: any) => sum + Number(l.affiliate_amount || 0), 0)
         );
       }
     } catch (_e) {
       affiliateCosts = 0;
     }
 
-    // 5. Custos Asaas (estimado como 0 para edição manual pelo admin)
-    const asaasFees = 0;
+    // 4. Custos Asaas da plataforma (calculado pelo snapshot, editável pelo admin)
+    const asaasFees = r2(rawAsaasFees);
     const otherCosts = 0;
 
-    const netRevenue = Number((grossRevenue - asaasFees - affiliateCosts - otherCosts).toFixed(2));
-    const amount = Number((netRevenue * sharePct).toFixed(2));
+    const netRevenue = r2(grossRevenue - asaasFees - affiliateCosts - otherCosts);
+    const amount = r2(netRevenue * sharePct);
 
     return NextResponse.json({
       success: true,

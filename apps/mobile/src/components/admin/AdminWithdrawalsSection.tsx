@@ -50,6 +50,15 @@ export function AdminWithdrawalsSection({
   const [activeTab, setActiveTab] = useState<'PENDENTE' | 'PROCESSING' | 'PAGO' | 'REJEITADO' | 'FALHOU' | 'all'>('PENDENTE');
   const [loading, setLoading] = useState(true);
   const [requests, setRequests] = useState<any[]>([]);
+  const [summary, setSummary] = useState<{
+    pendingCount: number;
+    pendingTotal: number;
+    processingCount: number;
+    paidCount: number;
+    rejectedCount: number;
+    failedCount: number;
+    allCount: number;
+  } | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCityToPay, setSelectedCityToPay] = useState<string>('ALL');
 
@@ -80,6 +89,7 @@ export function AdminWithdrawalsSection({
       const data = await res.json();
       if (res.ok && data.success) {
         setRequests(data.requests || []);
+        if (data.summary) setSummary(data.summary);
       } else {
         console.warn("Aviso ao buscar solicitações:", data.error);
       }
@@ -143,15 +153,12 @@ export function AdminWithdrawalsSection({
 
   const handleApprove = async (req: any) => {
     const requestedAmount = Number(req.requested_amount || 0);
-    const pixFee = 0.99;
-    const netAmount = Math.max(0, requestedAmount - pixFee);
     const partnerName = req.partner?.name || 'Parceiro';
     const pixDestino = req.partner?.pix_key || req.partner?.cpf_cnpj || req.pix_key_used || 'CPF do titular';
 
     const confirmMsg = `Deseja APROVAR o saque de "${partnerName}"?\n\n` +
-      `• Valor total solicitado: R$ ${requestedAmount.toFixed(2)}\n` +
-      `• Taxa Pix Asaas (Opção 1): - R$ ${pixFee.toFixed(2)}\n` +
-      `• Valor líquido transferido via Pix: R$ ${netAmount.toFixed(2)}\n` +
+      `• Valor solicitado: R$ ${requestedAmount.toFixed(2)}\n` +
+      `• Tarifa Pix Asaas: consultada em tempo real na subconta (isenta até 30 saques/mês)\n` +
       `• Chave Pix de destino: ${pixDestino}\n\n` +
       `Ao aprovar, a transferência Pix é enviada diretamente da subconta Asaas do parceiro para a conta bancária dele.`;
 
@@ -234,18 +241,21 @@ export function AdminWithdrawalsSection({
   }, [currentCityPartners]);
 
   const pendingWithdrawalsTotal = useMemo(() => {
+    if (summary) return summary.pendingTotal;
     return requests
       .filter(r => r.status === 'PENDENTE')
       .reduce((acc, r) => acc + Number(r.requested_amount || 0), 0);
-  }, [requests]);
+  }, [requests, summary]);
 
   const pendingWithdrawalsCount = useMemo(() => {
+    if (summary) return summary.pendingCount;
     return requests.filter(r => r.status === 'PENDENTE').length;
-  }, [requests]);
+  }, [requests, summary]);
 
   const processingWithdrawalsCount = useMemo(() => {
+    if (summary) return summary.processingCount;
     return requests.filter(r => r.status === 'PROCESSING').length;
-  }, [requests]);
+  }, [requests, summary]);
 
   const handleReconcileAll = async () => {
     setLoading(true);
@@ -555,7 +565,7 @@ export function AdminWithdrawalsSection({
                 : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200'
             }`}
           >
-            <CheckCircle2 size={13} /> Pagos
+            <CheckCircle2 size={13} /> Pagos{summary ? ` (${summary.paidCount})` : ''}
           </button>
           <button
             onClick={() => setActiveTab('REJEITADO')}
@@ -565,7 +575,7 @@ export function AdminWithdrawalsSection({
                 : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200'
             }`}
           >
-            <XCircle size={13} /> Rejeitados
+            <XCircle size={13} /> Rejeitados{summary ? ` (${summary.rejectedCount})` : ''}
           </button>
           <button
             onClick={() => setActiveTab('FALHOU')}
@@ -575,7 +585,7 @@ export function AdminWithdrawalsSection({
                 : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200'
             }`}
           >
-            <AlertCircle size={13} /> Falhas
+            <AlertCircle size={13} /> Falhas{summary ? ` (${summary.failedCount})` : ''}
           </button>
           <button
             onClick={() => setActiveTab('all')}
@@ -585,7 +595,7 @@ export function AdminWithdrawalsSection({
                 : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200'
             }`}
           >
-            📋 Todos ({requests.length})
+            📋 Todos ({summary ? summary.allCount : requests.length})
           </button>
         </div>
 
@@ -619,7 +629,7 @@ export function AdminWithdrawalsSection({
                     <td className="p-3 font-black text-sm text-zinc-900 dark:text-white">
                       {formatMoney(req.requested_amount)}
                       <div className="text-[10px] text-purple-600 dark:text-purple-400 font-semibold">
-                        Líquido Pix: {formatMoney(Math.max(0, Number(req.requested_amount || 0) - 0.99))}
+                        Via subconta Asaas
                       </div>
                       {req.order_ids && req.order_ids.length > 0 && (
                         <div className="text-[10px] text-zinc-400 font-normal">{req.order_ids.length} pedido(s)</div>

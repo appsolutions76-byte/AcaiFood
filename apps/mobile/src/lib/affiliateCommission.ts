@@ -260,7 +260,8 @@ export async function creditAffiliateCommission(orderId: string, supabase: Supab
           const rawWallet = affiliate.asaas_wallet_id || affiliate.asaas_subaccount_id;
           if (apiKey && rawWallet && totalToCredit > 0) {
             const baseUrl = getAsaasBaseUrl(apiKey);
-            await fetch(`${baseUrl}/transfers`, {
+            const extRef = `AFF_${orderId}_${affiliate.id}_${participant.userId}`.slice(0, 100);
+            const trRes = await fetch(`${baseUrl}/transfers`, {
               method: 'POST',
               headers: {
                 access_token: apiKey,
@@ -269,9 +270,28 @@ export async function creditAffiliateCommission(orderId: string, supabase: Supab
               body: JSON.stringify({
                 value: totalToCredit,
                 walletId: rawWallet,
+                externalReference: extRef,
                 description: `Comissão Automática Afiliado AçaíFood - Pedido #${orderId.slice(0, 8)} (${participant.label})`,
               }),
             });
+            if (trRes.ok) {
+              const nowIso = new Date().toISOString();
+              await supabase
+                .from('affiliate_commission_ledger')
+                .update({ paid_out: true, payout_at: nowIso })
+                .eq('affiliate_id', affiliate.id)
+                .eq('order_id', orderId)
+                .eq('referred_user_id', participant.userId);
+              const { data: affNow } = await supabase
+                .from('partner_affiliates')
+                .select('total_withdrawn')
+                .eq('id', affiliate.id)
+                .maybeSingle();
+              await supabase
+                .from('partner_affiliates')
+                .update({ total_withdrawn: Number((Number(affNow?.total_withdrawn || 0) + totalToCredit).toFixed(2)) })
+                .eq('id', affiliate.id);
+            }
           }
         } catch (autoTransferErr) {
           console.warn('[Affiliate Commission] Falha na transferência automática:', autoTransferErr);

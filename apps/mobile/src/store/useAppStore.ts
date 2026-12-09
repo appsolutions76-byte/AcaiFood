@@ -1614,6 +1614,8 @@ export const useAppStore = create<AppState>()(
            const { data, error } = await supabase
              .from('platform_settings')
              .select('id, b2c_fee_percentage, motoboy_fee_per_km, motoboy_platform_fee_percentage, b2b_fee_percentage, truck_fee_per_km, truck_platform_fee_percentage, col_fee_percentage, col_fee_per_km, col_platform_fee_percentage, col_fixed_price, payout_time, courier_payment_mode, courier_fixed_fee, transporter_payment_mode, transporter_fixed_fee, ecopoint_payment_mode, ecopoint_fixed_fee, asaas_fee_split_actors, asaas_pix_fee_fixed, courier_min_fee, courier_min_km, courier_extra_km_fee, transporter_min_fee, transporter_min_km, transporter_extra_km_fee, ecopoint_min_fee, ecopoint_min_km, ecopoint_extra_km_fee')
+             .is('key', null)
+             .order('created_at', { ascending: true })
              .limit(1)
              .maybeSingle();
            if (data && !error) {
@@ -1709,7 +1711,7 @@ export const useAppStore = create<AppState>()(
          Object.keys(dbUpdates).forEach(key => { if ((dbUpdates as any)[key] === undefined) delete (dbUpdates as any)[key]; });
 
          try {
-           const { data: firstRow } = await supabase.from('platform_settings').select('id').limit(1).maybeSingle();
+           const { data: firstRow } = await supabase.from('platform_settings').select('id').is('key', null).order('created_at', { ascending: true }).limit(1).maybeSingle();
            const targetId = firstRow?.id || (get().rates as any).id;
            
            let saveError: any = null;

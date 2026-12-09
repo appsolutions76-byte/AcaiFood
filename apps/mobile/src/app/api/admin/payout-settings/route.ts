@@ -20,6 +20,8 @@ export async function GET(request: Request) {
     const { data: settings } = await adminSupabase
       .from('platform_settings')
       .select('auto_payout_enabled, auto_payout_time, auto_payout_timezone, min_withdrawal_value, last_auto_payout_run_at')
+      .is('key', null)
+      .order('created_at', { ascending: true })
       .limit(1)
       .maybeSingle();
 
@@ -103,6 +105,8 @@ export async function POST(request: Request) {
     const { data: firstRow } = await adminSupabase
       .from('platform_settings')
       .select('id, auto_payout_enabled, auto_payout_time, min_withdrawal_value')
+      .is('key', null)
+      .order('created_at', { ascending: true })
       .limit(1)
       .maybeSingle();
 

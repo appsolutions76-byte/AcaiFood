@@ -42,9 +42,41 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'Erro ao buscar solicitações no banco.' }, { status: 500 });
     }
 
+    // Resumo global de todos os status (independe da aba selecionada)
+    const { data: allForSummary } = await adminSupabase
+      .from('withdrawal_requests')
+      .select('status, requested_amount');
+
+    const summary = {
+      pendingCount: 0,
+      pendingTotal: 0,
+      processingCount: 0,
+      paidCount: 0,
+      rejectedCount: 0,
+      failedCount: 0,
+      allCount: (allForSummary || []).length
+    };
+    for (const r of allForSummary || []) {
+      const st = String(r.status || '').toUpperCase();
+      if (st === 'PENDENTE') {
+        summary.pendingCount++;
+        summary.pendingTotal += Number(r.requested_amount || 0);
+      } else if (st === 'PROCESSING') {
+        summary.processingCount++;
+      } else if (st === 'PAGO') {
+        summary.paidCount++;
+      } else if (st === 'REJEITADO') {
+        summary.rejectedCount++;
+      } else if (st === 'FALHOU') {
+        summary.failedCount++;
+      }
+    }
+    summary.pendingTotal = Number(summary.pendingTotal.toFixed(2));
+
     return NextResponse.json({
       success: true,
-      requests: requests || []
+      requests: requests || [],
+      summary
     });
   } catch (err: any) {
     console.error('[API /api/admin/withdrawals GET] Erro:', err);

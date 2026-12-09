@@ -31,9 +31,20 @@ export async function GET(request: Request) {
     const { data: settlements, error } = await query;
     if (error) throw error;
 
+    const list = settlements || [];
+    const partnerIds = Array.from(new Set(list.map((s: any) => s.partner_id).filter(Boolean)));
+    const namesMap: Record<string, string> = {};
+    if (partnerIds.length > 0) {
+      const { data: uRows } = await supabase.from('users').select('id, name').in('id', partnerIds);
+      (uRows || []).forEach((u: any) => { namesMap[u.id] = u.name || ''; });
+    }
+
     return NextResponse.json({
       success: true,
-      settlements: settlements || []
+      settlements: list.map((s: any) => ({
+        ...s,
+        partner_name: namesMap[s.partner_id] || null
+      }))
     });
   } catch (error: any) {
     console.error('Erro GET /api/admin/settlements:', error);
@@ -67,32 +78,57 @@ export async function POST(request: Request) {
     }
 
     if (action === 'approve_review') {
-      // Buscar pedido para recalcular valor oficial com segurança via pricingEngine
+      // Buscar pedido para usar snapshot oficial congelado ou recalcular com a cidade real via pricingEngine
       const { data: order } = await supabase
         .from('orders')
-        .select('id, order_type, delivery_distance_km, products_subtotal, seller_storefront_id, delivery_address')
+        .select('id, order_type, delivery_distance_km, products_subtotal, seller_storefront_id, buyer_id, delivery_address, seller_payout_amount, driver_payout_amount, pricing_snapshot')
         .eq('id', settlement.order_id)
         .maybeSingle();
 
       let recalculatedAmount = Number(settlement.amount);
 
       if (order) {
-        try {
-          const pricing = await calculateOrderPricing({
-            orderType: order.order_type || 'B2C',
-            distanceKm: Number(order.delivery_distance_km || 0),
-            cityName: 'Belém',
-            productsSubtotal: Number(order.products_subtotal || 0),
-            sellerStorefrontId: order.seller_storefront_id
-          }, supabase);
+        const snap = (order as any).pricing_snapshot && typeof (order as any).pricing_snapshot === 'object'
+          ? (order as any).pricing_snapshot
+          : null;
+        const fromOrder = settlement.role === 'seller'
+          ? (order.seller_payout_amount ?? snap?.netSellerPayout ?? null)
+          : (order.driver_payout_amount ?? snap?.netDriverPayout ?? null);
 
-          if (settlement.role === 'seller') {
-            recalculatedAmount = pricing.netSellerPayout;
-          } else if (settlement.role === 'driver') {
-            recalculatedAmount = pricing.netDriverPayout;
+        if (fromOrder !== null && fromOrder !== undefined && Number.isFinite(Number(fromOrder))) {
+          recalculatedAmount = Number(fromOrder);
+        } else {
+          try {
+            let orderCity: string | null = snap?.cityName || null;
+            if (!orderCity && order.seller_storefront_id) {
+              const { data: sf } = await supabase.from('storefronts').select('partner_id').eq('id', order.seller_storefront_id).maybeSingle();
+              if (sf?.partner_id) {
+                const { data: uSeller } = await supabase.from('users').select('cidade').eq('id', sf.partner_id).maybeSingle();
+                orderCity = uSeller?.cidade || null;
+              }
+            }
+            if (!orderCity && order.buyer_id) {
+              const { data: uBuyer } = await supabase.from('users').select('cidade').eq('id', order.buyer_id).maybeSingle();
+              orderCity = uBuyer?.cidade || null;
+            }
+
+            const pricing = await calculateOrderPricing({
+              orderType: order.order_type || 'B2C',
+              distanceKm: Number(order.delivery_distance_km || 0),
+              cityName: orderCity || 'Belém',
+              productsSubtotal: Number(order.products_subtotal || 0),
+              sellerStorefrontId: order.seller_storefront_id,
+              buyerId: order.buyer_id
+            }, supabase);
+
+            if (settlement.role === 'seller') {
+              recalculatedAmount = pricing.netSellerPayout;
+            } else if (settlement.role === 'driver') {
+              recalculatedAmount = pricing.netDriverPayout;
+            }
+          } catch (_pErr) {
+            console.warn("Aviso ao recalcular pricing em approve_review:", _pErr);
           }
-        } catch (_pErr) {
-          console.warn("Aviso ao recalcular pricing em approve_review:", _pErr);
         }
       }
 

@@ -38,8 +38,8 @@ const DETAIL_SOURCE_PT: Record<string, string> = {
   'webhook': 'aviso do Asaas', 'status:get': 'consulta de situação',
 };
 const ROLE_PT: Record<string, string> = {
-  PARTNER: 'Batedeira', LOJA: 'Batedeira', SUPPLIER: 'Fornecedor', FORNECEDOR: 'Fornecedor',
-  COURIER: 'Motoboy', MOTORISTA: 'Motoboy', DRIVER: 'Motoboy', ADMIN: 'Admin', CLIENT: 'Cliente',
+  PARTNER: 'Batedeira', LOJA: 'Batedeira', SELLER: 'Vendedor (Loja)', SUPPLIER: 'Fornecedor', FORNECEDOR: 'Fornecedor',
+  COURIER: 'Motoboy', MOTORISTA: 'Motoboy', DRIVER: 'Entregador', ADMIN: 'Admin', CLIENT: 'Cliente',
 };
 function translateDetailValue(k: string, v: any): string {
   if (v === null || v === undefined || v === '') return '—';
@@ -667,11 +667,20 @@ function SubaccountsPanel({ toast }: { toast: (m: string) => void }) {
   );
 }
 
-const SETTLEMENT_STATUSES = ['', 'REVIEW', 'PENDING', 'PROCESSING', 'DONE', 'FAILED', 'CANCELLED'];
+const SETTLEMENT_STATUSES = ['', 'PENDING', 'PROCESSING', 'WAITING_ACCOUNT', 'REVIEW', 'DONE', 'FAILED', 'CANCELLED'];
+const SETTLEMENT_STATUS_PT: Record<string, string> = {
+  DONE: 'Liquidado',
+  PENDING: 'Pendente',
+  PROCESSING: 'Processando',
+  WAITING_ACCOUNT: 'Aguardando subconta',
+  REVIEW: 'Em revisão',
+  FAILED: 'Falhou',
+  CANCELLED: 'Cancelado'
+};
 
 function SettlementsPanel({ toast }: { toast: (m: string) => void }) {
   const [rows, setRows] = useState<any[]>([]);
-  const [status, setStatus] = useState('REVIEW');
+  const [status, setStatus] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -703,14 +712,19 @@ function SettlementsPanel({ toast }: { toast: (m: string) => void }) {
 
   return (
     <Panel
-      title="Repasses (settlements)"
+      title={`Repasses dos pedidos (${rows.length})`}
       actions={
-        <select value={status} onChange={e => setStatus(e.target.value)} className="text-xs px-2 py-1 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent">
-          {SETTLEMENT_STATUSES.map(s => <option key={s} value={s}>{s || 'Todos'}</option>)}
-        </select>
+        <div className="flex items-center gap-2">
+          <select value={status} onChange={e => setStatus(e.target.value)} className="text-xs px-2 py-1 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent">
+            {SETTLEMENT_STATUSES.map(s => <option key={s} value={s}>{s ? (SETTLEMENT_STATUS_PT[s] || s) : 'Todos'}</option>)}
+          </select>
+          <button onClick={load} className="text-xs px-2 py-1 rounded border border-zinc-300 dark:border-zinc-700 cursor-pointer">Atualizar</button>
+        </div>
       }
     >
-      <p className="text-xs text-zinc-500 mb-3">O valor aprovado é sempre recalculado no servidor. Os repasses automáticos continuam desligados.</p>
+      <p className="text-xs text-zinc-500 mb-3">
+        Histórico oficial de liquidações pós-PIN. No modelo novo (cobrança na subconta da loja), a loja já recebe no pagamento (linha R$ 0,00) e o repasse transfere a corrida da moto após a validação do PIN.
+      </p>
       {loading && <p className="text-sm text-zinc-500">Carregando...</p>}
       {error && <p className="text-sm text-red-600">{error}</p>}
       {!loading && !error && rows.length === 0 && <p className="text-sm text-zinc-500">Nenhum repasse neste status.</p>}
@@ -719,6 +733,7 @@ function SettlementsPanel({ toast }: { toast: (m: string) => void }) {
           <thead>
             <tr className="text-left text-zinc-500 border-b border-zinc-200 dark:border-zinc-800">
               <th className="py-2 pr-2">Pedido</th>
+              <th className="py-2 pr-2">Parceiro</th>
               <th className="py-2 pr-2">Papel</th>
               <th className="py-2 pr-2">Valor</th>
               <th className="py-2 pr-2">Status</th>
@@ -731,11 +746,16 @@ function SettlementsPanel({ toast }: { toast: (m: string) => void }) {
             {rows.map(r => (
               <tr key={r.id} className="border-b border-zinc-100 dark:border-zinc-800 align-top">
                 <td className="py-2 pr-2 font-mono">#{String(r.order_id || '').slice(0, 8)}</td>
+                <td className="py-2 pr-2 font-medium text-zinc-900 dark:text-white">{r.partner_name || '—'}</td>
                 <td className="py-2 pr-2">{ROLE_PT[String(r.role || '').toUpperCase()] || r.role}</td>
-                <td className="py-2 pr-2">{fmtMoney(r.amount)}</td>
-                <td className="py-2 pr-2">{r.status}</td>
-                <td className="py-2 pr-2 text-[11px] text-zinc-600 dark:text-zinc-400 max-w-[220px] break-words">{r.last_error || '—'}</td>
-                <td className="py-2 pr-2">{fmtDate(r.created_at)}</td>
+                <td className="py-2 pr-2 font-bold">{fmtMoney(r.amount)}</td>
+                <td className="py-2 pr-2">
+                  <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${r.status === 'DONE' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300' : r.status === 'FAILED' || r.status === 'CANCELLED' ? 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300' : 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300'}`}>
+                    {SETTLEMENT_STATUS_PT[r.status] || r.status}
+                  </span>
+                </td>
+                <td className="py-2 pr-2 text-[11px] text-zinc-600 dark:text-zinc-400 max-w-[220px] break-words">{r.last_error || (r.asaas_transfer_id ? `Transferência Asaas: ${String(r.asaas_transfer_id).slice(0, 8)}…` : '—')}</td>
+                <td className="py-2 pr-2 whitespace-nowrap">{fmtDate(r.created_at)}</td>
                 <td className="py-2 space-x-1 whitespace-nowrap">
                   {r.status === 'REVIEW' && (
                     <button disabled={busyId === r.id} onClick={() => act(r.id, 'approve_review')} className="text-xs px-2 py-1 rounded bg-emerald-600 text-white disabled:opacity-50">Aprovar</button>
