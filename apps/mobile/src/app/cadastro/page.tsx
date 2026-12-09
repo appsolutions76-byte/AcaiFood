@@ -118,7 +118,7 @@ function CadastroForm() {
     if (targetCity) params.set("city", targetCity);
 
     const url = `/api/asaas/activation${params.toString() ? `?${params.toString()}` : ""}`;
-    fetch(url)
+    fetch(url, { cache: "no-store" })
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.json();

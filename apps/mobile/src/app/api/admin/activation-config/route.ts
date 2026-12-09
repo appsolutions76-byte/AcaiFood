@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
 import { authorizeRequest, unauthorizedResponse } from '@/lib/apiAuth';
-import { getFounderQuotaStatus } from '@/lib/founderQuota';
+import { getFounderQuotaStatus, normalizeCity } from '@/lib/founderQuota';
 import { logAdminAction } from '@/lib/adminAudit';
 import { getPlatformConfig, setPlatformConfig } from '@/lib/platformConfig';
 
@@ -91,9 +91,16 @@ export async function POST(request: Request) {
     if (courierActivationFee !== undefined) updatedCfg.courierActivationFee = Math.max(0, Number(courierActivationFee));
     else if (updatedCfg.courierActivationFee === undefined) updatedCfg.courierActivationFee = updatedCfg.activationFee;
 
-    // Se cityConfigs for fornecido
+    // Se cityConfigs for fornecido, normalizar todas as chaves (sem acento, minúsculas)
     if (cityConfigs !== undefined && typeof cityConfigs === 'object') {
-      updatedCfg.cityConfigs = cityConfigs;
+      const normalizedCityConfigs: Record<string, any> = {};
+      for (const [rawKey, val] of Object.entries(cityConfigs)) {
+        const nk = normalizeCity(rawKey);
+        if (nk && val && typeof val === 'object') {
+          normalizedCityConfigs[nk] = val;
+        }
+      }
+      updatedCfg.cityConfigs = normalizedCityConfigs;
     }
 
     // Manter a cota global sincronizada (soma das cotas ou fallback)

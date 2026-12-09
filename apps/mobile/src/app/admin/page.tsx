@@ -660,14 +660,18 @@ function AdminDashboardContent() {
     }
   };
 
+  // R54: chave da cidade sem acento/maiúsculas/espaços extras ("Belém", "belem " e "BELÉM" = mesma cidade)
+  const cityKey = (c: any) => String(c || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+
   const handleOpenCityModal = (cb: any) => {
-    const existing = activationConfig.cityConfigs?.[cb.normalizedCity];
+    const norm = cityKey(cb.normalizedCity || cb.city);
+    const existing = activationConfig.cityConfigs?.[norm];
     const isCustom = Boolean(existing);
 
     setCityModalData({
       open: true,
       city: cb.city,
-      normalizedCity: cb.normalizedCity,
+      normalizedCity: norm,
       isCustom,
       storeFreeQuota: Number(existing?.storeFreeQuota ?? cb.storesFreeQuota ?? activationConfig.storeFreeQuota ?? 30),
       storeActivationFee: Number(existing?.storeActivationFee ?? cb.storesActivationFee ?? activationConfig.storeActivationFee ?? 15),
@@ -686,16 +690,19 @@ function AdminDashboardContent() {
       if (session?.access_token) authHeaders['Authorization'] = `Bearer ${session.access_token}`;
 
       const updatedCityConfigs = { ...(activationConfig.cityConfigs || {}) };
+      const normKey = cityKey(cityModalData.normalizedCity || cityModalData.city);
+      const rawLowerKey = cityModalData.city.trim().toLowerCase();
+      if (rawLowerKey !== normKey) delete updatedCityConfigs[rawLowerKey];
 
       if (cityModalData.isCustom) {
-        updatedCityConfigs[cityModalData.normalizedCity] = {
+        updatedCityConfigs[normKey] = {
           storeFreeQuota: Math.max(0, Number(cityModalData.storeFreeQuota) || 0),
           storeActivationFee: Math.max(0, Number(cityModalData.storeActivationFee) || 0),
           courierFreeQuota: Math.max(0, Number(cityModalData.courierFreeQuota) || 0),
           courierActivationFee: Math.max(0, Number(cityModalData.courierActivationFee) || 0),
         };
       } else {
-        delete updatedCityConfigs[cityModalData.normalizedCity];
+        delete updatedCityConfigs[normKey];
       }
 
       const res = await fetch('/api/admin/activation-config', {
@@ -739,7 +746,10 @@ function AdminDashboardContent() {
       if (session?.access_token) authHeaders['Authorization'] = `Bearer ${session.access_token}`;
 
       const updatedCityConfigs = { ...(activationConfig.cityConfigs || {}) };
+      const normKey = cityKey(cityModalData.normalizedCity || cityModalData.city);
+      delete updatedCityConfigs[normKey];
       delete updatedCityConfigs[cityModalData.normalizedCity];
+      delete updatedCityConfigs[cityModalData.city.trim().toLowerCase()];
 
       const res = await fetch('/api/admin/activation-config', {
         method: 'POST',
@@ -1227,8 +1237,6 @@ function AdminDashboardContent() {
     };
   }, [users]);
 
-  // R54: chave da cidade sem acento/maiúsculas/espaços extras ("Belém", "belem " e "BELÉM" = mesma cidade)
-  const cityKey = (c: any) => String(c || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
   const userCityOptions = (() => {
     const map = new Map<string, { label: string; count: number }>();
     let semCidade = 0;
@@ -3460,7 +3468,7 @@ function AdminDashboardContent() {
                                         }`}>
                                             ⭐ Avaliações: {cityRatesObj.ratings_enabled ? 'Ativas' : 'Desligadas'}
                                         </span>
-                                        {activationConfig.cityConfigs?.[c.name.trim().toLowerCase()] && (
+                                        {activationConfig.cityConfigs?.[cityKey(c.name)] && (
                                           <span className="px-1.5 py-0.5 rounded border text-[9px] font-bold bg-purple-50 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300 border-purple-200 dark:border-purple-800">
                                             ✨ Vagas/Adesão Personalizadas
                                           </span>
@@ -3504,7 +3512,7 @@ function AdminDashboardContent() {
                                         <button 
                                             type="button"
                                             onClick={() => {
-                                                const norm = c.name.trim().toLowerCase();
+                                                const norm = cityKey(c.name);
                                                 const existing = activationConfig.cityConfigs?.[norm];
                                                 const cb = activationConfig.cityBreakdown?.find((item: any) => item.normalizedCity === norm);
                                                 setCityModalData({

@@ -149,7 +149,14 @@ export async function getFounderQuotaStatus(
     else courierActivationFee = activationFee;
 
     if (cfg?.cityConfigs && typeof cfg.cityConfigs === 'object') {
-      cityConfigs = cfg.cityConfigs;
+      const normalizedMap: Record<string, any> = {};
+      for (const [rawKey, val] of Object.entries(cfg.cityConfigs)) {
+        const nk = normalizeCity(rawKey);
+        if (nk && val && typeof val === 'object') {
+          normalizedMap[nk] = val;
+        }
+      }
+      cityConfigs = normalizedMap;
     }
   } catch (_e) {}
 
