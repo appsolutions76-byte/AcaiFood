@@ -1,15 +1,25 @@
 import { createClient } from '@supabase/supabase-js';
+import { timingSafeEqual } from 'crypto';
+
+// R64 (auditoria M6): comparação de segredos em tempo constante
+function safeEqual(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  const ba = Buffer.from(a, 'utf8');
+  const bb = Buffer.from(b, 'utf8');
+  if (ba.length !== bb.length) return false;
+  return timingSafeEqual(ba, bb);
+}
 
 export function isAuthorizedRequest(request: Request): boolean {
   // Segredo interno — lido APENAS de env do servidor (nunca exposto no client)
   const internalSecret = process.env.INTERNAL_API_SECRET || '';
 
   const headerToken = request.headers.get('x-internal-secret');
-  if (headerToken && internalSecret && headerToken === internalSecret) return true;
+  if (headerToken && internalSecret && safeEqual(headerToken, internalSecret)) return true;
 
   // Cron da Vercel: envia `Authorization: Bearer <CRON_SECRET>`
   const cronSecret = process.env.CRON_SECRET || '';
-  if (cronSecret && request.headers.get('authorization') === `Bearer ${cronSecret}`) return true;
+  if (cronSecret && safeEqual(request.headers.get('authorization') || '', `Bearer ${cronSecret}`)) return true;
 
   return false;
 }
@@ -52,12 +62,12 @@ export async function authorizeRequest(
   // 1. Validar tokens secretos de servidor (cron jobs e chamadas internas)
   const internalSecret = process.env.INTERNAL_API_SECRET || '';
   const headerToken = request.headers.get('x-internal-secret');
-  if (headerToken && internalSecret && headerToken === internalSecret) {
+  if (headerToken && internalSecret && safeEqual(headerToken, internalSecret)) {
     return { authorized: true, source: 'internal_secret' };
   }
 
   const cronSecret = process.env.CRON_SECRET || '';
-  if (cronSecret && request.headers.get('authorization') === `Bearer ${cronSecret}`) {
+  if (cronSecret && safeEqual(request.headers.get('authorization') || '', `Bearer ${cronSecret}`)) {
     return { authorized: true, source: 'cron_secret' };
   }
 
@@ -186,15 +196,20 @@ export function isValidAsaasWebhook(request: Request): boolean {
 
   // Verificar header asaas-access-token ou access_token (método oficial do Asaas)
   const asaasToken = request.headers.get('asaas-access-token') || request.headers.get('access_token');
-  if (asaasToken && allowedTokens.has(asaasToken.trim())) {
+  const matchesAllowed = (candidate: string) =>
+    Array.from(allowedTokens).some((t) => safeEqual(candidate.trim(), t.trim()));
+
+  if (asaasToken && matchesAllowed(asaasToken)) {
     return true;
   }
 
-  // Fallback de segurança: verificar query param wh_token ou token na URL
+  // Compatibilidade: token na URL ainda é aceito, mas fica registrado para migrar ao header
+  // (o token na URL aparece em logs). Configure o token no campo "Token de autenticação" do webhook no Asaas.
   try {
     const url = new URL(request.url);
     const queryToken = url.searchParams.get('wh_token') || url.searchParams.get('token');
-    if (queryToken && allowedTokens.has(queryToken.trim())) {
+    if (queryToken && matchesAllowed(queryToken)) {
+      console.warn('[Webhook Asaas] Token recebido pela URL. Migre para o header asaas-access-token.');
       return true;
     }
   } catch {

@@ -200,6 +200,28 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: 'Conta de parceiro afiliado não está ativa para saques.' }, { status: 400 });
       }
 
+      // R64 (auditoria A3): conta bloqueada/suspensa não saca comissão
+      const userStatus = String(user.status || '').toLowerCase();
+      if (['blocked', 'bloqueado', 'suspended', 'suspenso'].includes(userStatus)) {
+        return NextResponse.json({ error: 'Sua conta está bloqueada ou suspensa. Fale com o suporte.' }, { status: 403 });
+      }
+
+      // R64: saque só para a chave Pix cadastrada do afiliado (nunca uma chave enviada pelo app)
+      let affPixKey = String(aff.pix_key || '').trim();
+      if (!affPixKey) {
+        // Sem chave definida pelo admin: usa o CPF/CNPJ do próprio titular (mesma titularidade)
+        const { data: affUser } = await adminSupabase.from('users').select('cpf_cnpj').eq('id', user.id).maybeSingle();
+        const doc = String(affUser?.cpf_cnpj || '').replace(/\D/g, '');
+        if (doc.length === 11 || doc.length === 14) affPixKey = doc;
+      }
+      if (!affPixKey) {
+        return NextResponse.json({ error: 'Cadastre sua chave Pix (CPF ou CNPJ do titular) com o suporte antes de solicitar saque.' }, { status: 400 });
+      }
+      const affPayoutHold = await getPayoutHold(user.id);
+      if (affPayoutHold.hold) {
+        return NextResponse.json({ error: PAYOUT_HOLD_MESSAGE, code: 'PAYOUT_HOLD' }, { status: 403 });
+      }
+
       const { data: existingAffPending } = await adminSupabase
         .from('withdrawal_requests')
         .select('id, status')
@@ -232,13 +254,16 @@ export async function POST(request: Request) {
           requested_amount: Number(requested.toFixed(2)),
           order_ids: [],
           status: 'PENDENTE',
-          pix_key_used: body?.pix_key || aff.pix_key || user.pix_key || null,
+          pix_key_used: affPixKey,
         })
         .select()
         .single();
 
       if (insErr) {
-        return NextResponse.json({ error: insErr.message }, { status: 500 });
+        if ((insErr as any).code === '23505') {
+          return NextResponse.json({ error: 'Você já possui uma solicitação de saque em andamento. Aguarde a conclusão.' }, { status: 400 });
+        }
+        return NextResponse.json({ error: 'Não foi possível registrar o saque. Tente novamente.' }, { status: 500 });
       }
 
       return NextResponse.json({

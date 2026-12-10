@@ -9,7 +9,7 @@ const DEFAULT_CLIENT_STORIES: AdItem[] = [
   {
     id: 'ad-story-1',
     title: 'Açaí Grosso Especial',
-    advertiserName: 'Ponto do Açaí',
+    advertiserName: 'AçaíFood Oficial',
     mediaType: 'image',
     mediaUrl: 'https://images.unsplash.com/photo-1590080875515-8a3a8dc5735e?w=800&q=80',
     thumbnailUrl: 'https://images.unsplash.com/photo-1590080875515-8a3a8dc5735e?w=200&q=60',
@@ -18,14 +18,14 @@ const DEFAULT_CLIENT_STORIES: AdItem[] = [
     targetValue: 'https://www.acaifood.app.br/',
     city: 'ALL',
     isActive: true,
-    viewsCount: 95,
-    clicksCount: 19,
+    viewsCount: 0,
+    clicksCount: 0,
     createdAt: new Date().toISOString()
   },
   {
     id: 'ad-story-2',
     title: 'Açaí com Tapioca e Peixe Frito',
-    advertiserName: 'Churrasco do B10',
+    advertiserName: 'AçaíFood Oficial',
     mediaType: 'image',
     mediaUrl: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=800&q=80',
     thumbnailUrl: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=200&q=60',
@@ -34,8 +34,8 @@ const DEFAULT_CLIENT_STORIES: AdItem[] = [
     targetValue: 'https://www.acaifood.app.br/',
     city: 'ALL',
     isActive: true,
-    viewsCount: 88,
-    clicksCount: 15,
+    viewsCount: 0,
+    clicksCount: 0,
     createdAt: new Date().toISOString()
   }
 ];

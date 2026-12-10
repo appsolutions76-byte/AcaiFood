@@ -16,14 +16,14 @@ const DEFAULT_CLIENT_BANNERS: AdItem[] = [
     targetValue: 'https://www.acaifood.app.br/',
     city: 'ALL',
     isActive: true,
-    viewsCount: 142,
-    clicksCount: 28,
+    viewsCount: 0,
+    clicksCount: 0,
     createdAt: new Date().toISOString()
   },
   {
     id: 'ad-banner-2',
     title: 'Açaí Grosso Tradicional & Batido na Hora',
-    advertiserName: 'Ponto do Açaí',
+    advertiserName: 'AçaíFood Oficial',
     mediaType: 'image',
     mediaUrl: 'https://images.unsplash.com/photo-1590080875515-8a3a8dc5735e?w=1200&q=80',
     thumbnailUrl: 'https://images.unsplash.com/photo-1590080875515-8a3a8dc5735e?w=200&q=60',
@@ -32,14 +32,14 @@ const DEFAULT_CLIENT_BANNERS: AdItem[] = [
     targetValue: 'https://www.acaifood.app.br/',
     city: 'ALL',
     isActive: true,
-    viewsCount: 120,
-    clicksCount: 34,
+    viewsCount: 0,
+    clicksCount: 0,
     createdAt: new Date().toISOString()
   },
   {
     id: 'ad-banner-3',
     title: 'Açaí Completo com Peixe Frito e Farinha de Bragança',
-    advertiserName: 'Churrasco do B10',
+    advertiserName: 'AçaíFood Oficial',
     mediaType: 'image',
     mediaUrl: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=1200&q=80',
     thumbnailUrl: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=200&q=60',
@@ -48,8 +48,8 @@ const DEFAULT_CLIENT_BANNERS: AdItem[] = [
     targetValue: 'https://www.acaifood.app.br/',
     city: 'ALL',
     isActive: true,
-    viewsCount: 105,
-    clicksCount: 22,
+    viewsCount: 0,
+    clicksCount: 0,
     createdAt: new Date().toISOString()
   }
 ];

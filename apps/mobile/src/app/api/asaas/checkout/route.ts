@@ -69,7 +69,7 @@ export async function POST(request: Request) {
     if (orderId && typeof orderId === 'string' && orderId.length >= 10 && !orderId.startsWith('PED-')) {
       const resExisting = await supabase
         .from('orders')
-        .select('id, status, buyer_id, seller_storefront_id, order_type, products_subtotal, delivery_distance_km, asaas_payment_id, delivery_address, delivery_lat, delivery_lng, delivery_reference, delivery_bairro, seller_payout_amount, driver_payout_amount, platform_fee_amount, delivery_fee_amount, asaas_fee_amount, pricing_snapshot')
+        .select('id, status, paid_at, asaas_charge_status, buyer_id, seller_storefront_id, order_type, products_subtotal, delivery_distance_km, asaas_payment_id, delivery_address, delivery_lat, delivery_lng, delivery_reference, delivery_bairro, seller_payout_amount, driver_payout_amount, platform_fee_amount, delivery_fee_amount, asaas_fee_amount, pricing_snapshot')
         .eq('id', orderId)
         .maybeSingle();
 
@@ -138,8 +138,10 @@ export async function POST(request: Request) {
           } else {
             // 3. Se o parceiro existe em users mas ainda não tem storefront, auto-criar
             try {
-              const { data: partnerUser } = await supabase.from('users').select('id, name').eq('id', storeTargetId).maybeSingle();
-              if (partnerUser) {
+              const { data: partnerUser } = await supabase.from('users').select('id, name, role').eq('id', storeTargetId).maybeSingle();
+              // R64: só cria vitrine para conta de loja/fornecedor (nunca para cliente ou motoboy)
+              const partnerRole = String(partnerUser?.role || '').toUpperCase();
+              if (partnerUser && ['PARTNER', 'SUPPLIER', 'LOJA', 'BATEDEIRA', 'FORNECEDOR'].includes(partnerRole)) {
                 const { data: newSf } = await supabase.from('storefronts').insert({
                   partner_id: partnerUser.id,
                   store_name: partnerUser.name || 'Loja AçaíFood'
@@ -318,6 +320,12 @@ export async function POST(request: Request) {
     // Verificar se o pedido já está pago
     if (order.paid_at || order.asaas_charge_status === 'RECEIVED' || order.asaas_charge_status === 'CONFIRMED') {
       return NextResponse.json({ error: 'Este pedido já foi pago' }, { status: 409 });
+    }
+    // R64 (auditoria A4): só gera/recupera Pix de pedido aguardando pagamento.
+    // Pedido cancelado, estornado ou já em andamento nunca recebe cobrança nova.
+    const orderStatusUpper = String(order.status || '').toUpperCase();
+    if (order.status && !['PENDING', 'PENDENTE', 'AGUARDANDO_PAGAMENTO', 'AWAITING_PAYMENT', 'CREATED'].includes(orderStatusUpper)) {
+      return NextResponse.json({ error: 'Este pedido não está mais aguardando pagamento.' }, { status: 409 });
     }
 
     // 3. Recalcular o valor total e o split no SERVIDOR usando o módulo de precificação

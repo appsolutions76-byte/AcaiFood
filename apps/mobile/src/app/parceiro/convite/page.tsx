@@ -95,8 +95,8 @@ function ConviteAfiliadoForm() {
       return;
     }
 
-    if (password.length < 6) {
-      setSubmitError('A senha deve possuir pelo menos 6 caracteres.');
+    if (password.length < 8) {
+      setSubmitError('A senha deve possuir pelo menos 8 caracteres.');
       return;
     }
 
@@ -331,7 +331,7 @@ function ConviteAfiliadoForm() {
               <input
                 type="password"
                 required
-                minLength={6}
+                minLength={8}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••"
@@ -345,7 +345,7 @@ function ConviteAfiliadoForm() {
               <input
                 type="password"
                 required
-                minLength={6}
+                minLength={8}
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="••••••"

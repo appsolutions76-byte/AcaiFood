@@ -1,15 +1,24 @@
 import { NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
+import { authorizeRequest, unauthorizedResponse } from '@/lib/apiAuth';
+
+// R64 (auditoria C3): o vínculo exige login e vale só para a própria conta,
+// dentro de um prazo curto após o cadastro (não dá para "adotar" contas antigas).
+const ATTACH_WINDOW_MS = 48 * 60 * 60 * 1000;
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request) {
   try {
+    const auth = await authorizeRequest(request);
+    if (!auth.authorized || !auth.user?.id) {
+      return unauthorizedResponse(auth.error || 'Faça login para vincular a indicação.');
+    }
     const body = await request.json().catch(() => ({}));
-    let { userId, referralCode } = body;
-
-    if (!userId || typeof userId !== 'string') {
-      return NextResponse.json({ error: 'userId é obrigatório' }, { status: 400 });
+    let { referralCode } = body;
+    const userId: string = auth.user.id;
+    if (body?.userId && body.userId !== userId) {
+      return NextResponse.json({ error: 'Só é possível vincular a indicação à sua própria conta.' }, { status: 403 });
     }
 
     // Se referralCode não veio no body, tenta ler dos cookies da requisição
@@ -52,12 +61,18 @@ export async function POST(request: Request) {
     // 3. Buscar perfil do usuário indicado em users
     const { data: user, error: uErr } = await supabase
       .from('users')
-      .select('id, role, referred_by_affiliate')
+      .select('id, role, referred_by_affiliate, created_at')
       .eq('id', userId)
       .maybeSingle();
 
     if (uErr || !user) {
       return NextResponse.json({ error: 'Usuário indicado não encontrado' }, { status: 404 });
+    }
+
+    // Prazo: só contas criadas recentemente podem receber o vínculo
+    const createdAtMs = user.created_at ? new Date(user.created_at).getTime() : 0;
+    if (!user.referred_by_affiliate && (!createdAtMs || Date.now() - createdAtMs > ATTACH_WINDOW_MS)) {
+      return NextResponse.json({ success: false, reason: 'attach_window_expired' });
     }
 
     // Se o usuário já possui um afiliado associado, mantém o primeiro
@@ -74,7 +89,8 @@ export async function POST(request: Request) {
     await supabase
       .from('users')
       .update({ referred_by_affiliate: affiliate.id })
-      .eq('id', userId);
+      .eq('id', userId)
+      .is('referred_by_affiliate', null);
 
     // 5. Calcular valor do bônus conforme o perfil (somente Batedeiras/Fornecedores e Entregadores)
     // Clientes geram exclusivamente comissão recorrente sobre cada pedido concluído.
@@ -108,7 +124,7 @@ export async function POST(request: Request) {
 
       if (insErr) {
         console.error('[Affiliate Attach] Erro ao inserir affiliate_referrals:', insErr);
-        return NextResponse.json({ error: insErr.message }, { status: 500 });
+        return NextResponse.json({ error: 'Não foi possível registrar a indicação.' }, { status: 500 });
       }
     }
 
@@ -120,6 +136,6 @@ export async function POST(request: Request) {
     });
   } catch (err: any) {
     console.error('[Affiliate Attach] Exceção:', err);
-    return NextResponse.json({ error: err.message || 'Erro interno' }, { status: 500 });
+    return NextResponse.json({ error: 'Erro interno' }, { status: 500 });
   }
 }

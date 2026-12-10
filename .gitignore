@@ -130,3 +130,6 @@ asaas.txt
 _claude_tmp/
 Claude outputs/
 apps/mobile/scripts/
+
+# Arquivos temporários de diagnóstico (contêm dados do banco) — R64
+_claude_tmp/

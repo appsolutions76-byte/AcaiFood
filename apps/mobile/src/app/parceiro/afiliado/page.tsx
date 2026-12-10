@@ -47,7 +47,6 @@ export default function PainelAfiliadoPage() {
   const [copiedLink, setCopiedLink] = useState(false);
   const [requestingWithdrawal, setRequestingWithdrawal] = useState(false);
   const [withdrawAmount, setWithdrawAmount] = useState('');
-  const [withdrawPixKey, setWithdrawPixKey] = useState('');
   const [withdrawMsg, setWithdrawMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const loadDashboard = async () => {
@@ -129,7 +128,6 @@ export default function PainelAfiliadoPage() {
         },
         body: JSON.stringify({
           amount: amountNum,
-          pix_key: withdrawPixKey.trim() || undefined,
         }),
       });
 
@@ -489,14 +487,10 @@ export default function PainelAfiliadoPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-zinc-300 mb-1">Chave Pix (Opcional se já cadastrada)</label>
-                  <input
-                    type="text"
-                    value={withdrawPixKey}
-                    onChange={(e) => setWithdrawPixKey(e.target.value)}
-                    placeholder="CPF, E-mail ou Telefone"
-                    className="w-full bg-zinc-800 border border-zinc-700 rounded-xl px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-purple-500"
-                  />
+                  <label className="block text-xs font-semibold text-zinc-300 mb-1">Chave Pix</label>
+                  <p className="w-full bg-zinc-800/60 border border-zinc-700 rounded-xl px-3 py-2 text-xs text-zinc-300">
+                    O saque vai para a chave Pix cadastrada no seu nome (CPF ou CNPJ do titular). Para trocar, fale com o suporte.
+                  </p>
                 </div>
               </div>
 

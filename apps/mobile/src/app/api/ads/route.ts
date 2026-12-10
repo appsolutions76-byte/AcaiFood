@@ -43,14 +43,14 @@ export const DEFAULT_ADS: AdItem[] = [
     targetValue: 'https://www.acaifood.app.br/',
     city: 'ALL',
     isActive: true,
-    viewsCount: 142,
-    clicksCount: 28,
+    viewsCount: 0,
+    clicksCount: 0,
     createdAt: new Date().toISOString()
   },
   {
     id: 'ad-banner-2',
     title: 'Açaí Grosso Tradicional & Batido na Hora',
-    advertiserName: 'Ponto do Açaí',
+    advertiserName: 'AçaíFood Oficial',
     mediaType: 'image',
     mediaUrl: 'https://images.unsplash.com/photo-1590080875515-8a3a8dc5735e?w=1200&q=80',
     thumbnailUrl: 'https://images.unsplash.com/photo-1590080875515-8a3a8dc5735e?w=200&q=60',
@@ -59,14 +59,14 @@ export const DEFAULT_ADS: AdItem[] = [
     targetValue: 'https://www.acaifood.app.br/',
     city: 'ALL',
     isActive: true,
-    viewsCount: 120,
-    clicksCount: 34,
+    viewsCount: 0,
+    clicksCount: 0,
     createdAt: new Date().toISOString()
   },
   {
     id: 'ad-banner-3',
     title: 'Açaí Completo com Peixe Frito e Farinha de Bragança',
-    advertiserName: 'Churrasco do B10',
+    advertiserName: 'AçaíFood Oficial',
     mediaType: 'image',
     mediaUrl: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=1200&q=80',
     thumbnailUrl: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=200&q=60',
@@ -75,14 +75,14 @@ export const DEFAULT_ADS: AdItem[] = [
     targetValue: 'https://www.acaifood.app.br/',
     city: 'ALL',
     isActive: true,
-    viewsCount: 105,
-    clicksCount: 22,
+    viewsCount: 0,
+    clicksCount: 0,
     createdAt: new Date().toISOString()
   },
   {
     id: 'ad-story-1',
     title: 'Açaí Grosso Especial',
-    advertiserName: 'Ponto do Açaí',
+    advertiserName: 'AçaíFood Oficial',
     mediaType: 'image',
     mediaUrl: 'https://images.unsplash.com/photo-1590080875515-8a3a8dc5735e?w=800&q=80',
     thumbnailUrl: 'https://images.unsplash.com/photo-1590080875515-8a3a8dc5735e?w=200&q=60',
@@ -91,14 +91,14 @@ export const DEFAULT_ADS: AdItem[] = [
     targetValue: 'https://www.acaifood.app.br/',
     city: 'ALL',
     isActive: true,
-    viewsCount: 95,
-    clicksCount: 19,
+    viewsCount: 0,
+    clicksCount: 0,
     createdAt: new Date().toISOString()
   },
   {
     id: 'ad-story-2',
     title: 'Açaí com Tapioca e Peixe Frito',
-    advertiserName: 'Churrasco do B10',
+    advertiserName: 'AçaíFood Oficial',
     mediaType: 'image',
     mediaUrl: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=800&q=80',
     thumbnailUrl: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=200&q=60',
@@ -107,8 +107,8 @@ export const DEFAULT_ADS: AdItem[] = [
     targetValue: 'https://www.acaifood.app.br/',
     city: 'ALL',
     isActive: true,
-    viewsCount: 88,
-    clicksCount: 15,
+    viewsCount: 0,
+    clicksCount: 0,
     createdAt: new Date().toISOString()
   }
 ];
@@ -229,36 +229,18 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, error: 'Parâmetros inválidos' }, { status: 400 });
     }
 
-    const supabase = getSupabaseAdmin();
-
-    // Lê da fonte principal
-    const { data: cfgRow } = await supabase
-      .from('platform_config')
-      .select('value')
-      .eq('key', 'ads')
-      .maybeSingle();
-
-    let ads: AdItem[] = cfgRow?.value && Array.isArray(cfgRow.value) && cfgRow.value.length > 0
-      ? (cfgRow.value as AdItem[])
-      : DEFAULT_ADS;
-
-    const targetIdx = ads.findIndex(a => a.id === adId);
-    if (targetIdx === -1) {
-      return NextResponse.json({ success: false, error: 'Anúncio não encontrado' }, { status: 404 });
+    if (typeof adId !== 'string' || adId.length > 100) {
+      return NextResponse.json({ success: false, error: 'Parâmetros inválidos' }, { status: 400 });
     }
 
-    ads = ads.map((a, i) => {
-      if (i !== targetIdx) return a;
-      return {
-        ...a,
-        viewsCount: action === 'view' ? (a.viewsCount || 0) + 1 : (a.viewsCount || 0),
-        clicksCount: action === 'click' ? (a.clicksCount || 0) + 1 : (a.clicksCount || 0),
-      };
-    });
-
-    await supabase
-      .from('platform_config')
-      .upsert({ key: 'ads', value: ads, updated_at: new Date().toISOString() }, { onConflict: 'key' });
+    // R64 (auditoria M2): incremento atômico no banco, só no anúncio indicado.
+    // Antes a rota lia e regravava a lista inteira (podia apagar edição do admin e
+    // gravava os anúncios de exemplo no banco quando não havia anúncios cadastrados).
+    const supabase = getSupabaseAdmin();
+    const { error: incErr } = await supabase.rpc('increment_ad_counter', { p_ad_id: adId, p_action: action });
+    if (incErr) {
+      console.warn('[Ads] Falha ao contabilizar evento:', incErr.message);
+    }
 
     return NextResponse.json({ success: true });
   } catch (_e) {

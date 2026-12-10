@@ -1008,9 +1008,10 @@ export const useAppStore = create<AppState>()(
         // Se o usuário possui código de indicação de afiliado parceiro, vincula via endpoint seguro
         if (affiliateRefCode && newUser.id) {
           try {
+            // R64: a rota exige login; o vínculo vale só para a própria conta recém-criada
             const attachRes = await fetch('/api/affiliates/attach-referral', {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: await getAuthHeaders(),
               body: JSON.stringify({
                 userId: newUser.id,
                 referralCode: affiliateRefCode

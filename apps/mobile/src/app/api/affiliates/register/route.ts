@@ -16,8 +16,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Nome, e-mail e senha são obrigatórios' }, { status: 400 });
     }
 
-    if (password.length < 6) {
-      return NextResponse.json({ error: 'A senha deve ter no mínimo 6 caracteres' }, { status: 400 });
+    if (typeof password !== 'string' || password.length < 8) {
+      return NextResponse.json({ error: 'A senha deve ter no mínimo 8 caracteres' }, { status: 400 });
     }
 
     const supabase = getSupabaseAdmin();
@@ -55,19 +55,17 @@ export async function POST(request: Request) {
     });
 
     if (authErr) {
-      // Se já existe no auth, tenta obter o id do usuário existente
-      if (authErr.message?.toLowerCase().includes('already') || (authErr as any).code === 'email_exists') {
-        const { data: userList } = await supabase.auth.admin.listUsers();
-        const existing = userList?.users?.find(u => u.email?.toLowerCase() === cleanEmail);
-        if (existing) {
-          authUserId = existing.id;
-        } else {
-          return NextResponse.json({ error: `E-mail já cadastrado: ${authErr.message}` }, { status: 400 });
-        }
-      } else {
-        console.error('[Affiliate Register] Auth error:', authErr);
-        return NextResponse.json({ error: `Erro ao criar credenciais de acesso: ${authErr.message}` }, { status: 400 });
+      // R64 (auditoria C2): e-mail que já tem conta NUNCA é reaproveitado por este cadastro.
+      // Antes a rota pegava a conta existente sem pedir a senha e regravava papel, nome e
+      // endereço (podia rebaixar loja ou admin para cliente). Agora recusa e orienta.
+      const alreadyExists = authErr.message?.toLowerCase().includes('already') || (authErr as any).code === 'email_exists';
+      if (alreadyExists) {
+        return NextResponse.json({
+          error: 'Este e-mail já tem uma conta no AçaíFood. Use outro e-mail para o cadastro de parceiro afiliado ou fale com o suporte.'
+        }, { status: 409 });
       }
+      console.error('[Affiliate Register] Auth error:', authErr);
+      return NextResponse.json({ error: 'Erro ao criar credenciais de acesso. Tente novamente.' }, { status: 400 });
     } else if (authCreated?.user) {
       authUserId = authCreated.user.id;
     }
@@ -94,14 +92,21 @@ export async function POST(request: Request) {
       split_enabled: false,
     };
 
+    // Conta recém-criada acima: insert (nunca sobrescreve um perfil existente)
     let { error: userInsertErr } = await supabase
       .from('users')
-      .upsert(userPayload, { onConflict: 'id' });
+      .insert(userPayload);
+    // Se um gatilho do banco já criou a linha para ESTE usuário novo, completa os dados
+    if (userInsertErr && (userInsertErr as any).code === '23505') {
+      const { id: _newId, ...rest } = userPayload;
+      const upd = await supabase.from('users').update(rest).eq('id', authUserId);
+      userInsertErr = upd.error;
+    }
 
     // Fallback: se houver erro de role check para CLIENT, tenta com 'afiliado'
     if (userInsertErr && userInsertErr.message?.includes('users_role_check')) {
       userPayload.role = 'afiliado';
-      const retry = await supabase.from('users').upsert(userPayload, { onConflict: 'id' });
+      const retry = await supabase.from('users').insert(userPayload);
       userInsertErr = retry.error;
     }
 
@@ -128,7 +133,8 @@ export async function POST(request: Request) {
         invite_token: null, // Queima o token
         notes: updatedNotes,
       })
-      .eq('id', affiliate.id);
+      .eq('id', affiliate.id)
+      .eq('invite_token', token.trim());
 
     if (affUpdateErr) {
       console.error('[Affiliate Register] Erro ao vincular parceiro afiliado:', affUpdateErr);

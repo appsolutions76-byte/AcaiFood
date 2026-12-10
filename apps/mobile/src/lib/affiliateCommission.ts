@@ -204,46 +204,56 @@ export async function creditAffiliateCommission(orderId: string, supabase: Supab
       const affiliateAmount = Number((calculationBase * affiliate.commission_pct).toFixed(2));
       if (affiliateAmount <= 0) continue;
 
-      // Buscar registro de indicação (affiliate_referrals) para bônus de ativação
-      const { data: referral } = await supabase
-        .from('affiliate_referrals')
-        .select('id, bonus_paid, bonus_amount')
-        .eq('affiliate_id', affiliate.id)
-        .eq('referred_user_id', participant.userId)
-        .maybeSingle();
-
-      // Inserir no ledger de comissões
-      await supabase.from('affiliate_commission_ledger').insert({
+      // R64 (auditoria A2): crédito idempotente garantido pelo banco.
+      // Índice único (affiliate_id, order_id, referred_user_id, entry_type): se a liquidação
+      // do pedido rodar duas vezes ao mesmo tempo (app após o PIN + cron), só uma grava.
+      const { error: ledgerErr } = await supabase.from('affiliate_commission_ledger').insert({
         affiliate_id: affiliate.id,
         order_id: orderId,
         referred_user_id: participant.userId,
+        entry_type: 'commission',
         platform_commission: calculationBase,
         affiliate_pct: affiliate.commission_pct,
         affiliate_amount: affiliateAmount,
       });
+      if (ledgerErr) {
+        if ((ledgerErr as any).code !== '23505') {
+          console.warn('[Affiliate Commission] Falha ao gravar comissão:', ledgerErr.message);
+        }
+        continue; // já creditado por outra execução (ou falhou): não soma saldo
+      }
 
       let bonusAmount = 0;
-      // Bônus da primeira indicação (se houver e ainda não pago)
-      if (referral && !referral.bonus_paid && Number(referral.bonus_amount || 0) > 0) {
-        bonusAmount = Number(referral.bonus_amount);
-        await supabase.from('affiliate_commission_ledger').insert({
+      // Bônus da primeira indicação: "reserva" atômica (só quem virar bonus_paid=false→true paga)
+      const { data: claimedBonus } = await supabase
+        .from('affiliate_referrals')
+        .update({ bonus_paid: true, activated_at: new Date().toISOString() })
+        .eq('affiliate_id', affiliate.id)
+        .eq('referred_user_id', participant.userId)
+        .eq('bonus_paid', false)
+        .gt('bonus_amount', 0)
+        .select('id, bonus_amount');
+      if (claimedBonus && claimedBonus.length > 0) {
+        bonusAmount = Number(claimedBonus[0].bonus_amount || 0);
+        const { error: bonusErr } = await supabase.from('affiliate_commission_ledger').insert({
           affiliate_id: affiliate.id,
           order_id: orderId,
           referred_user_id: participant.userId,
+          entry_type: 'bonus',
           platform_commission: 0,
           affiliate_pct: 0,
           affiliate_amount: bonusAmount,
         });
-
-        await supabase
-          .from('affiliate_referrals')
-          .update({ bonus_paid: true, activated_at: new Date().toISOString() })
-          .eq('id', referral.id);
+        if (bonusErr) {
+          console.warn('[Affiliate Commission] Falha ao gravar bônus:', bonusErr.message);
+          bonusAmount = 0;
+          await supabase.from('affiliate_referrals').update({ bonus_paid: false }).eq('id', claimedBonus[0].id);
+        }
       }
 
       const totalToCredit = Number((affiliateAmount + bonusAmount).toFixed(2));
 
-      // Incrementar saldo do afiliado
+      // Incrementar saldo do afiliado (UPDATE atômico no banco)
       await supabase.rpc('increment_affiliate_earned', {
         p_affiliate_id: affiliate.id,
         p_amount: totalToCredit,
@@ -282,15 +292,10 @@ export async function creditAffiliateCommission(orderId: string, supabase: Supab
                 .eq('affiliate_id', affiliate.id)
                 .eq('order_id', orderId)
                 .eq('referred_user_id', participant.userId);
-              const { data: affNow } = await supabase
-                .from('partner_affiliates')
-                .select('total_withdrawn')
-                .eq('id', affiliate.id)
-                .maybeSingle();
-              await supabase
-                .from('partner_affiliates')
-                .update({ total_withdrawn: Number((Number(affNow?.total_withdrawn || 0) + totalToCredit).toFixed(2)) })
-                .eq('id', affiliate.id);
+              await supabase.rpc('increment_affiliate_withdrawn', {
+                p_affiliate_id: affiliate.id,
+                p_amount: totalToCredit,
+              });
             }
           }
         } catch (autoTransferErr) {
