@@ -4,7 +4,7 @@ import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { KeyRound } from "lucide-react";
-import { supabase } from "@/lib/supabase";
+import { supabase, getAuthHeaders } from "@/lib/supabase";
 import { useAppStore } from "@/store/useAppStore";
 
 // R60 — Página do link "Esqueci minha senha" enviado por e-mail pelo Supabase Auth.
@@ -63,17 +63,34 @@ function RedefinirSenhaForm() {
     if (pwd !== pwd2) { setError("As duas senhas não são iguais."); return; }
     setSaving(true);
     try {
-      const { error: updErr } = await supabase.auth.updateUser({ password: pwd });
-      if (updErr) {
-        const msg = String(updErr.message || "").toLowerCase();
-        setError(
-          msg.includes("different") || msg.includes("same")
-            ? "A senha nova precisa ser diferente da anterior."
-            : msg.includes("weak")
-              ? "Escolha uma senha mais forte (misture letras e números)."
-              : "Não foi possível salvar a senha. Peça um link novo e tente de novo."
-        );
-        return;
+      // Se a conta tinha senha provisória pendente, troca pelo endpoint do servidor para limpar must_change_password junto
+      let updatedViaServer = false;
+      const { data: sessData } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
+      if (sessData?.session?.user?.app_metadata?.must_change_password === true) {
+        const res = await fetch("/api/user/change-temp-password", {
+          method: "POST",
+          headers: await getAuthHeaders(),
+          body: JSON.stringify({ newPassword: pwd }),
+        }).catch(() => null);
+        const resData = res ? await res.json().catch(() => ({})) : {};
+        if (res?.ok && resData?.success) {
+          updatedViaServer = true;
+        }
+      }
+
+      if (!updatedViaServer) {
+        const { error: updErr } = await supabase.auth.updateUser({ password: pwd });
+        if (updErr) {
+          const msg = String(updErr.message || "").toLowerCase();
+          setError(
+            msg.includes("different") || msg.includes("same")
+              ? "A senha nova precisa ser diferente da anterior."
+              : msg.includes("weak")
+                ? "Escolha uma senha mais forte (misture letras e números)."
+                : "Não foi possível salvar a senha. Peça um link novo e tente de novo."
+          );
+          return;
+        }
       }
       // Sai da sessão do link e manda para o login com a senha nova
       try { useAppStore.getState().logout(); } catch (_e) {}

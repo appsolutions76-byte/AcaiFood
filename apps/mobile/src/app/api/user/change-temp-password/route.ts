@@ -25,7 +25,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Não foi possível ler o seu login. Tente novamente.' }, { status: 500 });
   }
   if (authUser.user.app_metadata?.must_change_password !== true) {
-    return NextResponse.json({ success: true, unchanged: true });
+    return NextResponse.json({ success: true, unchanged: true, email: authUser.user.email || null });
   }
 
   const { error: updErr } = await supabase.auth.admin.updateUserById(auth.user.id, {
@@ -40,5 +40,5 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Não foi possível salvar a senha nova. Tente novamente.' }, { status: 500 });
   }
 
-  return NextResponse.json({ success: true });
+  return NextResponse.json({ success: true, email: authUser.user.email || null });
 }

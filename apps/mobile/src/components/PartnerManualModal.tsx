@@ -648,13 +648,20 @@ function ManualAfiliado() {
       {tab === 'como_ganha' && (
         <div className="space-y-3 animate-in fade-in duration-150">
           <h4 className="font-bold text-zinc-900 dark:text-white flex items-center gap-1.5">
-            <Sparkles size={16} className="text-purple-600" /> Os 3 Modos de Lucrar com o AçaíFood
+            <Sparkles size={16} className="text-purple-600" /> Como Você Ganha no AçaíFood
           </h4>
           
           <div className="bg-purple-50 dark:bg-purple-950/40 p-4 rounded-xl border border-purple-200 dark:border-purple-800 text-xs">
             <p className="font-bold text-purple-900 dark:text-purple-300">💡 De onde vem o seu pagamento?</p>
             <p className="text-purple-800 dark:text-purple-300 mt-1">
-              O seu dinheiro sai <strong>100% da comissão de marketing da plataforma AçaíFood</strong>! Ou seja, <strong>não desconta nada da batedeira</strong> e <strong>nem do motoboy</strong>. Você pode divulgar com total tranquilidade sabendo que está ajudando o comércio local da sua cidade.
+              O seu dinheiro sai <strong>100% da receita de intermediação da plataforma AçaíFood</strong>! Ou seja, <strong>não desconta nada da batedeira</strong> e <strong>nem do motoboy</strong>. Você pode divulgar com total tranquilidade sabendo que está ajudando o comércio local da sua cidade.
+            </p>
+          </div>
+
+          <div className="bg-amber-50 dark:bg-amber-950/40 p-3.5 rounded-xl border border-amber-200 dark:border-amber-800 text-xs">
+            <p className="font-bold text-amber-900 dark:text-amber-300">⚡ Regra de Ouro — Somente em Ação Concluída:</p>
+            <p className="text-amber-800 dark:text-amber-200 mt-1">
+              O simples cadastro de um usuário pelo seu link <strong>não gera crédito financeiro</strong>. As comissões (e eventuais bônus habilitados para batedeiras ou entregadores) só são creditadas após <strong>pedidos pagos e entregues fisicamente com validação do PIN de 4 dígitos</strong>.
             </p>
           </div>
 
@@ -773,6 +780,7 @@ function ManualAfiliado() {
               <li><strong>Bio do Instagram & TikTok:</strong> Coloque seu link no perfil das suas redes sociais.</li>
               <li><strong>Grupos de Família e WhatsApp:</strong> Use o botão "WhatsApp" no painel para mandar o convite pronto.</li>
               <li><strong>Batedeiras do Bairro:</strong> Visite pontos de açaí locais e mostre que o AçaíFood tem impressão térmica automática e atrai novos clientes.</li>
+              <li><strong>Entregadores & Motoboys:</strong> Convide motociclistas parceiros para aumentarem seus ganhos com entregas locais e frete justo por GPS.</li>
             </ul>
           </div>
         </div>
@@ -782,11 +790,12 @@ function ManualAfiliado() {
       {tab === 'regras' && (
         <div className="space-y-3 animate-in fade-in duration-150">
           <h4 className="font-bold text-zinc-900 dark:text-white flex items-center gap-1.5">
-            <ShieldCheck size={16} className="text-purple-600" /> Diretrizes e Boas Práticas do Parceiro
+            <ShieldCheck size={16} className="text-purple-600" /> Diretrizes, Termo de Ciência e Boas Práticas
           </h4>
           <div className="bg-zinc-50 dark:bg-zinc-950 p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 text-xs space-y-2">
-            <p>✅ <strong>Incentivado:</strong> Apresentar o aplicativo com transparência, demonstrar como pedir açaí fresquinho com frete justo por GPS e incentivar comércios a modernizarem seus pedidos.</p>
-            <p>❌ <strong>Proibido:</strong> Práticas de SPAM massivo em grupos desconhecidos, criar contas falsas para benefício próprio ou prometer promoções inexistentes. Contas com práticas abusivas podem ter saques bloqueados.</p>
+            <p>📄 <strong>Termo de Ciência Dinâmico:</strong> Clique no botão <em>"Termo"</em> no topo do seu painel sempre que quiser consultar seu contrato vigente, com o percentual, prazo em meses e seus valores reais acumulados espelhados diretamente da administração.</p>
+            <p>✅ <strong>Incentivado:</strong> Apresentar o aplicativo com transparência, demonstrar como pedir açaí fresquinho com frete justo por GPS e incentivar comércios e entregadores a operarem no app.</p>
+            <p>❌ <strong>Proibido:</strong> Práticas de SPAM massivo em grupos desconhecidos, criar contas falsas para benefício próprio (auto-indicação) ou prometer promoções inexistentes. Contas com práticas abusivas podem ter saques bloqueados.</p>
           </div>
         </div>
       )}
@@ -800,15 +809,15 @@ function ManualAfiliado() {
           <div className="bg-zinc-50 dark:bg-zinc-950 p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 text-xs space-y-3">
             <div>
               <p className="font-bold text-purple-900 dark:text-purple-300">Quanto tempo dura o meu comissionamento?</p>
-              <p className="text-zinc-600 dark:text-zinc-400 mt-0.5">O contrato de parceria tem vigência padrão de <strong>6 meses</strong>, podendo ser renovado mediante o seu desempenho de divulgação.</p>
+              <p className="text-zinc-600 dark:text-zinc-400 mt-0.5">O prazo e o percentual espelham exatamente o que estiver definido pela administração no seu <strong>Termo de Ciência</strong> e no card <strong>Minhas Regras e Comissões</strong> (padrão de <strong>6 meses</strong> por indicado ativo, podendo ser ajustado conforme desempenho).</p>
             </div>
             <div className="border-t border-zinc-200 dark:border-zinc-800 pt-2">
               <p className="font-bold text-purple-900 dark:text-purple-300">Quantos saques posso pedir?</p>
-              <p className="text-zinc-600 dark:text-zinc-400 mt-0.5">Sempre que tiver R$ 20,00 ou mais acumulado, você pode solicitar um novo saque. Assim que o anterior for pago, o próximo fica liberado.</p>
+              <p className="text-zinc-600 dark:text-zinc-400 mt-0.5">Sempre que tiver R$ 20,00 ou mais de saldo disponível, você pode solicitar um novo saque via Pix para conta de mesma titularidade (mesmo CPF/CNPJ).</p>
             </div>
             <div className="border-t border-zinc-200 dark:border-zinc-800 pt-2">
-              <p className="font-bold text-purple-900 dark:text-purple-300">Onde vejo quem comprou pelo meu link?</p>
-              <p className="text-zinc-600 dark:text-zinc-400 mt-0.5">Na tabela <strong>Extrato de Comissões por Pedido</strong> no final do seu painel, onde consta o código do pedido, a data e o valor creditado.</p>
+              <p className="font-bold text-purple-900 dark:text-purple-300">Onde vejo quem se cadastrou e quem gerou comissão?</p>
+              <p className="text-zinc-600 dark:text-zinc-400 mt-0.5">No final do seu painel você acompanha a lista de <strong>Pessoas Indicadas</strong> (clientes, batedeiras e entregadores) e a tabela <strong>Histórico de Comissões por Pedido</strong> com data, código do pedido e valor creditado em tempo real.</p>
             </div>
           </div>
         </div>
@@ -927,7 +936,7 @@ const config: Record<PartnerRole, { title: string; subtitle: string; color: stri
   fornecedor:  { title: '📖 Manual do Fornecedor (B2B)', subtitle: 'Vendas atacadistas, despacho de caminhões e repasses', color: 'bg-emerald-900', Content: ManualFornecedor },
   motoboy:     { title: '📖 Manual do Motoboy Urbano', subtitle: 'Radar de corridas sob demanda, rotas OSRM e PIN de entrega', color: 'bg-zinc-800', Content: ManualMotoboy },
   caminhao:    { title: '📖 Manual do Caminhoneiro', subtitle: 'Fretes atacadistas B2B, caçambas de resíduos e saque Pix', color: 'bg-blue-900', Content: ManualCaminhao },
-  afiliado:    { title: '📖 Manual do Parceiro Afiliado', subtitle: 'Programa de indicação, bônus por lojas/clientes e comissões', color: 'bg-gradient-to-r from-purple-900 to-pink-900', Content: ManualAfiliado },
+  afiliado:    { title: '📖 Manual do Parceiro Afiliado', subtitle: 'Comissões recorrentes, termo de ciência dinâmico e saque Pix', color: 'bg-gradient-to-r from-purple-900 to-pink-900', Content: ManualAfiliado },
   login:       { title: '📖 Guia do Usuário & Manual AçaíFood', subtitle: 'Guia completo para clientes, lojas, fornecedores e transportadores', color: 'bg-zinc-900', Content: ManualLogin },
 };
 
