@@ -21,6 +21,7 @@ import { AppSolutionsBrandCard } from "@/components/AppSolutionsBrandCard";
 
 import { AdminMfaGuard } from "@/components/admin/AdminMfaGuard";
 import { RefundInfo } from "@/components/RefundInfo";
+import { getOrderShortCode, matchesOrderCodeQuery } from "@/lib/orderCode";
 import dynamic from "next/dynamic";
 import { StoreIcon } from "@/components/StoreIcon";
 
@@ -1568,7 +1569,7 @@ function AdminDashboardContent() {
       // Search Query filter
       if (orderSearchQuery.trim()) {
         const q = orderSearchQuery.toLowerCase().trim();
-        const idMatch = (o.id || '').toLowerCase().includes(q);
+        const idMatch = matchesOrderCodeQuery(o.id, q, o.orderNumber);
         const clientMatch = (o.clienteNome || (o.clienteId && users[o.clienteId]?.name) || '').toLowerCase().includes(q);
         const phoneMatch = (o.clienteTelefone || (o.clienteId && (users[o.clienteId]?.telefone || (users[o.clienteId] as any)?.phone)) || '').toLowerCase().includes(q);
         const storeMatch = (o.lojaNome || (o.lojaId && users[o.lojaId]?.name) || '').toLowerCase().includes(q);
@@ -1803,7 +1804,7 @@ function AdminDashboardContent() {
               return `
                 <tr style="background: ${bg}; border-bottom: 1px solid #e5e7eb;">
                   <td style="padding: 5px 4px; font-family: monospace; font-weight: bold;">
-                    #${o.id.slice(-6)}<br/>
+                    #${getOrderShortCode(o.id, o.orderNumber)}<br/>
                     <span style="font-size: 8px; font-weight: normal; color: #666;">${o.createdAt ? new Date(o.createdAt).toLocaleDateString('pt-BR') : ''}</span>
                   </td>
                   <td style="padding: 5px 4px; font-weight: bold; color: #4b5563;">${o.type || 'B2C'}</td>
@@ -1851,7 +1852,7 @@ function AdminDashboardContent() {
       <div style="font-family: Arial, Helvetica, sans-serif; color: #111; padding: 25px; font-size: 11px;">
         <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #7c3aed; padding-bottom: 12px; margin-bottom: 20px;">
           <div>
-            <h1 style="font-size: 20px; font-weight: 800; color: #581c87; margin: 0;">FICHA DE AUDITORIA DE PEDIDO #${order.id.slice(-6)}</h1>
+            <h1 style="font-size: 20px; font-weight: 800; color: #581c87; margin: 0;">FICHA DE AUDITORIA DE PEDIDO #${getOrderShortCode(order.id, order.orderNumber)}</h1>
             <p style="font-size: 10px; color: #666; margin: 4px 0 0 0;">ID Completo: ${order.id} | AçaíFood</p>
           </div>
           <div style="text-align: right; font-size: 10px;">
@@ -2729,7 +2730,7 @@ function AdminDashboardContent() {
                           {/* Coluna 1: ID, Data, Tipo e Linha do Tempo */}
                           <td className="p-4 align-top">
                             <div className="flex items-center gap-1.5 font-mono font-bold text-zinc-900 dark:text-white">
-                              <span>#{o.id.slice(-6)}</span>
+                              <span title={o.id}>#{getOrderShortCode(o.id, o.orderNumber)}</span>
                               <span className="text-[10px] font-sans font-bold px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300">
                                 {o.type || 'B2C'}
                               </span>
@@ -4857,7 +4858,7 @@ function AdminDashboardContent() {
                 </span>
                 <div>
                   <h3 className="font-bold text-lg text-white flex items-center gap-2">
-                    Ficha de Auditoria do Pedido #{selectedAuditOrder.id.slice(-6)}
+                    Ficha de Auditoria do Pedido #{getOrderShortCode(selectedAuditOrder.id, selectedAuditOrder.orderNumber)}
                   </h3>
                   <p className="text-xs text-zinc-400">
                     ID Completo: <span className="font-mono">{selectedAuditOrder.id}</span>

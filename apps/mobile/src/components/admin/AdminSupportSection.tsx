@@ -11,6 +11,7 @@ import { playChatDing } from "@/lib/soundAlerts";
 import { getAuthHeaders } from "@/store/useAppStore";
 import { supabase } from "@/lib/supabase";
 import { Order, User as AppUser } from "@/store/useAppStore";
+import { getOrderShortCode } from "@/lib/orderCode";
 
 interface AdminSupportSectionProps {
   onNavigateToAudit?: (orderId?: string, userId?: string) => void;
@@ -649,7 +650,7 @@ export function AdminSupportSection({
                       )}
                       {thread.orderId && (
                         <span className="text-[9px] bg-purple-100 text-purple-800 dark:bg-purple-950/80 dark:text-purple-300 px-1.5 py-0.5 rounded font-mono font-bold">
-                          #{String(thread.orderId).slice(-6)}
+                          #{getOrderShortCode(String(thread.orderId), orders.find(o => o.id === thread.orderId)?.orderNumber)}
                         </span>
                       )}
                       {thread.status === "resolvido" && (
@@ -689,7 +690,7 @@ export function AdminSupportSection({
                     )}
                     {activeThread.orderId && (
                       <span className="text-[10px] bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300 px-2 py-0.5 rounded font-mono font-bold">
-                        Pedido #{String(activeThread.orderId).slice(-6)}
+                        Pedido #{getOrderShortCode(String(activeThread.orderId), orders.find(o => o.id === activeThread.orderId)?.orderNumber)}
                       </span>
                     )}
                   </div>

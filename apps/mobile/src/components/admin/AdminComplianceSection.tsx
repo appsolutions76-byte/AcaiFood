@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { getAuthHeaders } from '@/store/useAppStore';
 
 // Conformidade (contrato BaaS Asaas): subcontas, repasses, log de auditoria e SLA mensal.
@@ -39,8 +39,26 @@ const DETAIL_SOURCE_PT: Record<string, string> = {
 };
 const ROLE_PT: Record<string, string> = {
   PARTNER: 'Batedeira', LOJA: 'Batedeira', SELLER: 'Vendedor (Loja)', SUPPLIER: 'Fornecedor', FORNECEDOR: 'Fornecedor',
-  COURIER: 'Motoboy', MOTORISTA: 'Motoboy', DRIVER: 'Entregador', ADMIN: 'Admin', CLIENT: 'Cliente',
+  COURIER: 'Motoboy', MOTORISTA: 'Motoboy', MOTOBOY: 'Motoboy', DRIVER: 'Entregador', CAMINHAO: 'Caminhão', TRUCK: 'Caminhão',
+  ADMIN: 'Admin', CLIENT: 'Cliente',
 };
+
+function normalizeText(value?: string | null): string {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+function normalizeRoleGroup(role?: string | null): string {
+  const r = String(role || '').trim().toUpperCase();
+  if (r === 'PARTNER' || r === 'LOJA' || r === 'SELLER') return 'LOJA';
+  if (r === 'COURIER' || r === 'MOTORISTA' || r === 'MOTOBOY' || r === 'DRIVER') return 'MOTORISTA';
+  if (r === 'CAMINHAO' || r === 'TRUCK') return 'CAMINHAO';
+  if (r === 'SUPPLIER' || r === 'FORNECEDOR') return 'FORNECEDOR';
+  return r || 'OUTRO';
+}
 function translateDetailValue(k: string, v: any): string {
   if (v === null || v === undefined || v === '') return '—';
   const sv = String(v);
@@ -518,6 +536,10 @@ function SubaccountsPanel({ toast }: { toast: (m: string) => void }) {
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [onlyAttention, setOnlyAttention] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [roleFilter, setRoleFilter] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [keyFilter, setKeyFilter] = useState<'ALL' | 'WITH_KEY' | 'NO_KEY'>('ALL');
 
   const load = useCallback(async () => {
     setLoading(true); setError('');
@@ -575,24 +597,208 @@ function SubaccountsPanel({ toast }: { toast: (m: string) => void }) {
     setBusyId(null);
   };
 
-  const visible = onlyAttention ? rows.filter(r => r.status === 'NEEDS_ADMIN' || r.status === 'REJECTED' || (r.accountId && !r.hasApiKey)) : rows;
+  const statusCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const r of rows) {
+      const st = String(r.status || 'PENDING_DOCUMENTS');
+      counts[st] = (counts[st] || 0) + 1;
+    }
+    return counts;
+  }, [rows]);
+
+  const statusOptions = useMemo(() => {
+    const baseOrder = ['APPROVED', 'PENDING_DOCUMENTS', 'AWAITING_APPROVAL', 'REJECTED', 'NEEDS_ADMIN', 'PENDING', 'PENDING_PAYMENT'];
+    const extras = Object.keys(statusCounts).filter(k => !baseOrder.includes(k));
+    return [...baseOrder.filter(k => statusCounts[k] > 0 || k === statusFilter), ...extras];
+  }, [statusCounts, statusFilter]);
+
+  const hasActiveFilters = onlyAttention || searchQuery.trim().length > 0 || roleFilter !== 'ALL' || statusFilter !== 'ALL' || keyFilter !== 'ALL';
+
+  const clearFilters = () => {
+    setOnlyAttention(false);
+    setSearchQuery('');
+    setRoleFilter('ALL');
+    setStatusFilter('ALL');
+    setKeyFilter('ALL');
+  };
+
+  const visible = useMemo(() => {
+    const qNorm = normalizeText(searchQuery);
+    const qDigits = searchQuery.replace(/\D/g, '');
+
+    return rows.filter(r => {
+      if (onlyAttention && !(r.status === 'NEEDS_ADMIN' || r.status === 'REJECTED' || (r.accountId && !r.hasApiKey))) {
+        return false;
+      }
+      if (statusFilter !== 'ALL' && String(r.status || '') !== statusFilter) {
+        return false;
+      }
+      if (roleFilter !== 'ALL' && normalizeRoleGroup(r.role) !== roleFilter) {
+        return false;
+      }
+      if (keyFilter === 'WITH_KEY' && !r.hasApiKey) {
+        return false;
+      }
+      if (keyFilter === 'NO_KEY' && !(r.accountId && !r.hasApiKey)) {
+        return false;
+      }
+      if (qNorm || qDigits) {
+        const nameNorm = normalizeText(r.name);
+        const roleNorm = normalizeText(ROLE_PT[String(r.role || '').toUpperCase()] || r.role);
+        const statusNorm = normalizeText(STATUS_LABEL[r.status] || r.status);
+        const detailNorm = normalizeText(formatDetail(r.detail));
+        const accountNorm = normalizeText(r.accountId);
+        const docRaw = String(r.document || '');
+        const docDigits = docRaw.replace(/\D/g, '');
+
+        const matchText = qNorm
+          ? (nameNorm.includes(qNorm) || roleNorm.includes(qNorm) || statusNorm.includes(qNorm) || detailNorm.includes(qNorm) || accountNorm.includes(qNorm) || normalizeText(docRaw).includes(qNorm))
+          : false;
+        const matchDigits = qDigits.length > 0 && docDigits.includes(qDigits);
+
+        if (!matchText && !matchDigits) return false;
+      }
+      return true;
+    });
+  }, [rows, onlyAttention, statusFilter, roleFilter, keyFilter, searchQuery]);
 
   return (
     <Panel
-      title={`Subcontas Asaas (${rows.length})`}
+      title={`Subcontas Asaas (${hasActiveFilters ? `${visible.length} de ${rows.length}` : rows.length})`}
       actions={
-        <div className="flex items-center gap-2">
-          <label className="text-xs text-zinc-600 dark:text-zinc-400 flex items-center gap-1">
+        <div className="flex items-center gap-2 flex-wrap">
+          <label className="text-xs text-zinc-600 dark:text-zinc-400 flex items-center gap-1 cursor-pointer">
             <input type="checkbox" checked={onlyAttention} onChange={e => setOnlyAttention(e.target.checked)} />
             Só com problema
           </label>
-          <button onClick={load} className="text-xs px-2 py-1 rounded border border-zinc-300 dark:border-zinc-700">Atualizar</button>
+          <button onClick={load} className="text-xs px-2 py-1 rounded border border-zinc-300 dark:border-zinc-700 cursor-pointer hover:bg-zinc-100 dark:hover:bg-zinc-800">Atualizar</button>
         </div>
       }
     >
+      {/* Barra de filtros de Subcontas */}
+      <div className="mb-4 space-y-2.5 bg-zinc-50 dark:bg-zinc-950/50 p-3 rounded-xl border border-zinc-200 dark:border-zinc-800">
+        {/* Chips rápidos por situação */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 text-[11px] font-bold">
+          <button
+            type="button"
+            onClick={() => setStatusFilter('ALL')}
+            className={`px-2.5 py-1 rounded-full transition shrink-0 cursor-pointer ${
+              statusFilter === 'ALL'
+                ? 'bg-purple-600 text-white'
+                : 'bg-white dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-700'
+            }`}
+          >
+            Todas ({rows.length})
+          </button>
+          {statusOptions.map(st => (
+            <button
+              key={st}
+              type="button"
+              onClick={() => setStatusFilter(prev => prev === st ? 'ALL' : st)}
+              className={`px-2.5 py-1 rounded-full transition shrink-0 cursor-pointer ${
+                statusFilter === st
+                  ? 'bg-purple-600 text-white'
+                  : 'bg-white dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-700'
+              }`}
+            >
+              {STATUS_LABEL[st] || st} ({statusCounts[st] || 0})
+            </button>
+          ))}
+        </div>
+
+        {/* Busca + selects */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+          <div className="relative">
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+              placeholder="Buscar por nome, CPF/CNPJ ou detalhe..."
+              className="w-full px-3 pr-7 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 outline-none focus:ring-2 focus:ring-purple-500"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 text-xs font-bold cursor-pointer"
+                title="Limpar busca"
+              >
+                ✕
+              </button>
+            )}
+          </div>
+
+          <select
+            value={roleFilter}
+            onChange={e => setRoleFilter(e.target.value)}
+            className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-semibold text-zinc-900 dark:text-zinc-100 outline-none focus:ring-2 focus:ring-purple-500 cursor-pointer"
+          >
+            <option value="ALL" className="bg-white dark:bg-zinc-900">Todos os perfis</option>
+            <option value="LOJA" className="bg-white dark:bg-zinc-900">Batedeira / Loja</option>
+            <option value="MOTORISTA" className="bg-white dark:bg-zinc-900">Motoboy / Entregador</option>
+            <option value="CAMINHAO" className="bg-white dark:bg-zinc-900">Caminhão</option>
+            <option value="FORNECEDOR" className="bg-white dark:bg-zinc-900">Fornecedor</option>
+          </select>
+
+          <select
+            value={statusFilter}
+            onChange={e => setStatusFilter(e.target.value)}
+            className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-semibold text-zinc-900 dark:text-zinc-100 outline-none focus:ring-2 focus:ring-purple-500 cursor-pointer"
+          >
+            <option value="ALL" className="bg-white dark:bg-zinc-900">Todas as situações</option>
+            {statusOptions.map(st => (
+              <option key={st} value={st} className="bg-white dark:bg-zinc-900">
+                {STATUS_LABEL[st] || st} ({statusCounts[st] || 0})
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={keyFilter}
+            onChange={e => setKeyFilter(e.target.value as 'ALL' | 'WITH_KEY' | 'NO_KEY')}
+            className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-semibold text-zinc-900 dark:text-zinc-100 outline-none focus:ring-2 focus:ring-purple-500 cursor-pointer"
+          >
+            <option value="ALL" className="bg-white dark:bg-zinc-900">Todas as contas (chave)</option>
+            <option value="WITH_KEY" className="bg-white dark:bg-zinc-900">BaaS atual (com chave)</option>
+            <option value="NO_KEY" className="bg-white dark:bg-zinc-900">Antiga (sem chave — trocar)</option>
+          </select>
+        </div>
+
+        {/* Contador + limpar */}
+        <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-500 dark:text-zinc-400">
+          <span>
+            Exibindo <strong className="text-zinc-900 dark:text-white">{visible.length}</strong> de <strong className="text-zinc-900 dark:text-white">{rows.length}</strong> subcontas
+          </span>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="text-purple-600 dark:text-purple-400 hover:underline font-bold cursor-pointer"
+            >
+              Limpar filtros
+            </button>
+          )}
+        </div>
+      </div>
+
       {loading && <p className="text-sm text-zinc-500">Carregando...</p>}
       {error && <p className="text-sm text-red-600">{error}</p>}
-      {!loading && !error && visible.length === 0 && <p className="text-sm text-zinc-500">Nenhuma subconta.</p>}
+      {!loading && !error && visible.length === 0 && (
+        <div className="py-6 text-center space-y-2">
+          <p className="text-sm text-zinc-500">
+            {hasActiveFilters ? 'Nenhuma subconta encontrada com os filtros selecionados.' : 'Nenhuma subconta.'}
+          </p>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="text-xs px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white font-bold cursor-pointer"
+            >
+              Limpar filtros
+            </button>
+          )}
+        </div>
+      )}
       <div className="overflow-x-auto">
         <table className="w-full text-xs sm:text-sm">
           <thead>

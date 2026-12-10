@@ -28,6 +28,7 @@ import {
   Edit2
 } from "lucide-react";
 import { useAppStore, haversineKm, getRouteDistanceKm, getEstimatedRouteDistanceSync, getRatesForCity, generateUUID, calculateOrderFreight, isCityFeatureEnabled } from "@/store/useAppStore";
+import { getOrderShortCode } from "@/lib/orderCode";
 import { OrderRatingCard } from "@/components/ratings/OrderRatingCard";
 import { OrderTimelineBadges } from "@/components/OrderTimelineBadges";
 import type { MapPoint } from "@/components/MapModal";
@@ -897,6 +898,7 @@ export default function BatedeiraDashboard() {
           <div className="w-full sm:w-auto">
               <div className="flex flex-wrap items-center gap-2 mb-1">
                   <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${o.type === 'B2C' ? 'bg-purple-100 text-purple-700' : o.type === 'B2B' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>{o.type}</span>
+                  <span className="text-[11px] font-mono font-extrabold px-2 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700">#{getOrderShortCode(o.id, o.orderNumber)}</span>
                   <span className="font-bold text-zinc-800 dark:text-white text-sm">{o.title}</span>
                   {o.createdAt && (
                     <span className="text-xs font-bold text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-900/30 px-2 py-0.5 rounded border border-purple-200 dark:border-purple-800">

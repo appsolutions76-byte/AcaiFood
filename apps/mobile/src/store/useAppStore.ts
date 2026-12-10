@@ -196,6 +196,8 @@ export interface User {
 
 export interface Order {
   id: string;
+  /** R65: número sequencial por batedeira/loja (exibido com 4 dígitos: 0001–9999) */
+  orderNumber?: number | null;
   type: 'B2C' | 'B2B' | 'COLETA';
   title?: string;
   quantity?: number;
@@ -2731,6 +2733,7 @@ export const useAppStore = create<AppState>()(
           const finalPedido: Order = { 
             ...novoPedido, 
             id: orderIdToUse, 
+            orderNumber: asaasResult.orderNumber != null ? Number(asaasResult.orderNumber) : null,
             deliveryPin: finalPin,
             pickupPin: finalPickupPin,
             pixQrCode: asaasResult.pixQrCode || null,
@@ -2752,6 +2755,7 @@ export const useAppStore = create<AppState>()(
              pixCopiaECola: asaasResult.pixCopiaECola || null,
              paymentId: asaasResult.paymentId,
              orderId: orderIdToUse,
+             orderNumber: asaasResult.orderNumber != null ? Number(asaasResult.orderNumber) : null,
              isSandbox: Boolean(asaasResult.isSandbox),
              totalValue: asaasResult.totalValue || totalValue
           };
@@ -3204,7 +3208,7 @@ export const useAppStore = create<AppState>()(
           const roleLower = String(currentUser.role || '').toLowerCase();
           const isDriverRole = roleLower === 'motorista' || roleLower === 'courier' || roleLower === 'caminhao' || roleLower === 'motoboy' || roleLower === 'driver';
 
-          const ORDER_SELECT_FIELDS = `
+          const ORDER_SELECT_FIELDS_NO_NUM = `
              id, order_type, status, products_subtotal, delivery_distance_km, 
              applied_platform_fee_percent, applied_delivery_fee_per_km, applied_delivery_platform_fee_percent,
              buyer_id, seller_storefront_id, driver_id, created_at, picked_up_at, delivered_at,
@@ -3217,41 +3221,52 @@ export const useAppStore = create<AppState>()(
              self_delivery, assigned_via_referral, delivery_platform_fee_pct_applied,
              order_items ( id, product_name, quantity, unit_price_cents, total_price_cents )
           `;
+          const ORDER_SELECT_FIELDS = `order_number, ${ORDER_SELECT_FIELDS_NO_NUM}`;
 
-          // Fetch orders using primary query (sem colunas de PIN)
-          let query = supabase.from('orders').select(ORDER_SELECT_FIELDS);
+          const buildOrdersQuery = async (selectCols: string) => {
+            let q = supabase.from('orders').select(selectCols);
+            if (roleLower === 'loja' || roleLower === 'partner' || roleLower === 'batedeira' || roleLower === 'partner_admin') {
+               const { data: sfList } = await supabase.from('storefronts').select('id').eq('partner_id', currentUser.id);
+               const sfIds = (sfList || []).map((s: any) => s.id);
+               sfIds.push(currentUser.id);
+               q = q.or(`seller_storefront_id.in.(${sfIds.join(',')}),buyer_id.eq.${currentUser.id}`);
+            } else if (roleLower === 'fornecedor' || roleLower === 'supplier') {
+               const { data: sfList } = await supabase.from('storefronts').select('id').eq('partner_id', currentUser.id);
+               const sfIds = (sfList || []).map((s: any) => s.id);
+               sfIds.push(currentUser.id);
+               q = q.or(`seller_storefront_id.in.(${sfIds.join(',')}),buyer_id.eq.${currentUser.id}`);
+            } else if (isDriverRole) {
+               // R35: entregador também pode comprar; vê as corridas dele e os próprios pedidos
+               q = q.or(`driver_id.eq.${currentUser.id},buyer_id.eq.${currentUser.id}`);
+            } else if (roleLower === 'cliente' || roleLower === 'client') {
+               q = q.eq('buyer_id', currentUser.id);
+            } else if (roleLower === 'admin') {
+               // Admin views all system orders
+            } else {
+               const { data: sfList } = await supabase.from('storefronts').select('id').eq('partner_id', currentUser.id);
+               const sfIds = (sfList || []).map((s: any) => s.id);
+               sfIds.push(currentUser.id);
+               q = q.or(`seller_storefront_id.in.(${sfIds.join(',')}),buyer_id.eq.${currentUser.id},driver_id.eq.${currentUser.id}`);
+            }
+            if (roleLower !== 'admin') {
+               q = q.eq('is_hidden', false);
+            }
+            return q.order('created_at', { ascending: false }).limit(200);
+          };
 
-          if (roleLower === 'loja' || roleLower === 'partner' || roleLower === 'batedeira' || roleLower === 'partner_admin') {
-             const { data: sfList } = await supabase.from('storefronts').select('id').eq('partner_id', currentUser.id);
-             const sfIds = (sfList || []).map((s: any) => s.id);
-             sfIds.push(currentUser.id);
-             query = query.or(`seller_storefront_id.in.(${sfIds.join(',')}),buyer_id.eq.${currentUser.id}`);
-          } else if (roleLower === 'fornecedor' || roleLower === 'supplier') {
-             const { data: sfList } = await supabase.from('storefronts').select('id').eq('partner_id', currentUser.id);
-             const sfIds = (sfList || []).map((s: any) => s.id);
-             sfIds.push(currentUser.id);
-             query = query.or(`seller_storefront_id.in.(${sfIds.join(',')}),buyer_id.eq.${currentUser.id}`);
-          } else if (isDriverRole) {
-             // R35: entregador também pode comprar; vê as corridas dele e os próprios pedidos
-             query = query.or(`driver_id.eq.${currentUser.id},buyer_id.eq.${currentUser.id}`);
-          } else if (roleLower === 'cliente' || roleLower === 'client') {
-             query = query.eq('buyer_id', currentUser.id);
-          } else if (roleLower === 'admin') {
-             // Admin views all system orders
-          } else {
-             const { data: sfList } = await supabase.from('storefronts').select('id').eq('partner_id', currentUser.id);
-             const sfIds = (sfList || []).map((s: any) => s.id);
-             sfIds.push(currentUser.id);
-             query = query.or(`seller_storefront_id.in.(${sfIds.join(',')}),buyer_id.eq.${currentUser.id},driver_id.eq.${currentUser.id}`);
+          // Fetch orders using primary query (sem colunas de PIN; com order_number R65)
+          const firstRes = await buildOrdersQuery(ORDER_SELECT_FIELDS);
+          let dbOrders: any[] | null = firstRes.data;
+          let error = firstRes.error;
+
+          // Se falhou apenas porque a coluna order_number (R65) ainda não foi criada no banco, mantém todos os outros campos
+          if (error || !dbOrders) {
+             const noNumRes = await buildOrdersQuery(ORDER_SELECT_FIELDS_NO_NUM);
+             if (!noNumRes.error && noNumRes.data) {
+               dbOrders = noNumRes.data;
+               error = null;
+             }
           }
-
-          if (roleLower !== 'admin') {
-             query = query.eq('is_hidden', false);
-          }
-
-          query = query.order('created_at', { ascending: false }).limit(200);
-          const { data: initialDbOrders, error } = await query;
-          let dbOrders: any[] | null = initialDbOrders;
 
           if (error || !dbOrders) {
              console.warn("Primary fetchOrders query notice (executing safe fallback):", error);
@@ -3497,6 +3512,7 @@ export const useAppStore = create<AppState>()(
                     return {
                        ...(localOrder || {}),
                        id: dbOrder.id,
+                       orderNumber: dbOrder.order_number != null ? Number(dbOrder.order_number) : (localOrder?.orderNumber ?? null),
                        type: dbOrder.order_type as 'B2C'|'B2B'|'COLETA',
                        title: resolvedItemsTitle,
                        items: dbItems || localOrder?.items,

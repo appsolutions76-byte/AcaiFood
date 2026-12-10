@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, useCallback } from "react";
 import { Copy, CheckCircle, ExternalLink, X } from "lucide-react";
 import { useAppStore } from "@/store/useAppStore";
 import { SeloAsaas } from "@/components/SeloAsaas";
+import { getOrderShortCode } from "@/lib/orderCode";
 
 export interface PixModalData {
   open: boolean;
@@ -11,6 +12,7 @@ export interface PixModalData {
   copiaECola?: string | null;
   invoiceUrl?: string | null;
   orderId?: string;
+  orderNumber?: number | null;
   isSandbox?: boolean;
   paymentId?: string;
   totalValue?: number;
@@ -204,7 +206,7 @@ export function PixModal({ data, onClose, onPaymentConfirmed }: PixModalProps) {
                 <div className="flex justify-between items-center">
                   <span className="text-zinc-500 dark:text-zinc-400">Pedido:</span>
                   <span className="font-mono font-medium text-zinc-800 dark:text-zinc-200">
-                    #{data.orderId.slice(0, 8).toUpperCase()}
+                    #{getOrderShortCode(data.orderId, data.orderNumber)}
                   </span>
                 </div>
               )}

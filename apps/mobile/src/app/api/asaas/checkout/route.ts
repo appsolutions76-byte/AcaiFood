@@ -245,39 +245,46 @@ export async function POST(request: Request) {
         dispatch_mode_snapshot: prePricing.dispatchModeSnapshot || 'ALL',
         delivery_platform_fee_pct_applied: prePricing.deliveryPlatformFeePctApplied ?? prePricing.platformDeliveryFeePercent
       };
-      const ORDER_RETURN_COLS = 'id, buyer_id, seller_storefront_id, status, order_type, products_subtotal, delivery_distance_km, delivery_address, delivery_lat, delivery_lng, delivery_reference, delivery_bairro, seller_payout_amount, driver_payout_amount, platform_fee_amount, delivery_fee_amount, asaas_fee_amount, pricing_snapshot, created_at';
+      const ORDER_RETURN_COLS_BASE = 'id, buyer_id, seller_storefront_id, status, order_type, products_subtotal, delivery_distance_km, delivery_address, delivery_lat, delivery_lng, delivery_reference, delivery_bairro, seller_payout_amount, driver_payout_amount, platform_fee_amount, delivery_fee_amount, asaas_fee_amount, pricing_snapshot, created_at';
+      const ORDER_RETURN_COLS = `order_number, ${ORDER_RETURN_COLS_BASE}`;
       const ORDER_RETURN_COLS_LEGACY = 'id, buyer_id, seller_storefront_id, status, order_type, products_subtotal, delivery_distance_km, delivery_address, delivery_lat, delivery_lng, delivery_reference, delivery_bairro, created_at';
 
-      // 1. Tentar inserção completa com snapshot e pickup_pin
+      // 1. Tentar inserção completa com order_number (R65), snapshot e pickup_pin
       const resFull = await supabase.from('orders').insert(fullPayload).select(ORDER_RETURN_COLS).single();
       if (resFull.data && !resFull.error) {
         newOrder = resFull.data;
       } else {
-        // 2. Fallback: tentar sem pickup_pin mas com snapshot
-        const resBase = await supabase.from('orders').insert(basePayload).select(ORDER_RETURN_COLS).single();
-        if (resBase.data && !resBase.error) {
-          newOrder = resBase.data;
+        // 1b. Se falhou só porque a migration R65 (order_number) ainda não foi rodada, tenta fullPayload sem order_number
+        const resFullNoNum = await supabase.from('orders').insert(fullPayload).select(ORDER_RETURN_COLS_BASE).single();
+        if (resFullNoNum.data && !resFullNoNum.error) {
+          newOrder = resFullNoNum.data;
         } else {
-          // 3. Fallback resiliente: se o banco ainda não tiver as colunas de snapshot (ex: asaas_fee_amount)
-          const legacyPayload: any = {
-            buyer_id: validBuyerId,
-            seller_storefront_id: sellerStorefrontId,
-            order_type: orderType,
-            status: 'PENDING',
-            products_subtotal: serverSubtotal,
-            delivery_distance_km: effectiveDbDistance,
-            delivery_pin: deliveryPin,
-            delivery_address: deliveryInfo?.address || null,
-            delivery_lat: deliveryInfo?.lat ? Number(deliveryInfo.lat) : null,
-            delivery_lng: deliveryInfo?.lng ? Number(deliveryInfo.lng) : null,
-            delivery_reference: effectiveReference,
-            delivery_bairro: deliveryInfo?.bairro || auth.user?.bairro || null
-          };
-          const resLegacy = await supabase.from('orders').insert(legacyPayload).select(ORDER_RETURN_COLS_LEGACY).single();
-          if (resLegacy.data && !resLegacy.error) {
-            newOrder = resLegacy.data;
+          // 2. Fallback: tentar sem pickup_pin mas com snapshot
+          const resBase = await supabase.from('orders').insert(basePayload).select(ORDER_RETURN_COLS_BASE).single();
+          if (resBase.data && !resBase.error) {
+            newOrder = resBase.data;
           } else {
-            createOrderErr = resLegacy.error || resBase.error || resFull.error;
+            // 3. Fallback resiliente: se o banco ainda não tiver as colunas de snapshot (ex: asaas_fee_amount)
+            const legacyPayload: any = {
+              buyer_id: validBuyerId,
+              seller_storefront_id: sellerStorefrontId,
+              order_type: orderType,
+              status: 'PENDING',
+              products_subtotal: serverSubtotal,
+              delivery_distance_km: effectiveDbDistance,
+              delivery_pin: deliveryPin,
+              delivery_address: deliveryInfo?.address || null,
+              delivery_lat: deliveryInfo?.lat ? Number(deliveryInfo.lat) : null,
+              delivery_lng: deliveryInfo?.lng ? Number(deliveryInfo.lng) : null,
+              delivery_reference: effectiveReference,
+              delivery_bairro: deliveryInfo?.bairro || auth.user?.bairro || null
+            };
+            const resLegacy = await supabase.from('orders').insert(legacyPayload).select(ORDER_RETURN_COLS_LEGACY).single();
+            if (resLegacy.data && !resLegacy.error) {
+              newOrder = resLegacy.data;
+            } else {
+              createOrderErr = resLegacy.error || resBase.error || resFullNoNum.error || resFull.error;
+            }
           }
         }
       }
@@ -642,6 +649,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       success: true,
       orderId: order.id,
+      orderNumber: order.order_number != null ? Number(order.order_number) : null,
       paymentId: paymentData.id,
       invoiceUrl: paymentData.invoiceUrl || paymentData.bankSlipUrl,
       pixQrCode: qrData.encodedImage,

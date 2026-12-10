@@ -120,6 +120,14 @@ export function generateWhatsAppMessage(partner: FunnelPartner): string {
   }
 }
 
+function normalizeSearchText(value?: string | null): string {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
 export function AdminPartnerFunnelSection() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -188,17 +196,33 @@ export function AdminPartnerFunnelSection() {
     loadData();
   }, [loadData]);
 
-  // Lista de cidades disponíveis para o dropdown
+  // Lista de cidades disponíveis para o dropdown (deduplicada sem diferenciar acento/caixa)
   const availableCities = useMemo(() => {
-    const set = new Set<string>();
+    const cityMap = new Map<string, string>();
     partners.forEach(p => {
-      if (p.cidade && p.cidade !== 'Não informada') set.add(p.cidade);
+      const cleanCity = String(p.cidade || '').trim();
+      const norm = normalizeSearchText(cleanCity);
+      if (cleanCity && norm && norm !== normalizeSearchText('Não informada') && !cityMap.has(norm)) {
+        cityMap.set(norm, cleanCity);
+      }
     });
-    return Array.from(set).sort();
+    return Array.from(cityMap.values()).sort((a, b) => a.localeCompare(b, 'pt-BR'));
   }, [partners]);
+
+  const hasActiveFilters = selectedFilter !== 'ALL' || roleFilter !== 'ALL' || cityFilter !== 'ALL' || searchQuery.trim().length > 0;
+
+  const clearAllFilters = () => {
+    setSelectedFilter('ALL');
+    setRoleFilter('ALL');
+    setCityFilter('ALL');
+    setSearchQuery('');
+  };
 
   // Filtragem dos parceiros
   const filteredPartners = useMemo(() => {
+    const qNorm = normalizeSearchText(searchQuery);
+    const qDigits = searchQuery.replace(/\D/g, '');
+
     return partners.filter(p => {
       // 1. Filtro por categoria do funil
       if (selectedFilter !== 'ALL' && p.funnelCategory !== selectedFilter) {
@@ -206,22 +230,24 @@ export function AdminPartnerFunnelSection() {
       }
 
       // 2. Filtro por papel
-      if (roleFilter !== 'ALL' && p.role !== roleFilter) {
+      if (roleFilter !== 'ALL' && String(p.role || '').toLowerCase() !== roleFilter.toLowerCase()) {
         return false;
       }
 
       // 3. Filtro por cidade
-      if (cityFilter !== 'ALL' && p.cidade.toLowerCase() !== cityFilter.toLowerCase()) {
+      if (cityFilter !== 'ALL' && normalizeSearchText(p.cidade) !== normalizeSearchText(cityFilter)) {
         return false;
       }
 
-      // 4. Busca por texto (nome, telefone, cpf)
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const matchName = p.name.toLowerCase().includes(q);
-        const matchPhone = p.phone.includes(q.replace(/\D/g, ''));
-        const matchCpf = p.cpfCnpj ? p.cpfCnpj.replace(/\D/g, '').includes(q.replace(/\D/g, '')) : false;
-        if (!matchName && !matchPhone && !matchCpf) return false;
+      // 4. Busca por texto (nome, cidade, bairro, email, telefone ou CPF/CNPJ)
+      if (qNorm || qDigits) {
+        const matchName = qNorm ? normalizeSearchText(p.name).includes(qNorm) : false;
+        const matchCity = qNorm ? normalizeSearchText(p.cidade).includes(qNorm) : false;
+        const matchBairro = qNorm ? normalizeSearchText(p.bairro).includes(qNorm) : false;
+        const matchEmail = qNorm ? normalizeSearchText(p.email).includes(qNorm) : false;
+        const matchPhone = qDigits.length > 0 && String(p.phone || '').replace(/\D/g, '').includes(qDigits);
+        const matchCpf = qDigits.length > 0 && Boolean(p.cpfCnpj && p.cpfCnpj.replace(/\D/g, '').includes(qDigits));
+        if (!matchName && !matchCity && !matchBairro && !matchEmail && !matchPhone && !matchCpf) return false;
       }
 
       return true;
@@ -307,7 +333,7 @@ export function AdminPartnerFunnelSection() {
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         {/* Card 1: Sem Conta Asaas */}
         <div 
-          onClick={() => setSelectedFilter('PAID_BUT_INCOMPLETE')}
+          onClick={() => setSelectedFilter(prev => prev === 'PAID_BUT_INCOMPLETE' ? 'ALL' : 'PAID_BUT_INCOMPLETE')}
           className={`p-3.5 rounded-2xl border transition cursor-pointer relative overflow-hidden ${
             selectedFilter === 'PAID_BUT_INCOMPLETE'
               ? 'bg-red-500/15 border-red-500 shadow-sm ring-2 ring-red-500/20'
@@ -326,7 +352,7 @@ export function AdminPartnerFunnelSection() {
 
         {/* Card 2: Docs Pendentes */}
         <div 
-          onClick={() => setSelectedFilter('PENDING_DOCUMENTS')}
+          onClick={() => setSelectedFilter(prev => prev === 'PENDING_DOCUMENTS' ? 'ALL' : 'PENDING_DOCUMENTS')}
           className={`p-3.5 rounded-2xl border transition cursor-pointer ${
             selectedFilter === 'PENDING_DOCUMENTS'
               ? 'bg-amber-500/15 border-amber-500 shadow-sm ring-2 ring-amber-500/20'
@@ -342,7 +368,7 @@ export function AdminPartnerFunnelSection() {
 
         {/* Card 3: Documentos Recusados */}
         <div 
-          onClick={() => setSelectedFilter('REJECTED')}
+          onClick={() => setSelectedFilter(prev => prev === 'REJECTED' ? 'ALL' : 'REJECTED')}
           className={`p-3.5 rounded-2xl border transition cursor-pointer ${
             selectedFilter === 'REJECTED'
               ? 'bg-rose-500/15 border-rose-500 shadow-sm ring-2 ring-rose-500/20'
@@ -358,7 +384,7 @@ export function AdminPartnerFunnelSection() {
 
         {/* Card 4: Em Análise */}
         <div 
-          onClick={() => setSelectedFilter('AWAITING_APPROVAL')}
+          onClick={() => setSelectedFilter(prev => prev === 'AWAITING_APPROVAL' ? 'ALL' : 'AWAITING_APPROVAL')}
           className={`p-3.5 rounded-2xl border transition cursor-pointer ${
             selectedFilter === 'AWAITING_APPROVAL'
               ? 'bg-blue-500/15 border-blue-500 shadow-sm ring-2 ring-blue-500/20'
@@ -374,7 +400,7 @@ export function AdminPartnerFunnelSection() {
 
         {/* Card 5: Falta Ativação */}
         <div 
-          onClick={() => setSelectedFilter('PENDING_ACTIVATION')}
+          onClick={() => setSelectedFilter(prev => prev === 'PENDING_ACTIVATION' ? 'ALL' : 'PENDING_ACTIVATION')}
           className={`p-3.5 rounded-2xl border transition cursor-pointer ${
             selectedFilter === 'PENDING_ACTIVATION'
               ? 'bg-orange-500/15 border-orange-500 shadow-sm ring-2 ring-orange-500/20'
@@ -390,7 +416,7 @@ export function AdminPartnerFunnelSection() {
 
         {/* Card 6: 100% Liberados */}
         <div 
-          onClick={() => setSelectedFilter('APPROVED')}
+          onClick={() => setSelectedFilter(prev => prev === 'APPROVED' ? 'ALL' : 'APPROVED')}
           className={`p-3.5 rounded-2xl border transition cursor-pointer ${
             selectedFilter === 'APPROVED'
               ? 'bg-emerald-500/15 border-emerald-500 shadow-sm ring-2 ring-emerald-500/20'
@@ -492,40 +518,66 @@ export function AdminPartnerFunnelSection() {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1 border-t border-zinc-100 dark:border-zinc-800">
           {/* Busca por texto */}
           <div className="relative">
-            <Search size={14} className="absolute left-3 top-3 text-zinc-400" />
+            <Search size={14} className="absolute left-3 top-2.5 text-zinc-400 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Buscar por nome, telefone ou CPF..."
-              className="w-full pl-9 pr-3 py-2 bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl text-xs outline-none focus:ring-2 focus:ring-purple-500"
+              placeholder="Buscar por nome, telefone, CPF ou bairro..."
+              className="w-full pl-9 pr-8 py-2 bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl text-xs text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 outline-none focus:ring-2 focus:ring-purple-500"
             />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2.5 top-2 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 cursor-pointer"
+                title="Limpar busca"
+              >
+                <X size={14} />
+              </button>
+            )}
           </div>
 
           {/* Filtro por Papel */}
           <select
             value={roleFilter}
             onChange={(e) => setRoleFilter(e.target.value)}
-            className="w-full px-3 py-2 bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl text-xs font-bold outline-none focus:ring-2 focus:ring-purple-500 cursor-pointer"
+            className="w-full px-3 py-2 bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl text-xs font-bold text-zinc-900 dark:text-zinc-100 outline-none focus:ring-2 focus:ring-purple-500 cursor-pointer"
           >
-            <option value="ALL">👥 Todos os Papéis</option>
-            <option value="loja">🏪 Batedeira / Loja</option>
-            <option value="motorista">🛵 Motoboy / Entregador</option>
-            <option value="caminhao">🚛 Caminhão de Frete</option>
-            <option value="fornecedor">🏭 Fornecedor de Frutos</option>
+            <option value="ALL" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100">👥 Todos os Papéis</option>
+            <option value="loja" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100">🏪 Batedeira / Loja</option>
+            <option value="motorista" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100">🛵 Motoboy / Entregador</option>
+            <option value="caminhao" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100">🚛 Caminhão de Frete</option>
+            <option value="fornecedor" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100">🏭 Fornecedor de Frutos</option>
           </select>
 
           {/* Filtro por Cidade */}
           <select
             value={cityFilter}
             onChange={(e) => setCityFilter(e.target.value)}
-            className="w-full px-3 py-2 bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl text-xs font-bold outline-none focus:ring-2 focus:ring-purple-500 cursor-pointer"
+            className="w-full px-3 py-2 bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl text-xs font-bold text-zinc-900 dark:text-zinc-100 outline-none focus:ring-2 focus:ring-purple-500 cursor-pointer"
           >
-            <option value="ALL">📍 Todas as Cidades</option>
+            <option value="ALL" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100">📍 Todas as Cidades</option>
             {availableCities.map(c => (
-              <option key={c} value={c}>{c}</option>
+              <option key={c} value={c} className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100">{c}</option>
             ))}
           </select>
+        </div>
+
+        {/* Resumo do filtro ativo */}
+        <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-500 dark:text-zinc-400">
+          <span>
+            Exibindo <strong className="text-zinc-900 dark:text-white">{filteredPartners.length}</strong> de <strong className="text-zinc-900 dark:text-white">{partners.length}</strong> parceiros
+          </span>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={clearAllFilters}
+              className="text-purple-600 dark:text-purple-400 hover:underline font-bold cursor-pointer"
+            >
+              Limpar filtros
+            </button>
+          )}
         </div>
 
         {/* Seletor de Destino do WhatsApp */}
@@ -584,6 +636,15 @@ export function AdminPartnerFunnelSection() {
         <div className="bg-white dark:bg-zinc-900 p-8 rounded-3xl border border-zinc-200 dark:border-zinc-800 text-center space-y-2">
           <p className="text-base font-bold text-zinc-700 dark:text-zinc-300">Nenhum parceiro encontrado neste filtro.</p>
           <p className="text-xs text-zinc-400">Tente limpar a busca ou selecionar outro status acima.</p>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={clearAllFilters}
+              className="mt-2 px-4 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold transition cursor-pointer"
+            >
+              Limpar todos os filtros
+            </button>
+          )}
         </div>
       ) : (
         <div className="bg-white dark:bg-zinc-900 rounded-3xl border border-zinc-200 dark:border-zinc-800 shadow-xs overflow-hidden">

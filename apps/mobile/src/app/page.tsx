@@ -17,6 +17,7 @@ import { AsaasPartnerBadge } from "@/components/AsaasPartnerBadge";
 import { AppSolutionsBrandCard } from "@/components/AppSolutionsBrandCard";
 import { validateCpfCnpjDigits } from "@/lib/pix";
 import { formatCpfCnpj } from "@/lib/document";
+import { getOrderShortCode, matchesOrderCodeQuery } from "@/lib/orderCode";
 import { OrderTimelineBadges } from "@/components/OrderTimelineBadges";
 import { RefundInfo } from "@/components/RefundInfo";
 import dynamic from "next/dynamic";
@@ -100,7 +101,7 @@ export default function StorefrontPage() {
     notes?: string;
   }>({ open: false, lojaId: '', tipo: 'medio', quantity: 1, selectedComplements: {}, notes: '' });
   const [checkoutModalOpen, setCheckoutModalOpen] = useState(false);
-  const [pixModalData, setPixModalData] = useState<{ open: boolean; qrCode?: string; copiaECola?: string; invoiceUrl?: string; orderId?: string; isSandbox?: boolean; paymentId?: string; totalValue?: number }>({ open: false });
+  const [pixModalData, setPixModalData] = useState<{ open: boolean; qrCode?: string; copiaECola?: string; invoiceUrl?: string; orderId?: string; orderNumber?: number | null; isSandbox?: boolean; paymentId?: string; totalValue?: number }>({ open: false });
   const [cpfModalOpen, setCpfModalOpen] = useState(false);
   const [cpfInputValue, setCpfInputValue] = useState("");
   const [manualOpen, setManualOpen] = useState(false);
@@ -647,6 +648,7 @@ export default function StorefrontPage() {
             copiaECola: res.pixCopiaECola,
             invoiceUrl: res.invoiceUrl,
             orderId: res.orderId,
+            orderNumber: res.orderNumber ?? null,
             paymentId: res.paymentId,
             isSandbox: res.isSandbox,
             totalValue: res.totalValue || finalCartTotal
@@ -2299,7 +2301,7 @@ export default function StorefrontPage() {
                     >
                         <div>
                             <div className="flex items-start justify-between gap-2">
-                              <p className="font-extrabold text-zinc-900 dark:text-white text-sm">{o.title} <span className="text-[11px] text-zinc-400 font-normal">({o.id.slice(-6)})</span></p>
+                              <p className="font-extrabold text-zinc-900 dark:text-white text-sm">{o.title} <span className="text-[11px] text-zinc-400 font-normal">(#{getOrderShortCode(o.id, o.orderNumber)})</span></p>
                               <div>
                                 {o.status === 'aguardando_pagamento' && <span className="bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase animate-pulse">• Pix Pendente</span>}
                                 {o.status === 'pendente' && <span className="bg-yellow-100 text-yellow-800 dark:bg-yellow-950/60 dark:text-yellow-300 px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase">Aguardando Loja</span>}
@@ -3257,7 +3259,7 @@ export default function StorefrontPage() {
                   if (!historySearchQuery.trim()) return true;
                   const q = historySearchQuery.toLowerCase();
                   const titleMatch = (o.title || '').toLowerCase().includes(q);
-                  const idMatch = (o.id || '').toLowerCase().includes(q);
+                  const idMatch = matchesOrderCodeQuery(o.id, q, o.orderNumber);
                   const storeMatch = (o.lojaNome || '').toLowerCase().includes(q);
                   const addressMatch = (o.deliveryAddress || '').toLowerCase().includes(q);
                   return titleMatch || idMatch || storeMatch || addressMatch;
@@ -3284,7 +3286,7 @@ export default function StorefrontPage() {
                         <div className="flex items-start justify-between gap-2">
                           <div>
                             <p className="font-extrabold text-zinc-900 dark:text-white text-sm">
-                              {o.title} <span className="text-[11px] text-zinc-400 font-normal">({o.id.slice(-6)})</span>
+                              {o.title} <span className="text-[11px] text-zinc-400 font-normal">(#{getOrderShortCode(o.id, o.orderNumber)})</span>
                             </p>
                             <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
                               {dateStr} • Loja: <strong>{o.lojaNome || store.users[o.origemId]?.name || 'Batedeira'}</strong>

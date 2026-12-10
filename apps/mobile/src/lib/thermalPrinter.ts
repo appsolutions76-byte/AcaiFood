@@ -1,5 +1,6 @@
 import { Order, User } from '@/store/useAppStore';
 import { supabase } from '@/lib/supabase';
+import { getOrderShortCode } from '@/lib/orderCode';
 import { 
   isBluetoothPrinterConnected, 
   printOrderBluetooth, 
@@ -177,7 +178,7 @@ export function generateSingleTicketHTML(
   const fontSize = is58 ? '10px' : '12px';
   const isDetailed = ticketLayout === 'detailed';
 
-  const orderNum = order.id.slice(-6).toUpperCase();
+  const orderNum = getOrderShortCode(order.id, order.orderNumber);
   const dateStr = order.createdAt
     ? new Date(order.createdAt).toLocaleString('pt-BR', {
         day: '2-digit',

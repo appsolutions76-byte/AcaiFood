@@ -5,6 +5,7 @@
  */
 
 import { Order, User } from '@/store/useAppStore';
+import { getOrderShortCode } from '@/lib/orderCode';
 
 // Lista exaustiva de UUIDs de Serviços BLE padrão usados por todos os fabricantes mundiais
 export const KNOWN_PRINTER_SERVICES = [
@@ -475,7 +476,7 @@ export function buildOrderEscPosBuffer(
   // --- DETALHES DO PEDIDO ---
   addBytes(0x1B, 0x61, 0x00); // Esquerda
   addBytes(0x1B, 0x45, 0x01); // Negrito ON
-  const orderNum = order.id.slice(-6).toUpperCase();
+  const orderNum = getOrderShortCode(order.id, order.orderNumber);
   addLine(formatCols2(`PEDIDO: #${orderNum}`, (order.type || 'B2C').toUpperCase(), width));
   
   addBytes(0x1B, 0x45, 0x00); // Negrito OFF

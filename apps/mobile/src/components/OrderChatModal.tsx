@@ -8,6 +8,7 @@ import {
 import { supabase } from "@/lib/supabase";
 import { useAppStore } from "@/store/useAppStore";
 import { playChatDing } from "@/lib/soundAlerts";
+import { getOrderShortCode } from "@/lib/orderCode";
 
 export interface OrderMessage {
   id: string;
@@ -105,6 +106,7 @@ export function OrderChatModal({
 }: OrderChatModalProps) {
   const store = useAppStore();
   const currentOrder = (store.orders || []).find((o: any) => o.id === orderId);
+  const orderShortCode = getOrderShortCode(orderId, currentOrder?.orderNumber);
   const isB2B = currentOrder?.type === 'B2B';
   const isFinishedOrder = (currentOrder?.status as string) === 'entregue' || 
                            (currentOrder?.status as string) === 'cancelado' || 
@@ -286,7 +288,7 @@ export function OrderChatModal({
         user_role: currentUserRole,
         order_id: orderId,
         category: 'RECLAMACAO',
-        title: `[${causeTitle}] Pedido #${orderId.slice(-5)}`,
+        title: `[${causeTitle}] Pedido #${orderShortCode}`,
         description: fullDesc,
         severity: causeSeverity,
         status: 'PENDENTE',
@@ -475,7 +477,7 @@ export function OrderChatModal({
             <div>
               <div className="flex items-center gap-1.5 flex-wrap">
                 <h3 className="font-extrabold text-sm sm:text-base leading-tight">
-                  Pedido #{orderId.slice(-5)}
+                  Pedido #{orderShortCode}
                 </h3>
                 {hasIncident && (
                   <span className="text-[10px] bg-amber-500/20 text-amber-300 font-extrabold px-2 py-0.5 rounded-full border border-amber-400/30 flex items-center gap-1">
@@ -562,7 +564,7 @@ export function OrderChatModal({
                       <Phone size={11} /> Ligar
                     </a>
                     <a
-                      href={`https://wa.me/55${cleanPhone}?text=Ol%C3%A1%2C%20estou%20entrando%20em%20contato%20sobre%20o%20pedido%20%23${orderId.slice(-5)}%20no%20A%C3%A7a%C3%ADFood`}
+                      href={`https://wa.me/55${cleanPhone}?text=Ol%C3%A1%2C%20estou%20entrando%20em%20contato%20sobre%20o%20pedido%20%23${orderShortCode}%20no%20A%C3%A7a%C3%ADFood`}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="bg-green-600 hover:bg-green-700 text-white text-[11px] font-bold px-2.5 py-1 rounded-xl flex items-center gap-1 shadow-xs transition active:scale-95"
@@ -574,7 +576,7 @@ export function OrderChatModal({
                   <>
                     {cleanClientPhone && (
                       <a
-                        href={`https://wa.me/55${cleanClientPhone}?text=Ol%C3%A1%2C%20estou%20entrando%20em%20contato%20sobre%20o%20pedido%20%23${orderId.slice(-5)}`}
+                        href={`https://wa.me/55${cleanClientPhone}?text=Ol%C3%A1%2C%20estou%20entrando%20em%20contato%20sobre%20o%20pedido%20%23${orderShortCode}`}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="bg-blue-600 hover:bg-blue-700 text-white text-[10px] font-bold px-2 py-1 rounded-lg flex items-center gap-1 shadow-xs transition"
@@ -584,7 +586,7 @@ export function OrderChatModal({
                     )}
                     {cleanStorePhone && (
                       <a
-                        href={`https://wa.me/55${cleanStorePhone}?text=Ol%C3%A1%2C%20estou%20entrando%20em%20contato%20sobre%20o%20pedido%20%23${orderId.slice(-5)}`}
+                        href={`https://wa.me/55${cleanStorePhone}?text=Ol%C3%A1%2C%20estou%20entrando%20em%20contato%20sobre%20o%20pedido%20%23${orderShortCode}`}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="bg-purple-600 hover:bg-purple-700 text-white text-[10px] font-bold px-2 py-1 rounded-lg flex items-center gap-1 shadow-xs transition"
@@ -594,7 +596,7 @@ export function OrderChatModal({
                     )}
                     {cleanDriverPhone && (
                       <a
-                        href={`https://wa.me/55${cleanDriverPhone}?text=Ol%C3%A1%2C%20estou%20entrando%20em%20contato%20sobre%20o%20pedido%20%23${orderId.slice(-5)}`}
+                        href={`https://wa.me/55${cleanDriverPhone}?text=Ol%C3%A1%2C%20estou%20entrando%20em%20contato%20sobre%20o%20pedido%20%23${orderShortCode}`}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="bg-orange-600 hover:bg-orange-700 text-white text-[10px] font-bold px-2 py-1 rounded-lg flex items-center gap-1 shadow-xs transition"
@@ -782,7 +784,7 @@ export function OrderChatModal({
                     <h4 className="font-extrabold text-sm">Atendimento & Suporte Oficial</h4>
                   </div>
                   <p className="text-[11px] text-purple-200/90 leading-relaxed">
-                    Houve algum problema com o Pedido #{orderId.slice(-5)}? Selecione a causa abaixo para acionar a equipe de suporte central.
+                    Houve algum problema com o Pedido #{orderShortCode}? Selecione a causa abaixo para acionar a equipe de suporte central.
                   </p>
                 </div>
 

@@ -4,6 +4,7 @@ import React, { useRef } from 'react';
 import { X, Printer, CheckCircle2, ShieldCheck, Share2, Copy } from 'lucide-react';
 import { SeloAsaas } from '@/components/SeloAsaas';
 import { Order } from '@/store/useAppStore';
+import { getOrderShortCode } from '@/lib/orderCode';
 
 interface OrderReceiptModalProps {
   order: Order | null;
@@ -26,7 +27,7 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
 
   const total = Number(order.totalValue ?? order.valor ?? 0);
   const formattedTotal = total.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-  const orderNum = order.id.slice(0, 8).toUpperCase();
+  const orderNum = getOrderShortCode(order.id, order.orderNumber);
 
   const dateStr = order.createdAt
     ? new Date(order.createdAt).toLocaleString('pt-BR', {

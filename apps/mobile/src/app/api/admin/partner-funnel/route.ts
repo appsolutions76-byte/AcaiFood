@@ -105,17 +105,22 @@ export async function GET(request: Request) {
     let countApproved = 0;
 
     const partners: FunnelPartnerItem[] = partnerList.map((u: any) => {
-      const rawRole = String(u.role || '').toLowerCase();
-      const isStore = rawRole === 'partner' || rawRole === 'loja';
-      const isCourier = rawRole === 'courier' || rawRole === 'motorista' || rawRole === 'caminhao';
+      const rawRole = String(u.role || '').trim().toLowerCase();
+      const isStore = rawRole === 'partner' || rawRole === 'loja' || rawRole === 'seller';
+      const isTruck = rawRole === 'caminhao' || rawRole === 'truck';
+      const isCourier = rawRole === 'courier' || rawRole === 'motorista' || rawRole === 'driver' || rawRole === 'motoboy';
       const isSupplier = rawRole === 'supplier' || rawRole === 'fornecedor';
 
-      const role = isStore ? 'loja' : (isCourier ? 'motorista' : (isSupplier ? 'fornecedor' : rawRole));
-      const roleLabel = 
-        isStore ? 'Batedeira / Loja' :
-        (rawRole === 'caminhao' ? 'Motorista de Caminhão' :
-        (isCourier ? 'Motoboy / Entregador' :
-        (isSupplier ? 'Fornecedor de Frutos' : 'Parceiro')));
+      const role = isStore
+        ? 'loja'
+        : isTruck
+        ? 'caminhao'
+        : isCourier
+        ? 'motorista'
+        : isSupplier
+        ? 'fornecedor'
+        : rawRole;
+      const roleLabel = ROLE_LABELS[role] || 'Parceiro';
 
       const rawPhone = String(u.phone || u.telefone || '').replace(/\D/g, '');
       const rawDoc = String(u.cpf_cnpj || '').replace(/\D/g, '');
@@ -188,9 +193,9 @@ export async function GET(request: Request) {
         email: u.email || undefined,
         phone: rawPhone,
         role,
-        roleLabel: ROLE_LABELS[role] || 'Parceiro',
-        cidade: u.cidade || 'Não informada',
-        bairro: u.bairro || undefined,
+        roleLabel,
+        cidade: String(u.cidade || '').trim() || 'Não informada',
+        bairro: String(u.bairro || '').trim() || undefined,
         cpfCnpj: u.cpf_cnpj || undefined,
         status: u.status || 'paused',
         isOnline: Boolean(u.is_online),
