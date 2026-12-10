@@ -701,6 +701,21 @@ function definedOnly<T extends Record<string, any>>(obj: T): Partial<T> {
   return out as Partial<T>;
 }
 
+// Preserva campos privados do currentUser (email, cpfCnpj, pixKey, asaasAccountId etc.)
+// quando alguma action atualiza o usuário a partir de state.users[userId].
+function mergeCurrentUserPatch(
+  currentUser: User | null,
+  dictUser: User | undefined,
+  patch: Partial<User>
+): User | null {
+  if (!currentUser) return null;
+  return {
+    ...(dictUser ? definedOnly(dictUser) : {}),
+    ...currentUser,
+    ...patch
+  };
+}
+
 export async function getAuthHeaders() {
   const { data: { session } } = await supabase.auth.getSession();
   const headers: Record<string, string> = {
@@ -1341,8 +1356,9 @@ export const useAppStore = create<AppState>()(
                         serve_mode: (dbUser.serve_mode as any) || 'ALL'
                     };
                     if (state.currentUser && state.currentUser.id === dbUser.id) {
-                        updatedCurrentUser = keepLocalPrices(state.currentUser, { ...state.currentUser, ...definedOnly(userObj), status: storeStatus });
-                        newUsers[dbUser.id] = keepLocalPrices(state.currentUser, userObj);
+                        const mergedCurrent = keepLocalPrices(state.currentUser, { ...state.currentUser, ...definedOnly(userObj), status: storeStatus });
+                        updatedCurrentUser = mergedCurrent;
+                        newUsers[dbUser.id] = mergedCurrent;
                     } else {
                         newUsers[dbUser.id] = userObj;
                     }
@@ -1487,8 +1503,9 @@ export const useAppStore = create<AppState>()(
                         }
                     }
                     if (state.currentUser && state.currentUser.id === dbUser.id) {
-                        updatedCurrentUser = keepLocalPrices(state.currentUser, { ...state.currentUser, ...definedOnly(userObj), status: storeStatus });
-                        newUsers[dbUser.id] = keepLocalPrices(state.currentUser, userObj);
+                        const mergedCurrent = keepLocalPrices(state.currentUser, { ...state.currentUser, ...definedOnly(userObj), status: storeStatus });
+                        updatedCurrentUser = mergedCurrent;
+                        newUsers[dbUser.id] = mergedCurrent;
                     } else {
                         newUsers[dbUser.id] = userObj;
                     }
@@ -1587,16 +1604,18 @@ export const useAppStore = create<AppState>()(
         }
 
         set((state) => {
-          const user = state.users[userId] || (state.currentUser?.id === userId ? state.currentUser : null);
-          if (!user) return state;
-          const updatedUser = { 
-            ...user, 
-            asaasWalletId: isRealWallet ? finalWalletId : (user.asaasWalletId || finalWalletId), 
-            asaasLinked: true, 
-            pixKey: walletId 
-          };
           const isCurrent = state.currentUser?.id === userId;
-          return { 
+          const user = state.users[userId] || (isCurrent ? state.currentUser : null);
+          if (!user) return state;
+          const patch: Partial<User> = {
+            asaasWalletId: isRealWallet ? finalWalletId : (user.asaasWalletId || finalWalletId),
+            asaasLinked: true,
+            pixKey: walletId
+          };
+          const updatedUser = isCurrent
+            ? (mergeCurrentUserPatch(state.currentUser, state.users[userId], patch) as User)
+            : { ...user, ...patch };
+          return {
             users: { ...state.users, [userId]: updatedUser },
             currentUser: isCurrent ? updatedUser : state.currentUser
           };
@@ -1614,7 +1633,7 @@ export const useAppStore = create<AppState>()(
            const { data, error } = await supabase
              .from('platform_settings')
              .select('id, b2c_fee_percentage, motoboy_fee_per_km, motoboy_platform_fee_percentage, b2b_fee_percentage, truck_fee_per_km, truck_platform_fee_percentage, col_fee_percentage, col_fee_per_km, col_platform_fee_percentage, col_fixed_price, payout_time, courier_payment_mode, courier_fixed_fee, transporter_payment_mode, transporter_fixed_fee, ecopoint_payment_mode, ecopoint_fixed_fee, asaas_fee_split_actors, asaas_pix_fee_fixed, courier_min_fee, courier_min_km, courier_extra_km_fee, transporter_min_fee, transporter_min_km, transporter_extra_km_fee, ecopoint_min_fee, ecopoint_min_km, ecopoint_extra_km_fee')
-             .is('key', null)
+             .not('b2c_fee_percentage', 'is', null)
              .order('created_at', { ascending: true })
              .limit(1)
              .maybeSingle();
@@ -1711,7 +1730,7 @@ export const useAppStore = create<AppState>()(
          Object.keys(dbUpdates).forEach(key => { if ((dbUpdates as any)[key] === undefined) delete (dbUpdates as any)[key]; });
 
          try {
-           const { data: firstRow } = await supabase.from('platform_settings').select('id').is('key', null).order('created_at', { ascending: true }).limit(1).maybeSingle();
+           const { data: firstRow } = await supabase.from('platform_settings').select('id').not('b2c_fee_percentage', 'is', null).order('created_at', { ascending: true }).limit(1).maybeSingle();
            const targetId = firstRow?.id || (get().rates as any).id;
            
            let saveError: any = null;
@@ -1754,10 +1773,12 @@ export const useAppStore = create<AppState>()(
       setFreteSubsidy: async (userId, pct) => {
         markPriceEdit();
         set((state) => {
-          const user = state.users[userId];
-          if (!user) return state;
-          const updatedUser = { ...user, freteSubsidyPct: pct };
           const isCurrent = state.currentUser?.id === userId;
+          const user = state.users[userId] || (isCurrent ? state.currentUser : null);
+          if (!user) return state;
+          const updatedUser = isCurrent
+            ? (mergeCurrentUserPatch(state.currentUser, state.users[userId], { freteSubsidyPct: pct }) as User)
+            : { ...user, freteSubsidyPct: pct };
           return { 
             users: { ...state.users, [userId]: updatedUser },
             currentUser: isCurrent ? updatedUser : state.currentUser
@@ -1946,10 +1967,12 @@ export const useAppStore = create<AppState>()(
         lastLocationSent[userId] = { t: Date.now(), lat, lng };
 
         set((state) => {
-          const user = state.users[userId];
-          if (!user) return state;
-          const updatedUser = { ...user, lat, lng };
           const isCurrent = state.currentUser?.id === userId;
+          const user = state.users[userId] || (isCurrent ? state.currentUser : null);
+          if (!user) return state;
+          const updatedUser = isCurrent
+            ? (mergeCurrentUserPatch(state.currentUser, state.users[userId], { lat, lng }) as User)
+            : { ...user, lat, lng };
           return {
             users: { ...state.users, [userId]: updatedUser },
             currentUser: isCurrent ? updatedUser : state.currentUser
@@ -1979,12 +2002,15 @@ export const useAppStore = create<AppState>()(
       updateUserPrice: async (userId, b2cPrices, b2bPrice) => {
         markPriceEdit();
         set((state) => {
-          const user = state.users[userId] || (state.currentUser?.id === userId ? state.currentUser : null);
-          if (!user) return state;
-          const updatedUser = { ...user };
-          if (b2cPrices) updatedUser.priceB2C = { popular: 20, medio: 26, grosso: 35, ...(user.priceB2C || {}), ...b2cPrices };
-          if (b2bPrice !== undefined) updatedUser.priceB2B = b2bPrice;
           const isCurrent = state.currentUser?.id === userId;
+          const user = state.users[userId] || (isCurrent ? state.currentUser : null);
+          if (!user) return state;
+          const patch: Partial<User> = {};
+          if (b2cPrices) patch.priceB2C = { popular: 20, medio: 26, grosso: 35, ...(user.priceB2C || {}), ...b2cPrices };
+          if (b2bPrice !== undefined) patch.priceB2B = b2bPrice;
+          const updatedUser = isCurrent
+            ? (mergeCurrentUserPatch(state.currentUser, state.users[userId], patch) as User)
+            : { ...user, ...patch };
           return { 
             users: { ...state.users, [userId]: updatedUser },
             currentUser: isCurrent ? updatedUser : state.currentUser
@@ -2035,11 +2061,14 @@ export const useAppStore = create<AppState>()(
 
       addProduct: async (userId, product) => {
         set((state) => {
-          const user = state.users[userId] || (state.currentUser?.id === userId ? state.currentUser : null);
+          const isCurrent = state.currentUser?.id === userId;
+          const user = state.users[userId] || (isCurrent ? state.currentUser : null);
           if (!user) return state;
           const currentProducts = user.products || [];
-          const updatedUser = { ...user, products: [...currentProducts, product] };
-          const isCurrent = state.currentUser?.id === userId;
+          const patch: Partial<User> = { products: [...currentProducts, product] };
+          const updatedUser = isCurrent
+            ? (mergeCurrentUserPatch(state.currentUser, state.users[userId], patch) as User)
+            : { ...user, ...patch };
           return { 
             users: { ...state.users, [userId]: updatedUser },
             currentUser: isCurrent ? updatedUser : state.currentUser
@@ -2088,10 +2117,13 @@ export const useAppStore = create<AppState>()(
 
       removeProduct: async (userId, productId) => {
         set((state) => {
-          const user = state.users[userId] || (state.currentUser?.id === userId ? state.currentUser : null);
-          if (!user || !user.products) return state;
-          const updatedUser = { ...user, products: user.products.filter(p => p.id !== productId) };
           const isCurrent = state.currentUser?.id === userId;
+          const user = state.users[userId] || (isCurrent ? state.currentUser : null);
+          if (!user || !user.products) return state;
+          const patch: Partial<User> = { products: user.products.filter(p => p.id !== productId) };
+          const updatedUser = isCurrent
+            ? (mergeCurrentUserPatch(state.currentUser, state.users[userId], patch) as User)
+            : { ...user, ...patch };
           return { 
             users: { ...state.users, [userId]: updatedUser },
             currentUser: isCurrent ? updatedUser : state.currentUser
@@ -2109,11 +2141,14 @@ export const useAppStore = create<AppState>()(
 
       updateProduct: async (userId, productId, updatedData) => {
         set((state) => {
-          const user = state.users[userId] || (state.currentUser?.id === userId ? state.currentUser : null);
+          const isCurrent = state.currentUser?.id === userId;
+          const user = state.users[userId] || (isCurrent ? state.currentUser : null);
           if (!user || !user.products) return state;
           const updatedProducts = user.products.map(p => p.id === productId ? { ...p, ...updatedData } : p);
-          const updatedUser = { ...user, products: updatedProducts };
-          const isCurrent = state.currentUser?.id === userId;
+          const patch: Partial<User> = { products: updatedProducts };
+          const updatedUser = isCurrent
+            ? (mergeCurrentUserPatch(state.currentUser, state.users[userId], patch) as User)
+            : { ...user, ...patch };
           return { 
             users: { ...state.users, [userId]: updatedUser },
             currentUser: isCurrent ? updatedUser : state.currentUser
@@ -2155,7 +2190,8 @@ export const useAppStore = create<AppState>()(
         let updatedAvail: { popular: boolean; medio: boolean; grosso: boolean; branco?: boolean; congelado?: boolean } = { popular: true, medio: true, grosso: true, branco: true, congelado: true };
         let updatedImages = {};
         set((state) => {
-          const user = state.users[userId] || (state.currentUser?.id === userId ? state.currentUser : null);
+          const isCurrent = state.currentUser?.id === userId;
+          const user = state.users[userId] || (isCurrent ? state.currentUser : null);
           if (!user) return state;
           const currentAvail = user.availabilityB2C || { popular: true, medio: true, grosso: true, branco: true, congelado: true };
           updatedAvail = {
@@ -2167,8 +2203,10 @@ export const useAppStore = create<AppState>()(
             [type]: (currentAvail as any)[type] === false ? true : false
           };
           updatedImages = user.imagesB2C || {};
-          const updatedUser = { ...user, availabilityB2C: updatedAvail };
-          const isCurrent = state.currentUser?.id === userId;
+          const patch: Partial<User> = { availabilityB2C: updatedAvail };
+          const updatedUser = isCurrent
+            ? (mergeCurrentUserPatch(state.currentUser, state.users[userId], patch) as User)
+            : { ...user, ...patch };
           return {
             users: { ...state.users, [userId]: updatedUser },
             currentUser: isCurrent ? updatedUser : state.currentUser
@@ -2202,10 +2240,13 @@ export const useAppStore = create<AppState>()(
       
       updateStorePhoto: async (userId, photoUrl) => {
         set((state) => {
-          const user = state.users[userId] || (state.currentUser?.id === userId ? state.currentUser : null);
-          if (!user) return state;
-          const updatedUser = { ...user, photo: photoUrl };
           const isCurrent = state.currentUser?.id === userId;
+          const user = state.users[userId] || (isCurrent ? state.currentUser : null);
+          if (!user) return state;
+          const patch: Partial<User> = { photo: photoUrl };
+          const updatedUser = isCurrent
+            ? (mergeCurrentUserPatch(state.currentUser, state.users[userId], patch) as User)
+            : { ...user, ...patch };
           return {
             users: { ...state.users, [userId]: updatedUser },
             currentUser: isCurrent ? updatedUser : state.currentUser
@@ -2240,7 +2281,8 @@ export const useAppStore = create<AppState>()(
         let updatedAvail: { popular: boolean; medio: boolean; grosso: boolean; branco?: boolean } = { popular: true, medio: true, grosso: true, branco: true };
         let updatedImages: Record<string, string | undefined> = {};
         set((state) => {
-          const user = state.users[userId] || (state.currentUser?.id === userId ? state.currentUser : null);
+          const isCurrent = state.currentUser?.id === userId;
+          const user = state.users[userId] || (isCurrent ? state.currentUser : null);
           if (!user) return state;
           const currentAvail = user.availabilityB2C || { popular: true, medio: true, grosso: true, branco: true };
           updatedAvail = {
@@ -2254,8 +2296,10 @@ export const useAppStore = create<AppState>()(
             ...currentImages,
             [type]: imageUrl
           };
-          const updatedUser = { ...user, imagesB2C: updatedImages };
-          const isCurrent = state.currentUser?.id === userId;
+          const patch: Partial<User> = { imagesB2C: updatedImages };
+          const updatedUser = isCurrent
+            ? (mergeCurrentUserPatch(state.currentUser, state.users[userId], patch) as User)
+            : { ...user, ...patch };
           return {
             users: { ...state.users, [userId]: updatedUser },
             currentUser: isCurrent ? updatedUser : state.currentUser
@@ -2290,15 +2334,18 @@ export const useAppStore = create<AppState>()(
         markPriceEdit();
         let updatedDescs: Record<string, string | undefined> = {};
         set((state) => {
-          const user = state.users[userId] || (state.currentUser?.id === userId ? state.currentUser : null);
+          const isCurrent = state.currentUser?.id === userId;
+          const user = state.users[userId] || (isCurrent ? state.currentUser : null);
           if (!user) return state;
           const currentDescs = user.descriptionsB2C || {};
           updatedDescs = {
             ...currentDescs,
             ...descriptions
           };
-          const updatedUser = { ...user, descriptionsB2C: updatedDescs };
-          const isCurrent = state.currentUser?.id === userId;
+          const patch: Partial<User> = { descriptionsB2C: updatedDescs };
+          const updatedUser = isCurrent
+            ? (mergeCurrentUserPatch(state.currentUser, state.users[userId], patch) as User)
+            : { ...user, ...patch };
           return {
             users: { ...state.users, [userId]: updatedUser },
             currentUser: isCurrent ? updatedUser : state.currentUser
@@ -2335,7 +2382,8 @@ export const useAppStore = create<AppState>()(
         let updatedAvail = { lata: true };
         let updatedImages = {};
         set((state) => {
-          const user = state.users[userId] || (state.currentUser?.id === userId ? state.currentUser : null);
+          const isCurrent = state.currentUser?.id === userId;
+          const user = state.users[userId] || (isCurrent ? state.currentUser : null);
           if (!user) return state;
           const currentAvail = user.availabilityB2B || { lata: true };
           updatedAvail = {
@@ -2343,8 +2391,10 @@ export const useAppStore = create<AppState>()(
             lata: currentAvail.lata === false ? true : false
           };
           updatedImages = user.imagesB2B || {};
-          const updatedUser = { ...user, availabilityB2B: updatedAvail };
-          const isCurrent = state.currentUser?.id === userId;
+          const patch: Partial<User> = { availabilityB2B: updatedAvail };
+          const updatedUser = isCurrent
+            ? (mergeCurrentUserPatch(state.currentUser, state.users[userId], patch) as User)
+            : { ...user, ...patch };
           return {
             users: { ...state.users, [userId]: updatedUser },
             currentUser: isCurrent ? updatedUser : state.currentUser
@@ -2379,7 +2429,8 @@ export const useAppStore = create<AppState>()(
         let updatedAvail = { lata: true };
         let updatedImages: Record<string, string | undefined> = {};
         set((state) => {
-          const user = state.users[userId] || (state.currentUser?.id === userId ? state.currentUser : null);
+          const isCurrent = state.currentUser?.id === userId;
+          const user = state.users[userId] || (isCurrent ? state.currentUser : null);
           if (!user) return state;
           updatedAvail = user.availabilityB2B || { lata: true };
           const currentImages = user.imagesB2B || {};
@@ -2387,8 +2438,10 @@ export const useAppStore = create<AppState>()(
             ...currentImages,
             lata: imageUrl
           };
-          const updatedUser = { ...user, imagesB2B: updatedImages };
-          const isCurrent = state.currentUser?.id === userId;
+          const patch: Partial<User> = { imagesB2B: updatedImages };
+          const updatedUser = isCurrent
+            ? (mergeCurrentUserPatch(state.currentUser, state.users[userId], patch) as User)
+            : { ...user, ...patch };
           return {
             users: { ...state.users, [userId]: updatedUser },
             currentUser: isCurrent ? updatedUser : state.currentUser

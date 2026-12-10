@@ -65,14 +65,53 @@ export async function POST(request: Request) {
       companyType
     } = body;
 
-    if (!userId || !name || !email || !cpfCnpj) {
+    const supabase = getSupabaseAdmin();
+
+    const callerRole = String(auth.profile?.role || '').toUpperCase();
+    const isAdmin = callerRole === 'ADMIN' || auth.profile?.role === 'admin';
+    const callerId = auth.user?.id || auth.profile?.id;
+    const effectiveUserId = String(userId || (!isAdmin ? callerId || '' : '')).trim();
+
+    if (!effectiveUserId) {
       return NextResponse.json(
-        { error: 'userId, name, email e cpfCnpj são obrigatórios' },
+        { error: 'userId é obrigatório' },
         { status: 400 }
       );
     }
 
-    const cleanCpfCnpj = String(cpfCnpj).replace(/\D/g, '');
+    if (!isAdmin && callerId !== effectiveUserId) {
+      return NextResponse.json({ error: 'Você só pode vincular uma subconta ao seu próprio perfil de usuário.' }, { status: 403 });
+    }
+
+    // Carrega dados autoritativos do cadastro no Supabase para fallback seguro de nome, e-mail e CPF/CNPJ
+    // (evita erro quando o estado em memória do cliente perde campos privados após reload/GPS).
+    const { data: docRow, error: docReadErr } = await supabase
+      .from('users')
+      .select('name, email, cpf_cnpj, pix_key, asaas_account_id')
+      .eq('id', effectiveUserId)
+      .maybeSingle();
+    if (docReadErr || !docRow) {
+      return NextResponse.json({ error: 'Não foi possível ler o seu cadastro. Tente novamente.' }, { status: 500 });
+    }
+
+    const effectiveName = String(name || docRow.name || '').trim();
+    const effectiveEmail = String(
+      email || docRow.email || (callerId === effectiveUserId ? auth.user?.email || '' : '')
+    ).trim().toLowerCase();
+    const effectiveCpfCnpjInput = String(cpfCnpj || docRow.cpf_cnpj || '').trim();
+
+    const missingIdentity: string[] = [];
+    if (!effectiveName) missingIdentity.push('nome');
+    if (!effectiveEmail) missingIdentity.push('e-mail');
+    if (!effectiveCpfCnpjInput) missingIdentity.push('CPF/CNPJ');
+    if (missingIdentity.length > 0) {
+      return NextResponse.json(
+        { error: `Dados obrigatórios ausentes no cadastro: ${missingIdentity.join(', ')}.` },
+        { status: 400 }
+      );
+    }
+
+    const cleanCpfCnpj = effectiveCpfCnpjInput.replace(/\D/g, '');
     const cleanPhone = String(phone || '').replace(/\D/g, '');
     const isCpf = cleanCpfCnpj.length === 11;
     const isCnpj = cleanCpfCnpj.length === 14;
@@ -140,28 +179,10 @@ export async function POST(request: Request) {
     if (missingAddress.length > 0) {
       return NextResponse.json({ error: `Dados de endereço obrigatórios para a subconta: ${missingAddress.join(', ')}` }, { status: 400 });
     }
-    const supabase = getSupabaseAdmin();
-
-    const callerRole = String(auth.profile?.role || '').toUpperCase();
-    const isAdmin = callerRole === 'ADMIN' || auth.profile?.role === 'admin';
-    const callerId = auth.user?.id || auth.profile?.id;
-
-    if (!isAdmin && callerId !== userId) {
-      return NextResponse.json({ error: 'Você só pode vincular uma subconta ao seu próprio perfil de usuário.' }, { status: 403 });
-    }
-
     // R59: o app não grava CPF/CNPJ direto no banco (bloqueado desde a R12). Aqui, com a
     // chave de servidor, o CPF/CNPJ é salvo apenas se o perfil ainda não tem um válido e
     // ainda não existe subconta Asaas. Um CPF/CNPJ válido já cadastrado nunca é trocado.
     {
-      const { data: docRow, error: docReadErr } = await supabase
-        .from('users')
-        .select('cpf_cnpj, pix_key, asaas_account_id')
-        .eq('id', userId)
-        .maybeSingle();
-      if (docReadErr || !docRow) {
-        return NextResponse.json({ error: 'Não foi possível ler o seu cadastro. Tente novamente.' }, { status: 500 });
-      }
       const storedDoc = onlyDocDigits(docRow.cpf_cnpj);
       if (isValidCpfCnpj(storedDoc)) {
         if (storedDoc !== cleanCpfCnpj) {
@@ -180,13 +201,13 @@ export async function POST(request: Request) {
         const docUpdate: Record<string, string> = { cpf_cnpj: cleanCpfCnpj };
         // A chave Pix dos parceiros é o próprio CPF/CNPJ: preenche se estiver vazia ou se era o documento antigo
         if (!storedPix || (storedDoc && storedPix === storedDoc)) docUpdate.pix_key = cleanCpfCnpj;
-        const { error: docSaveErr } = await supabase.from('users').update(docUpdate).eq('id', userId);
+        const { error: docSaveErr } = await supabase.from('users').update(docUpdate).eq('id', effectiveUserId);
         if (docSaveErr) {
           console.error('[Subaccount] Falha ao salvar CPF/CNPJ:', docSaveErr.message);
           return NextResponse.json({ error: 'Não foi possível salvar o CPF/CNPJ. Tente novamente.' }, { status: 500 });
         }
         await logAsaasRequest({
-          userId, action: 'CPF_CNPJ_SAVED_BY_SERVER',
+          userId: effectiveUserId, action: 'CPF_CNPJ_SAVED_BY_SERVER',
           responseBody: { hadPrevious: !!storedDoc, pixKeyUpdated: !!docUpdate.pix_key }
         });
       }
@@ -205,7 +226,7 @@ export async function POST(request: Request) {
           address_number: effectiveAddressNumber || undefined,
           province: effectiveProvince || undefined
         })
-        .eq('id', userId);
+        .eq('id', effectiveUserId);
       if (saveErr) {
         return NextResponse.json({ error: 'Não foi possível salvar os dados da conta de pagamento.' }, { status: 500 });
       }
@@ -223,7 +244,7 @@ export async function POST(request: Request) {
     const { data: acceptedTerms } = await supabase
       .from('terms_acceptances')
       .select('document')
-      .eq('user_id', userId)
+      .eq('user_id', effectiveUserId)
       .eq('version', CURRENT_TERMS_VERSION);
 
     const acceptedDocs = new Set((acceptedTerms || []).map((t: any) => t.document));
@@ -254,7 +275,7 @@ export async function POST(request: Request) {
     });
     const searchData = await accountSearchRes.json();
     await logAsaasRequest({
-      userId, action: 'SUBACCOUNT_SEARCH_BY_CPF', method: 'GET', endpoint: '/v3/accounts?cpfCnpj=…',
+      userId: effectiveUserId, action: 'SUBACCOUNT_SEARCH_BY_CPF', method: 'GET', endpoint: '/v3/accounts?cpfCnpj=…',
       requestBody: { cpfCnpj: cleanCpfCnpj }, responseStatus: accountSearchRes.status,
       responseBody: { totalCount: searchData?.totalCount, data: (searchData?.data || []).map((a: any) => ({ id: a.id, name: a.name, email: a.email, walletId: a.walletId })) },
     });
@@ -270,12 +291,12 @@ export async function POST(request: Request) {
       const { data: currentUser } = await supabase
         .from('users')
         .select('asaas_account_id')
-        .eq('id', userId)
+        .eq('id', effectiveUserId)
         .maybeSingle();
       const { data: secretRow } = await supabase
         .from('partner_secrets')
         .select('user_id')
-        .eq('user_id', userId)
+        .eq('user_id', effectiveUserId)
         .maybeSingle();
 
       if (currentUser?.asaas_account_id === found.id && secretRow) {
@@ -295,7 +316,7 @@ export async function POST(request: Request) {
           .from('users')
           .select('id, email, cpf_cnpj')
           .eq('asaas_account_id', found.id)
-          .neq('id', userId)
+          .neq('id', effectiveUserId)
           .limit(5);
         const owners = (ownerRows || []).filter((o: any) => cleanDoc(o.cpf_cnpj) === cleanCpfCnpj);
         // A principal é quem tem a chave da subconta guardada e não é, ela mesma, vinculada
@@ -309,20 +330,20 @@ export async function POST(request: Request) {
           const { data: existing } = await supabase
             .from('payment_account_links')
             .select('id, status')
-            .eq('linked_user_id', userId)
+            .eq('linked_user_id', effectiveUserId)
             .in('status', ['PENDING', 'ACTIVE'])
             .maybeSingle();
           if (!existing) {
             const { error: linkErr } = await supabase.from('payment_account_links').insert({
               owner_user_id: owner.id,
-              linked_user_id: userId,
+              linked_user_id: effectiveUserId,
               cpf_cnpj: cleanCpfCnpj,
               asaas_account_id: found.id,
               status: 'PENDING',
             });
             if (linkErr) throw linkErr;
           }
-          await logAsaasRequest({ userId, action: 'SUBACCOUNT_LINK_REQUESTED', responseBody: { ownerUserId: owner.id, accountId: found.id } });
+          await logAsaasRequest({ userId: effectiveUserId, action: 'SUBACCOUNT_LINK_REQUESTED', responseBody: { ownerUserId: owner.id, accountId: found.id } });
           return NextResponse.json({
             error: `Você já tem uma conta de recebimento com este CPF/CNPJ (conta principal: ${maskEmail(owner.email)}). Enviamos um pedido de vínculo: aprove na conta principal, no cartão "Contas vinculadas", e esta conta passa a receber pela mesma subconta.`,
             status: 'LINK_REQUESTED'
@@ -335,7 +356,7 @@ export async function POST(request: Request) {
       await supabase
         .from('users')
         .update({ asaas_account_status: 'NEEDS_ADMIN' })
-        .eq('id', userId);
+        .eq('id', effectiveUserId);
 
       return NextResponse.json({
         error: 'Já existe uma subconta Asaas com este CPF/CNPJ. Nossa equipe vai concluir a vinculação; fale com o suporte.',
@@ -345,8 +366,8 @@ export async function POST(request: Request) {
 
     if (!walletId) {
       const accountPayload: any = {
-        name: name,
-        email: email,
+        name: effectiveName,
+        email: effectiveEmail,
         cpfCnpj: cleanCpfCnpj,
         companyType: effectiveCompanyType,
         mobilePhone: mobileDigits,
@@ -395,7 +416,7 @@ export async function POST(request: Request) {
       const accountData = await createRes.json();
       // R47: registro da requisição de criação (sem apiKey nem token de webhook) para o suporte do Asaas
       await logAsaasRequest({
-        userId, action: 'SUBACCOUNT_CREATE', method: 'POST', endpoint: '/v3/accounts',
+        userId: effectiveUserId, action: 'SUBACCOUNT_CREATE', method: 'POST', endpoint: '/v3/accounts',
         requestBody: accountPayload, responseStatus: createRes.status, responseBody: accountData,
         error: (!accountData?.walletId && !accountData?.id) ? 'Falha na criação' : null,
       });
@@ -412,7 +433,7 @@ export async function POST(request: Request) {
     }
 
     // Gravação segura no Supabase
-    if (userId) {
+    if (effectiveUserId) {
       await supabase
         .from('users')
         .update({
@@ -427,7 +448,7 @@ export async function POST(request: Request) {
           address_number: effectiveAddressNumber || undefined,
           province: effectiveProvince || undefined
         })
-        .eq('id', userId);
+        .eq('id', effectiveUserId);
 
       // A chave da subconta só vem nesta resposta: sem ela o app não consegue mostrar
       // os documentos (link do Asaas) nem consultar a aprovação. Falha aqui = admin.
@@ -436,7 +457,7 @@ export async function POST(request: Request) {
         const { error: keyErr } = await supabase
           .from('partner_secrets')
           .upsert({
-            user_id: userId,
+            user_id: effectiveUserId,
             asaas_account_api_key: accountApiKey,
             updated_at: new Date().toISOString()
           }, { onConflict: 'user_id' });
@@ -444,12 +465,12 @@ export async function POST(request: Request) {
         if (keyErr) console.error('[Subaccount] Falha ao guardar a chave da subconta:', keyErr.message);
       }
       if (!keySaved) {
-        await supabase.from('users').update({ asaas_account_status: 'NEEDS_ADMIN' }).eq('id', userId);
+        await supabase.from('users').update({ asaas_account_status: 'NEEDS_ADMIN' }).eq('id', effectiveUserId);
         try {
           await supabase.from('admin_audit_log').insert({
             action: 'ASAAS_SUBACCOUNT_KEY_MISSING',
             target_type: 'USER',
-            target_id: String(userId),
+            target_id: String(effectiveUserId),
             after_state: { accountId, motivo: accountApiKey ? 'erro ao gravar a chave' : 'Asaas não devolveu apiKey' }
           });
         } catch (_e) {}

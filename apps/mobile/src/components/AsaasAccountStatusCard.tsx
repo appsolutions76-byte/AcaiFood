@@ -55,8 +55,10 @@ export function AsaasAccountStatusCard() {
     cpfCnpjInput: ''
   });
 
-  // R59: o CPF/CNPJ do perfil vem de get_my_profile_json (a lista de usuários em memória não o traz).
+  // R59: o CPF/CNPJ, e-mail e nome do perfil vêm de get_my_profile_json (a lista de usuários em memória não traz colunas sensíveis).
   const [profileDoc, setProfileDoc] = useState<string>('');
+  const [profileEmail, setProfileEmail] = useState<string>('');
+  const [profileName, setProfileName] = useState<string>('');
   const [profileLoaded, setProfileLoaded] = useState(false);
   const storeDoc = onlyDigits(currentUser?.cpfCnpj);
   const cpfCnpjSaved = isValidCpfCnpj(storeDoc) ? storeDoc : (isValidCpfCnpj(profileDoc) ? profileDoc : '');
@@ -129,11 +131,25 @@ export function AsaasAccountStatusCard() {
       setProfileLoaded(true);
       if (!data) return;
       const doc = onlyDigits(data.cpf_cnpj);
+      const dbEmail = String(data.email || '').trim();
+      const dbName = String(data.name || '').trim();
       setProfileDoc(doc);
-      if (isValidCpfCnpj(doc)) {
-        useAppStore.setState((state: any) => ({
-          currentUser: state.currentUser && state.currentUser.id === data.id ? { ...state.currentUser, cpfCnpj: doc } : state.currentUser
-        }));
+      if (dbEmail) setProfileEmail(dbEmail);
+      if (dbName) setProfileName(dbName);
+      if (isValidCpfCnpj(doc) || dbEmail || dbName) {
+        useAppStore.setState((state: any) => {
+          if (!state.currentUser || state.currentUser.id !== data.id) return state;
+          const nextUser = {
+            ...state.currentUser,
+            ...(isValidCpfCnpj(doc) ? { cpfCnpj: doc } : {}),
+            ...(dbEmail && !state.currentUser.email ? { email: dbEmail } : {}),
+            ...(dbName && !state.currentUser.name ? { name: dbName } : {})
+          };
+          return {
+            currentUser: nextUser,
+            users: { ...state.users, [data.id]: { ...(state.users?.[data.id] || {}), ...nextUser } }
+          };
+        });
       }
       setForm(f => ({
         ...f,
@@ -177,8 +193,8 @@ export function AsaasAccountStatusCard() {
         headers,
         body: JSON.stringify({
           userId: currentUser.id,
-          name: currentUser.name,
-          email: currentUser.email,
+          name: currentUser.name || profileName,
+          email: currentUser.email || profileEmail,
           cpfCnpj,
           phone: form.phone,
           endereco: form.endereco,
