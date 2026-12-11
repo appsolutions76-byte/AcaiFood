@@ -14,7 +14,8 @@ import { SupportChatButton } from "@/components/SupportChatButton";
 
 import { supabase } from "@/lib/supabase";
 import PartnerActivationGuard from "@/components/PartnerActivationGuard";
-import { initAudioUnlock, playDeliveryAlertTone } from "@/lib/soundAlerts";
+import { initAudioUnlock } from "@/lib/soundAlerts";
+import { triggerAlert } from "@/lib/appNotify";
 import { AsaasPartnerBadge } from "@/components/AsaasPartnerBadge";
 import { AppSolutionsBrandCard } from "@/components/AppSolutionsBrandCard";
 import { PartnerWithdrawalSection } from "@/components/PartnerWithdrawalSection";
@@ -233,21 +234,29 @@ export default function MotoboyDashboard() {
   }, [mounted, currentUser?.id, currentUser?.status]);
 
   // Notificação sonora quando surgirem novas corridas prontas no Radar (Hook declarado antes de retornos condicionais)
-  const availableRadarCount = (store.orders || []).filter((o: any) => {
+  const availableRadarIds = (store.orders || []).filter((o: any) => {
     if (!o) return false;
     const st = String(o.status || '').toLowerCase().trim();
     // R35: pedido que o próprio entregador comprou não entra no radar dele
     return (st === 'pronto' || st === 'ready' || st === 'searching_operator') && (!o.motoristaId || o.motoristaId === null) && (o.type === 'B2C' || !o.type) && o.clienteId !== currentUser?.id;
-  }).length;
+  }).map((o: any) => String(o.id)).sort().join(',');
 
+  // R68d: alerta completo (som + vibração + notificação + aviso na tela) para cada corrida NOVA no radar.
+  // Funciona mesmo se o tempo real cair, porque compara a lista que chega pela atualização periódica.
+  const radarSeenRef = React.useRef<Set<string> | null>(null);
   useEffect(() => {
-    if (mounted && availableRadarCount > lastAvailableCountRef.current) {
-      playDeliveryAlertTone();
+    if (!mounted) return;
+    const ids = new Set(availableRadarIds ? availableRadarIds.split(',') : []);
+    if (radarSeenRef.current) {
+      ids.forEach((id) => {
+        if (!radarSeenRef.current!.has(id)) {
+          triggerAlert('corrida', id, 'Nova corrida disponível!', 'Tem pedido pronto no radar. Toque para aceitar a corrida.');
+        }
+      });
     }
-    if (mounted) {
-      lastAvailableCountRef.current = availableRadarCount;
-    }
-  }, [mounted, availableRadarCount]);
+    radarSeenRef.current = ids;
+    lastAvailableCountRef.current = ids.size;
+  }, [mounted, availableRadarIds]);
 
   if (!mounted) {
     return <div className="min-h-screen bg-gray-50 dark:bg-zinc-950 flex items-center justify-center p-6"><p>Carregando...</p></div>;

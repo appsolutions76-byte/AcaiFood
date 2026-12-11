@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from 'react';
+import { PartnerAlertCenter } from "@/components/PartnerAlertCenter";
 import { useRouter } from 'next/navigation';
 import { useAppStore } from '@/store/useAppStore';
 import { 
@@ -466,6 +467,9 @@ export function PartnerDashboardLayout({
 
           </div>
         </header>
+
+        {/* R68d: tempo real + notificações + aviso de pedido/corrida */}
+        <PartnerAlertCenter />
 
         {/* MOBILE DRAWER EXCLUSIVO MOBILE PARA PARCEIROS */}
         {mobileMenuOpen && (

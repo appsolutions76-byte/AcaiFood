@@ -5,7 +5,8 @@ import { persist } from 'zustand/middleware';
 import { supabase } from '@/lib/supabase';
 import { validateCpfCnpjDigits } from '@/lib/pix';
 import { cpfCnpjErrorMessage } from '@/lib/document';
-import { initAudioUnlock, playNewOrderChime, playDeliveryAlertTone } from '@/lib/soundAlerts';
+import { initAudioUnlock } from '@/lib/soundAlerts';
+import { triggerAlert, setRealtimeStatus } from '@/lib/appNotify';
 import { detectSignupOrigin, getStoredAffiliateRef } from '@/lib/signupOrigin';
 
 // R37 (segurança): chaves/segredos que NUNCA podem ficar no estado do app, no
@@ -604,6 +605,8 @@ interface AppState {
   loginWithCredentials: (email: string, pass: string) => Promise<boolean>;
   registerUser: (data: Omit<User, 'id'>) => Promise<User | null>;
   fetchLojas: (force?: boolean) => Promise<void>;
+  /** R68c: recarrega só a vitrine de uma loja (leve), para o cliente ver esgotado/disponível e preços na hora */
+  refreshStorefront: (partnerId: string) => Promise<void>;
   logout: () => void;
   linkAsaasAccount: (userId: string, walletId: string) => Promise<void>;
   fetchRates: (force?: boolean) => Promise<void>;
@@ -670,6 +673,15 @@ const PENDING_PIX_MAX_AGE_MS = 60 * 60 * 1000; // só pedidos criados há menos 
 const PENDING_PIX_MAX_PER_CYCLE = 3; // no máximo 3 consultas por rodada
 let visibilityRefreshBound = false;
 let supabaseChannel: any = null;
+// R68 (11/12/2026): canal separado para acompanhar só os usuários que interessam
+// (o próprio usuário + motoristas dos pedidos ativos). Evita que cada GPS de motoboy
+// seja enviado para todos os aparelhos abertos.
+let usersTrackingChannel: any = null;
+let usersTrackingKey = '';
+// R68d: o tempo real já foi iniciado alguma vez nesta aba (para reiniciar ao trocar de conta)
+let realtimeStartedOnce = false;
+// R68f: para quem o canal atual foi aberto (evita reabrir à toa e o canal "fantasma")
+let realtimeChannelUserKey = '';
 let ordersDebounceTimer: any = null;
 let lastFetchAllUsersTime = 0;
 // Depois que o parceiro salva preço/descrição/subsídio, a busca periódica (4 s) pode trazer
@@ -677,7 +689,9 @@ let lastFetchAllUsersTime = 0;
 let priceEditLockUntil = 0;
 const markPriceEdit = () => { priceEditLockUntil = Date.now() + 20000; };
 const keepLocalPrices = (prev: any, next: any) => (prev && Date.now() < priceEditLockUntil)
-  ? { ...next, priceB2C: prev.priceB2C, priceB2B: prev.priceB2B, descriptionsB2C: prev.descriptionsB2C, freteSubsidyPct: prev.freteSubsidyPct }
+  ? { ...next, priceB2C: prev.priceB2C, priceB2B: prev.priceB2B, descriptionsB2C: prev.descriptionsB2C, freteSubsidyPct: prev.freteSubsidyPct,
+      // R68b: disponibilidade (esgotado/disponível) e fotos também ficam com o valor local durante a janela
+      availabilityB2C: prev.availabilityB2C, imagesB2C: prev.imagesB2C }
   : next;
 let lastFetchLojasTime = 0;
 let lastFetchRatesTime = 0;
@@ -1205,13 +1219,31 @@ export const useAppStore = create<AppState>()(
           if (!catalogLite) get().fetchLojas(true);
           get().fetchAllUsers(true);
           if (currentUser) {
-              get().fetchOrders(currentUser.id);
+              // R68: depois de carregar os pedidos, ajusta quem acompanhar no mapa
+              Promise.resolve(get().fetchOrders(currentUser.id)).then(() => syncUsersTracking()).catch(() => {});
           }
           get().startAutoRefresh();
 
-          if (supabaseChannel) {
-              supabaseChannel.unsubscribe();
+          if (usersTrackingChannel) {
+              try { supabase.removeChannel(usersTrackingChannel); } catch (_e) {}
+              usersTrackingChannel = null;
+              usersTrackingKey = '';
           }
+
+          // R68d: remove o canal antigo de verdade (unsubscribe sozinho deixa o canal no cliente
+          // e o próximo supabase.channel() com o mesmo nome podia reaproveitar um canal fechando)
+          realtimeStartedOnce = true;
+          // R68f: se o canal já está aberto (ou abrindo) para o mesmo login, não reabre.
+          // Reabrir em seguida reaproveitava o canal que estava fechando e ele terminava sem assinaturas.
+          const rtKeyNow = currentUser?.id || 'anon';
+          const chState = String(supabaseChannel?.state || '');
+          if (supabaseChannel && realtimeChannelUserKey === rtKeyNow && (chState === 'joined' || chState === 'joining')) {
+              return;
+          }
+          const previousChannel = supabaseChannel;
+          supabaseChannel = null;
+          realtimeChannelUserKey = rtKeyNow;
+          setRealtimeStatus('connecting');
 
           initAudioUnlock();
 
@@ -1225,13 +1257,40 @@ export const useAppStore = create<AppState>()(
               }, 3000);
           };
 
-          let channel = supabase.channel('schema-db-changes');
+          // R68: perfil de quem está assinando, para filtrar o Realtime no servidor
+          const rtUser = get().currentUser;
+          const rtRole = String(rtUser?.role || '').toLowerCase();
+          const rtIsAdmin = rtRole === 'admin';
+          const rtIsDriver = ['motorista', 'motoboy', 'caminhao', 'courier', 'driver'].includes(rtRole);
+          const rtStorefrontId = rtUser?.storefrontId || (rtUser ? get().users?.[rtUser.id]?.storefrontId : undefined);
 
-          channel = channel
-              .on(
-                  'postgres_changes',
-                  { event: '*', schema: 'public', table: 'orders' },
-                  (payload: any) => {
+          // Filtros de pedidos por perfil (o RLS já limitava o que cada um recebe;
+          // o filtro faz o servidor descartar antes, sem checar RLS para cada aparelho)
+          const ordersFilters: (string | undefined)[] = [];
+          // R68e: filtros desligados por enquanto. Com eles o canal dizia "conectado", mas o
+          // servidor não registrava as assinaturas. Volta ao formato antigo, que funciona.
+          const USE_RT_FILTERS = false;
+          if (!USE_RT_FILTERS) {
+              ordersFilters.push(undefined);
+          } else if (rtUser) {
+              if (rtIsAdmin) {
+                  ordersFilters.push(undefined);
+              } else if (rtIsDriver) {
+                  ordersFilters.push(`driver_id=eq.${rtUser.id}`);
+                  ordersFilters.push('status=in.(READY,SEARCHING_OPERATOR,ready,PAID)');
+              } else {
+                  ordersFilters.push(`buyer_id=eq.${rtUser.id}`);
+                  if (rtStorefrontId) {
+                      ordersFilters.push(`seller_storefront_id=eq.${rtStorefrontId}`);
+                  } else if (rtRole === 'loja' || rtRole === 'batedeira' || rtRole === 'fornecedor') {
+                      // Sem o id da loja ainda: mantém o comportamento antigo (sem filtro)
+                      ordersFilters.length = 0;
+                      ordersFilters.push(undefined);
+                  }
+              }
+          }
+
+          const ordersHandler = (payload: any) => {
                       const newOrder = payload?.new;
                       const eventType = payload?.eventType;
                       const u = get().currentUser;
@@ -1249,7 +1308,7 @@ export const useAppStore = create<AppState>()(
                           newOrder.status !== 'aguardando_pagamento' && newOrder.status !== 'PENDING' &&
                           (newOrder.status === 'pendente' || newOrder.status === 'PAID' || newOrder.status === 'preparo' || newOrder.status === 'PREPARING' || newOrder.status === 'aguardando_loja')
                         ) {
-                          playNewOrderChime();
+                          triggerAlert('pedido', String(newOrder.id), 'Novo pedido no AçaíFood!', 'Um cliente acabou de pagar. Abra o painel para preparar o pedido.');
                         }
                         // 2. Sinal sonoro de Nova Chamada de Frete/Entrega para Motoboy, Caminhão e Caçamba
                         else if (
@@ -1257,7 +1316,7 @@ export const useAppStore = create<AppState>()(
                           (newOrder.status === 'pronto' || newOrder.status === 'READY' || newOrder.status === 'SEARCHING_OPERATOR' || (newOrder.order_type === 'COLETA' && (newOrder.status === 'READY' || newOrder.status === 'PAID' || newOrder.status === 'pronto'))) &&
                           (!newOrder.driver_id && !newOrder.motorista_id || newOrder.driver_id === u.id || newOrder.motorista_id === u.id)
                         ) {
-                          playDeliveryAlertTone();
+                          triggerAlert('corrida', String(newOrder.id), 'Nova corrida disponível!', 'Tem pedido pronto no radar. Abra o app para aceitar.');
                         }
                       }
 
@@ -1265,11 +1324,72 @@ export const useAppStore = create<AppState>()(
                       ordersDebounceTimer = setTimeout(() => {
                           const u = get().currentUser;
                           if (u) {
-                              get().fetchOrders(u.id, true);
+                              get().fetchOrders(u.id, true).then(() => syncUsersTracking()).catch(() => {});
                           }
                       }, 400);
+          };
+
+          const usersHandler = (payload: any) => {
+              const row = payload?.new;
+              // R40: se só mudou a posição (GPS), atualiza o ponto localmente sem recarregar todos
+              if (payload?.eventType === 'UPDATE' && row?.id && userRowSig[row.id] && userRowSig[row.id] === buildUserRowSig(row)) {
+                  const lat = Number(row.latitude);
+                  const lng = Number(row.longitude);
+                  if (Number.isFinite(lat) && Number.isFinite(lng)) {
+                      set((state) => {
+                          const u = state.users[row.id];
+                          if (!u || (u.lat === lat && u.lng === lng)) return state;
+                          const updated = { ...u, lat, lng };
+                          return {
+                              users: { ...state.users, [row.id]: updated },
+                              currentUser: (state.currentUser && state.currentUser.id === row.id) ? { ...state.currentUser, lat, lng } : state.currentUser
+                          };
+                      });
                   }
-              )
+                  return;
+              }
+              scheduleUsersRefetch();
+          };
+
+          // R68: quem não é admin acompanha só a si mesmo e os motoristas dos seus pedidos ativos
+          const syncUsersTracking = () => {
+              if (rtIsAdmin || !USE_RT_FILTERS) return;
+              const me = get().currentUser;
+              if (!me) return;
+              const finished = ['entregue', 'arquivado', 'cancelado'];
+              const ids = new Set<string>([me.id]);
+              for (const o of (get().orders || [])) {
+                  if (o.motoristaId && !finished.includes(String(o.status)) &&
+                      (o.clienteId === me.id || o.criadoPor === me.id || o.lojaId === me.id || o.fornecedorId === me.id || o.origemId === me.id || o.destinoId === me.id)) {
+                      ids.add(o.motoristaId);
+                  }
+              }
+              const list = Array.from(ids).filter(id => /^[0-9a-f-]{36}$/i.test(id)).sort();
+              const key = list.join(',');
+              if (key === usersTrackingKey && usersTrackingChannel) return;
+              usersTrackingKey = key;
+              if (usersTrackingChannel) {
+                  try { supabase.removeChannel(usersTrackingChannel); } catch (_e) {}
+                  usersTrackingChannel = null;
+              }
+              if (list.length === 0) return;
+              usersTrackingChannel = supabase
+                  .channel(`users-tracking-${me.id}`)
+                  .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'users', filter: `id=in.(${list.join(',')})` }, usersHandler)
+                  .subscribe();
+          };
+
+          // R68f: nome único por abertura, para nunca reaproveitar um canal que está fechando
+          let channel = supabase.channel(`schema-db-changes-${rtKeyNow}-${Date.now()}`);
+          for (const f of ordersFilters) {
+              channel = channel.on(
+                  'postgres_changes',
+                  f ? { event: '*', schema: 'public', table: 'orders', filter: f } : { event: '*', schema: 'public', table: 'orders' },
+                  ordersHandler
+              );
+          }
+
+          channel = channel
               .on(
                   'postgres_changes',
                   { event: '*', schema: 'public', table: 'storefronts' },
@@ -1282,39 +1402,31 @@ export const useAppStore = create<AppState>()(
               )
               .on(
                   'postgres_changes',
-                  { event: '*', schema: 'public', table: 'users' },
-                  (payload: any) => {
-                      const row = payload?.new;
-                      // R40: se só mudou a posição (GPS), atualiza o ponto localmente sem recarregar todos
-                      if (payload?.eventType === 'UPDATE' && row?.id && userRowSig[row.id] && userRowSig[row.id] === buildUserRowSig(row)) {
-                          const lat = Number(row.latitude);
-                          const lng = Number(row.longitude);
-                          if (Number.isFinite(lat) && Number.isFinite(lng)) {
-                              set((state) => {
-                                  const u = state.users[row.id];
-                                  if (!u || (u.lat === lat && u.lng === lng)) return state;
-                                  const updated = { ...u, lat, lng };
-                                  return {
-                                      users: { ...state.users, [row.id]: updated },
-                                      currentUser: (state.currentUser && state.currentUser.id === row.id) ? { ...state.currentUser, lat, lng } : state.currentUser
-                                  };
-                              });
-                          }
-                          return;
-                      }
-                      scheduleUsersRefetch();
-                  }
-              )
-              .on(
-                  'postgres_changes',
                   { event: '*', schema: 'public', table: 'platform_settings' },
                   () => {
                       get().fetchRates();
                   }
-              )
-              .subscribe();
+              );
+
+          // R68: só o admin recebe todas as mudanças da tabela users (mapa ao vivo)
+          if (rtIsAdmin || !USE_RT_FILTERS) {
+              channel = channel.on('postgres_changes', { event: '*', schema: 'public', table: 'users' }, usersHandler);
+          }
+
+          channel = channel.subscribe((status: string, err?: any) => {
+              if (status === 'SUBSCRIBED') setRealtimeStatus('connected');
+              else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+                  console.warn('[Realtime] canal com problema:', status, err?.message || err || '');
+                  setRealtimeStatus('error');
+              } else if (status === 'CLOSED') setRealtimeStatus('off');
+          });
 
           supabaseChannel = channel;
+          // Só agora remove o canal antigo (o novo já existe, então a conexão não cai)
+          if (previousChannel) {
+              try { supabase.removeChannel(previousChannel); } catch (_e) {}
+          }
+          syncUsersTracking();
       },
 
       fetchLojas: async (force?: boolean) => {
@@ -1433,6 +1545,45 @@ export const useAppStore = create<AppState>()(
                 });
                 return { users: newUsers, currentUser: updatedCurrentUser };
             });
+        }
+      },
+
+      refreshStorefront: async (partnerId: string) => {
+        try {
+          if (!partnerId) return;
+          const { data: rows, error } = await supabase
+            .from('storefronts')
+            .select('*, products(*)')
+            .eq('partner_id', partnerId)
+            .limit(1);
+          if (error || !rows || rows.length === 0) return;
+          const sf: any = rows[0];
+          const sfMeta = parseStorefrontMeta(sf?.logo_url);
+          set((state) => {
+            const u = state.users[partnerId];
+            // Não mexe na própria loja de quem está logado (ela é atualizada pelo painel)
+            if (!u || state.currentUser?.id === partnerId) return state;
+            const updated: User = {
+              ...u,
+              name: sf?.store_name || u.name,
+              photo: sfMeta.storePhoto || (sf?.logo_url && !String(sf.logo_url).startsWith('{') ? sf.logo_url : u.photo),
+              priceB2B: sf?.price_b2b ?? u.priceB2B,
+              priceB2C: {
+                popular: sf?.price_b2c_popular ?? 20,
+                medio: sf?.price_b2c_medio ?? 26,
+                grosso: sf?.price_b2c_grosso ?? 35,
+                branco: sfMeta.priceB2C?.branco ?? 38
+              },
+              availabilityB2C: sfMeta.availabilityB2C || { popular: true, medio: true, grosso: true, branco: true },
+              imagesB2C: sfMeta.imagesB2C || {},
+              descriptionsB2C: sfMeta.descriptionsB2C || {},
+              freteSubsidyPct: sf?.frete_subsidy_pct ?? 0,
+              products: mapDbProducts(sf?.products)
+            };
+            return { users: { ...state.users, [partnerId]: updated } };
+          });
+        } catch (_e) {
+          // silencioso: a recarga geral (60 s) e o Realtime continuam cobrindo
         }
       },
 
@@ -2256,12 +2407,17 @@ export const useAppStore = create<AppState>()(
 
       toggleAcaiAvailability: async (userId, type) => {
         let updatedAvail: { popular: boolean; medio: boolean; grosso: boolean; branco?: boolean; congelado?: boolean } = { popular: true, medio: true, grosso: true, branco: true, congelado: true };
+        let previousAvail: any = null;
         let updatedImages = {};
+        // R68b: impede que uma recarga em andamento traga o valor antigo do banco e desfaça o clique
+        markPriceEdit();
         set((state) => {
           const isCurrent = state.currentUser?.id === userId;
-          const user = state.users[userId] || (isCurrent ? state.currentUser : null);
+          // R68b: usa o mesmo dado que a tela mostra (currentUser), e não a lista geral de usuários
+          const user = (isCurrent ? state.currentUser : null) || state.users[userId];
           if (!user) return state;
           const currentAvail = user.availabilityB2C || { popular: true, medio: true, grosso: true, branco: true, congelado: true };
+          previousAvail = currentAvail;
           updatedAvail = {
             popular: currentAvail.popular !== false,
             medio: currentAvail.medio !== false,
@@ -2290,18 +2446,37 @@ export const useAppStore = create<AppState>()(
             availabilityB2C: updatedAvail,
             imagesB2C: updatedImages
           });
+          let writeError: any = null;
           if (sf?.id) {
-            await supabase.from('storefronts').update({ logo_url: metaStr }).eq('id', sf.id);
+            const { data: upd, error } = await supabase.from('storefronts').update({ logo_url: metaStr }).eq('id', sf.id).select('id');
+            writeError = error || (!upd || upd.length === 0 ? new Error('Nenhuma linha atualizada') : null);
           } else {
             const user = get().users[userId] || get().currentUser;
-            await supabase.from('storefronts').insert({
+            const { error } = await supabase.from('storefronts').insert({
               partner_id: userId,
               store_name: user?.name || 'Loja',
               logo_url: metaStr
             });
+            writeError = error;
           }
+          if (writeError) throw writeError;
+          markPriceEdit();
         } catch (err) {
           console.error("Exceção ao persistir disponibilidade do açaí:", err);
+          // R68b: não deixa a tela mostrando um estado que não foi salvo
+          if (previousAvail) {
+            set((state) => {
+              const isCurrent = state.currentUser?.id === userId;
+              const user = (isCurrent ? state.currentUser : null) || state.users[userId];
+              if (!user) return state;
+              const reverted = { ...user, availabilityB2C: previousAvail } as User;
+              return {
+                users: { ...state.users, [userId]: reverted },
+                currentUser: isCurrent ? reverted : state.currentUser
+              };
+            });
+          }
+          if (typeof window !== 'undefined') alert('Não foi possível salvar a disponibilidade. Verifique a internet e tente novamente.');
         }
       },
 
@@ -2346,18 +2521,19 @@ export const useAppStore = create<AppState>()(
         return get().updateStorePhoto(userId, photoUrl);
       },
       updateAcaiImage: async (userId, type, imageUrl) => {
-        let updatedAvail: { popular: boolean; medio: boolean; grosso: boolean; branco?: boolean } = { popular: true, medio: true, grosso: true, branco: true };
+        let updatedAvail: { popular: boolean; medio: boolean; grosso: boolean; branco?: boolean; congelado?: boolean } = { popular: true, medio: true, grosso: true, branco: true, congelado: true };
         let updatedImages: Record<string, string | undefined> = {};
         set((state) => {
           const isCurrent = state.currentUser?.id === userId;
-          const user = state.users[userId] || (isCurrent ? state.currentUser : null);
+          const user = (isCurrent ? state.currentUser : null) || state.users[userId];
           if (!user) return state;
-          const currentAvail = user.availabilityB2C || { popular: true, medio: true, grosso: true, branco: true };
+          const currentAvail = user.availabilityB2C || { popular: true, medio: true, grosso: true, branco: true, congelado: true };
           updatedAvail = {
             popular: currentAvail.popular !== false,
             medio: currentAvail.medio !== false,
             grosso: currentAvail.grosso !== false,
             branco: currentAvail.branco !== false,
+            congelado: (currentAvail as any).congelado !== false,
           };
           const currentImages = user.imagesB2C || {};
           updatedImages = {
@@ -4093,10 +4269,34 @@ function putAppToSleep() {
   }
   if (supabaseChannel) {
     try {
-      supabaseChannel.unsubscribe();
-      supabaseChannel = null;
+      supabase.removeChannel(supabaseChannel);
     } catch (_e) {}
+    supabaseChannel = null;
   }
+  realtimeChannelUserKey = '';
+  setRealtimeStatus('off');
+  if (usersTrackingChannel) {
+    try {
+      supabase.removeChannel(usersTrackingChannel);
+    } catch (_e) {}
+    usersTrackingChannel = null;
+    usersTrackingKey = '';
+  }
+}
+
+// R68d: ao entrar com outra conta (ou sair), refaz o tempo real com o login novo.
+// Sem isso o canal continuava com o login antigo (ou sem login) e não recebia nada.
+if (typeof window !== 'undefined') {
+  let lastRealtimeUserId: string | null = useAppStore.getState().currentUser?.id || null;
+  useAppStore.subscribe((state: any) => {
+    const id = state.currentUser?.id || null;
+    if (id === lastRealtimeUserId) return;
+    lastRealtimeUserId = id;
+    if (!realtimeStartedOnce || isSleeping) return;
+    setTimeout(() => {
+      try { useAppStore.getState().startRealtime({ lite: catalogLite }); } catch (_e) {}
+    }, 0);
+  });
 }
 
 function wakeUpApp() {

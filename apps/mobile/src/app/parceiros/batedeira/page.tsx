@@ -54,6 +54,7 @@ import { AsaasPartnerBadge } from "@/components/AsaasPartnerBadge";
 import { AppSolutionsBrandCard } from "@/components/AppSolutionsBrandCard";
 import { RefundInfo } from "@/components/RefundInfo";
 import dynamic from "next/dynamic";
+import { triggerAlert } from "@/lib/appNotify";
 
 // R41 (desempenho): janelas e abas pesadas só são baixadas depois que a tela abriu
 const StuckOrderModal = dynamic(() => import("@/components/referrals/StuckOrderModal").then(m => m.StuckOrderModal), { ssr: false });
@@ -221,6 +222,31 @@ export default function BatedeiraDashboard() {
   const [b2bCheckoutModalOpen, setB2bCheckoutModalOpen] = useState(false);
   const [cacambaPromptModalOpen, setCacambaPromptModalOpen] = useState(false);
   const lastB2BOrderIdRef = useRef<string | null>(null);
+
+  // R68d: alerta completo (som + vibração + notificação + aviso na tela) para cada pedido NOVO pago.
+  // Compara a lista de pedidos, então funciona mesmo se o tempo real cair.
+  const newOrdersSeenRef = useRef<Set<string> | null>(null);
+  const incomingPaidKey = (store.orders || []).filter((o: any) => {
+    if (!o || !currentUser?.id) return false;
+    const isMine = o.lojaId === currentUser.id || ((currentUser as any).storefrontId && (o as any).seller_storefront_id === (currentUser as any).storefrontId);
+    return isMine && o.type === 'B2C' && o.status === 'pendente';
+  }).map((o: any) => String(o.id)).sort().join(',');
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    const ids = new Set(incomingPaidKey ? incomingPaidKey.split(',') : []);
+    if (newOrdersSeenRef.current) {
+      ids.forEach((id) => {
+        if (!newOrdersSeenRef.current!.has(id)) {
+          const o: any = (store.orders || []).find((x: any) => String(x.id) === id);
+          const num = o?.orderNumber ? `#${String(o.orderNumber).padStart(4, '0')} · ` : '';
+          const valor = Number(o?.valor || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+          triggerAlert('pedido', id, 'Novo pedido no AçaíFood!', `${num}${valor} — pagamento confirmado. Comece o preparo.`);
+        }
+      });
+    }
+    newOrdersSeenRef.current = ids;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [incomingPaidKey, currentUser?.id]);
   const [b2bSearchQuery, setB2bSearchQuery] = useState('');
   const [b2bSortFilter, setB2bSortFilter] = useState<'all' | 'open' | 'lowest_price' | 'nearest' | 'has_stock' | 'subsidy'>('all');
   const [b2bVisibleLimit, setB2bVisibleLimit] = useState(12);
