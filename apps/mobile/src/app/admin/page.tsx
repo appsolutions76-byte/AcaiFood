@@ -1323,10 +1323,20 @@ function AdminDashboardContent() {
   const concluidos = orders.filter((o: Order) => o && ['entregue', 'arquivado', 'received', 'completed', 'concluido'].includes(String(o.status || '').toLowerCase().trim()));
   
   const getDynamicTaxes = (o: Order) => {
-    if (!o) return { repasseLoja: 0, repasseForn: 0, repasseMoto: 0, platVenda: 0, platEntrega: 0, entregaTotal: 0, asaasTotal: 0, asaasVendedor: 0, asaasEntregador: 0, asaasPlataforma: 0, platLiquida: 0, freteSubsidioLoja: 0, totalCliente: null as number | null, fromSnapshot: false };
+    if (!o) return { repasseLoja: 0, repasseForn: 0, repasseMoto: 0, platVenda: 0, platEntrega: 0, pctVenda: null as number | null, pctFrete: null as number | null, entregaTotal: 0, freteCliente: 0, asaasTotal: 0, asaasVendedor: 0, asaasEntregador: 0, asaasPlataforma: 0, platLiquida: 0, freteSubsidioLoja: 0, totalCliente: 0, fromSnapshot: false };
     const orderCity = (o as any).cidadeOrigem || (o.lojaId && users[o.lojaId] ? users[o.lojaId]?.cidade : undefined);
     const activeRates = getRatesForCity(orderCity, rates, cities);
     return calculateOrderTaxes(o, activeRates, users);
+  };
+
+  const getClientPaymentStatus = (o: Order) => {
+    if (o.status === 'aguardando_pagamento' && !o.paidAt) {
+      return { shortLabel: 'Cobrado (Não Pago)', fullLabel: 'Valor Cobrado do Cliente (Aguardando Pix)', isPaid: false, tone: 'amber' as const };
+    }
+    if (o.status === 'cancelado' && !o.paidAt) {
+      return { shortLabel: 'Total (Não Pago)', fullLabel: 'Valor do Pedido (Cancelado sem Pagamento)', isPaid: false, tone: 'zinc' as const };
+    }
+    return { shortLabel: 'Pago pelo Cliente', fullLabel: 'Valor Pago pelo Cliente (Pix)', isPaid: true, tone: 'emerald' as const };
   };
 
   // R42: só pedidos concluídos (pós-PIN) geram repasse/receita (cancelados, estornados e pré-PIN não entram nos totais)
@@ -1592,6 +1602,7 @@ function AdminDashboardContent() {
     let totalOrders = filteredOrdersForReport.length;
     let totalProductVolume = 0;
     let totalFreightVolume = 0;
+    let totalClientPaid = 0;
     let totalPlatformFee = 0;
     let totalPlatformGross = 0;
     let totalAsaasFee = 0;
@@ -1604,6 +1615,7 @@ function AdminDashboardContent() {
       const dyn = getDynamicTaxes(o);
       totalProductVolume += (o.valor || 0);
       totalFreightVolume += (dyn.entregaTotal || 0);
+      totalClientPaid += (dyn.totalCliente ?? ((o.valor || 0) + (dyn.freteCliente || 0)));
       totalPlatformFee += (dyn.platLiquida || 0);
       totalPlatformGross += (dyn.platVenda || 0) + (dyn.platEntrega || 0);
       totalAsaasFee += (dyn.asaasTotal || 0);
@@ -1620,6 +1632,7 @@ function AdminDashboardContent() {
       totalProductVolume,
       totalFreightVolume,
       totalGrossVolume: totalProductVolume + totalFreightVolume,
+      totalClientPaid,
       totalPlatformFee,
       totalPlatformGross,
       totalAsaasFee,
@@ -1646,8 +1659,11 @@ function AdminDashboardContent() {
       "Loja / Origem (De Onde Saiu)",
       "Entregador (Quem Levou)",
       "Veiculo",
+      "Valor Pago Cliente (R$)",
       "Valor Produtos (R$)",
-      "Valor Frete (R$)",
+      "Valor Frete Total (R$)",
+      "Frete Pago Cliente (R$)",
+      "Subsidio Frete Vendedor (R$)",
       "Comissao App Bruta (R$)",
       "Tarifa Pix Asaas (R$)",
       "Receita App Liquida (R$)",
@@ -1682,8 +1698,11 @@ function AdminDashboardContent() {
         `"${(o.lojaNome || uStore?.name || '').replace(/"/g, '""')}"`,
         `"${(o.motoristaNome || uDriver?.name || 'Não atribuído').replace(/"/g, '""')}"`,
         `"${(uDriver?.veiculo || 'moto').replace(/"/g, '""')}"`,
+        `"${(dyn.totalCliente ?? ((o.type === 'COLETA' ? 0 : (o.valor || 0)) + (dyn.freteCliente || 0))).toFixed(2).replace('.', ',')}"`,
         `"${(o.valor || 0).toFixed(2).replace('.', ',')}"`,
         `"${(dyn.entregaTotal || 0).toFixed(2).replace('.', ',')}"`,
+        `"${(dyn.freteCliente || 0).toFixed(2).replace('.', ',')}"`,
+        `"${(dyn.freteSubsidioLoja || 0).toFixed(2).replace('.', ',')}"`,
         `"${((dyn.platVenda || 0) + (dyn.platEntrega || 0)).toFixed(2).replace('.', ',')}"`,
         `"${(dyn.asaasTotal || 0).toFixed(2).replace('.', ',')}"`,
         `"${(dyn.platLiquida || 0).toFixed(2).replace('.', ',')}"`,
@@ -1753,9 +1772,10 @@ function AdminDashboardContent() {
 
         <!-- Cards de Resumo Financeiro A4 -->
         <div style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 18px;">
-          <div style="border: 1px solid #ddd; padding: 8px; border-radius: 6px; background: #fafafa;">
-            <div style="font-size: 9px; color: #666; text-transform: uppercase; font-weight: bold;">Volume Total</div>
-            <div style="font-size: 13px; font-weight: bold; color: #581c87; margin-top: 2px;">${formatMoney(reportMetrics.totalGrossVolume)}</div>
+          <div style="border: 1px solid #ddd; padding: 8px; border-radius: 6px; background: #ecfdf5; border-color: #6ee7b7;">
+            <div style="font-size: 9px; color: #065f46; text-transform: uppercase; font-weight: bold;">Pago pelos Clientes</div>
+            <div style="font-size: 13px; font-weight: bold; color: #047857; margin-top: 2px;">${formatMoney(reportMetrics.totalClientPaid)}</div>
+            <div style="font-size: 8px; color: #555; margin-top: 1px;">Bruto c/ frete: ${formatMoney(reportMetrics.totalGrossVolume)}</div>
           </div>
           <div style="border: 1px solid #ddd; padding: 8px; border-radius: 6px; background: #fafafa;">
             <div style="font-size: 9px; color: #666; text-transform: uppercase; font-weight: bold;">Total Fretes</div>
@@ -1784,6 +1804,7 @@ function AdminDashboardContent() {
               <th style="padding: 6px 4px; text-align: left;">Cliente</th>
               <th style="padding: 6px 4px; text-align: left;">Loja / Origem</th>
               <th style="padding: 6px 4px; text-align: left;">Entregador</th>
+              <th style="padding: 6px 4px; text-align: right;">Pago Cliente</th>
               <th style="padding: 6px 4px; text-align: right;">Produtos</th>
               <th style="padding: 6px 4px; text-align: right;">Frete</th>
               <th style="padding: 6px 4px; text-align: right;">Receita App (líq.)</th>
@@ -1818,8 +1839,9 @@ function AdminDashboardContent() {
                   <td style="padding: 5px 4px;">
                     ${o.motoristaId ? (o.motoristaNome || uDriver?.name || 'Entregador') : '<span style="color:#999;">---</span>'}
                   </td>
+                  <td style="padding: 5px 4px; text-align: right; color: #047857; font-weight: bold;">${formatMoney(dyn.totalCliente ?? ((o.type === 'COLETA' ? 0 : (o.valor || 0)) + (dyn.freteCliente || 0)))}</td>
                   <td style="padding: 5px 4px; text-align: right;">${formatMoney(o.valor)}</td>
-                  <td style="padding: 5px 4px; text-align: right;">${formatMoney(dyn.entregaTotal)}</td>
+                  <td style="padding: 5px 4px; text-align: right;">${formatMoney(dyn.entregaTotal)}${(dyn.freteSubsidioLoja || 0) > 0.005 ? `<br/><span style="font-size: 7.5px; color: #0e7490;">Subs. ${formatMoney(dyn.freteSubsidioLoja)}</span>` : ''}</td>
                   <td style="padding: 5px 4px; text-align: right; color: #7e22ce; font-weight: bold;">${formatMoney(dyn.platLiquida || 0)}</td>
                   <td style="padding: 5px 4px; text-align: right; color: #166534; font-weight: bold;">${formatMoney(o.type === 'B2B' ? dyn.repasseForn : dyn.repasseLoja)}</td>
                   <td style="padding: 5px 4px; text-align: right; color: #92400e; font-weight: bold;">${formatMoney(dyn.repasseMoto)}</td>
@@ -1904,39 +1926,100 @@ function AdminDashboardContent() {
         </div>
 
         <!-- Divisão Financeira -->
-        <div style="border: 1px solid #d8b4fe; background: #faf5ff; padding: 12px; border-radius: 8px; margin-bottom: 20px;">
-          <strong style="color: #6b21a8; font-size: 11px;">💰 DECOMPOSIÇÃO FINANCEIRA DO PEDIDO</strong>
-          <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 8px; text-align: center;">
-            <div style="padding: 6px; background: #fff; border-radius: 6px; border: 1px solid #e9d5ff;">
-              <span style="font-size: 9px; color: #666; text-transform: uppercase;">Produtos:</span><br/>
-              <strong style="font-size: 12px;">${formatMoney(order.valor)}</strong>
+        ${(() => {
+          const paySt = getClientPaymentStatus(order);
+          const totalPaid = dyn.totalCliente ?? ((order.type === 'COLETA' ? 0 : (order.valor || 0)) + (dyn.freteCliente || 0));
+          const hasSubsidy = (dyn.freteSubsidioLoja || 0) > 0.005;
+          const sellerName = order.type === 'B2B' ? 'Fornecedor' : 'Loja';
+          const sellerNet = order.type === 'B2B' ? dyn.repasseForn : order.type === 'COLETA' ? 0 : dyn.repasseLoja;
+          const appGross = Number(((dyn.platVenda || 0) + (dyn.platEntrega || 0)).toFixed(2));
+          const splitSum = Number(((sellerNet || 0) + (dyn.repasseMoto || 0) + (dyn.platLiquida || 0) + (dyn.asaasTotal || 0)).toFixed(2));
+          const isUnpaid = !paySt.isPaid;
+          const bannerBg = isUnpaid ? '#fffbeb' : '#ecfdf5';
+          const bannerBorder = isUnpaid ? '#fcd34d' : '#6ee7b7';
+          const bannerColor = isUnpaid ? '#92400e' : '#065f46';
+          return `
+            <div style="border: 1px solid #d8b4fe; background: #faf5ff; padding: 12px; border-radius: 8px; margin-bottom: 20px;">
+              <strong style="color: #6b21a8; font-size: 11px;">💰 DECOMPOSIÇÃO FINANCEIRA E REPASSES</strong>
+
+              <!-- Destaque: Valor Pago pelo Cliente -->
+              <div style="margin-top: 8px; padding: 10px 12px; border-radius: 8px; background: ${bannerBg}; border: 1.5px solid ${bannerBorder}; display: flex; justify-content: space-between; align-items: center; gap: 12px;">
+                <div>
+                  <div style="font-size: 9.5px; text-transform: uppercase; font-weight: bold; color: ${bannerColor};">${paySt.fullLabel}</div>
+                  <div style="font-size: 9.5px; color: #374151; margin-top: 3px;">
+                    ${order.type === 'COLETA'
+                      ? `Taxa de coleta (frete): <strong>${formatMoney(dyn.freteCliente)}</strong>`
+                      : `Produtos: <strong>${formatMoney(order.valor)}</strong> + Frete pago pelo cliente: <strong>${formatMoney(dyn.freteCliente)}</strong> = <strong>${formatMoney(totalPaid)}</strong>`
+                    }
+                  </div>
+                  ${order.type !== 'COLETA' ? `
+                    <div style="font-size: 8.5px; color: #555; margin-top: 2px;">
+                      ${hasSubsidy
+                        ? `Frete total da corrida: ${formatMoney(dyn.entregaTotal)} — cliente pagou ${formatMoney(dyn.freteCliente)} e ${sellerName} subsidiou ${formatMoney(dyn.freteSubsidioLoja)} (descontado do repasse do vendedor).`
+                        : `Frete total da corrida: ${formatMoney(dyn.entregaTotal)} (100% pago pelo cliente, sem subsídio da ${sellerName.toLowerCase()}).`
+                      }
+                    </div>
+                  ` : ''}
+                </div>
+                <div style="font-size: 18px; font-weight: 800; color: ${bannerColor}; white-space: nowrap;">
+                  ${formatMoney(totalPaid)}
+                </div>
+              </div>
+
+              <!-- Destino do Valor (Split) -->
+              <div style="font-size: 9px; font-weight: bold; color: #6b21a8; text-transform: uppercase; margin: 10px 0 6px 0;">
+                Para onde foi o valor pago pelo cliente (Divisão / Split)
+              </div>
+              <div style="display: grid; grid-template-columns: repeat(${order.type === 'COLETA' ? 3 : 4}, 1fr); gap: 8px;">
+                ${order.type !== 'COLETA' ? `
+                  <div style="padding: 8px; background: #fff; border-radius: 6px; border: 1px solid #bbf7d0;">
+                    <span style="font-size: 8.5px; color: #15803d; text-transform: uppercase; font-weight: bold;">Repasse ${sellerName}</span><br/>
+                    <strong style="font-size: 13px; color: #166534;">${formatMoney(sellerNet)}</strong>
+                    <div style="font-size: 8px; color: #555; margin-top: 4px; line-height: 1.35;">
+                      Produtos ${formatMoney(order.valor)} − Comissão ${formatMoney(dyn.platVenda)}${hasSubsidy ? ` − Subsídio ${formatMoney(dyn.freteSubsidioLoja)}` : ''}${dyn.asaasVendedor > 0 ? ` − Asaas ${formatMoney(dyn.asaasVendedor)}` : ''}
+                    </div>
+                  </div>
+                ` : ''}
+                <div style="padding: 8px; background: #fff; border-radius: 6px; border: 1px solid #fde68a;">
+                  <span style="font-size: 8.5px; color: #b45309; text-transform: uppercase; font-weight: bold;">Repasse Entregador</span><br/>
+                  <strong style="font-size: 13px; color: #92400e;">${formatMoney(dyn.repasseMoto)}</strong>
+                  <div style="font-size: 8px; color: #555; margin-top: 4px; line-height: 1.35;">
+                    Frete total ${formatMoney(dyn.entregaTotal)} − Comissão ${formatMoney(dyn.platEntrega)}${dyn.asaasEntregador > 0 ? ` − Asaas ${formatMoney(dyn.asaasEntregador)}` : ''}
+                  </div>
+                </div>
+                <div style="padding: 8px; background: #fff; border-radius: 6px; border: 1px solid #e9d5ff;">
+                  <span style="font-size: 8.5px; color: #7e22ce; text-transform: uppercase; font-weight: bold;">Receita Líquida App</span><br/>
+                  <strong style="font-size: 13px; color: #6b21a8;">${formatMoney(dyn.platLiquida || 0)}</strong>
+                  <div style="font-size: 8px; color: #555; margin-top: 4px; line-height: 1.35;">
+                    Comissão bruta ${formatMoney(appGross)} (venda ${formatMoney(dyn.platVenda)} + frete ${formatMoney(dyn.platEntrega)})${dyn.asaasPlataforma > 0 ? ` − Asaas ${formatMoney(dyn.asaasPlataforma)}` : ''}
+                  </div>
+                </div>
+                <div style="padding: 8px; background: #fff; border-radius: 6px; border: 1px solid #fecaca;">
+                  <span style="font-size: 8.5px; color: #b91c1c; text-transform: uppercase; font-weight: bold;">Tarifa Pix Asaas</span><br/>
+                  <strong style="font-size: 13px; color: #dc2626;">${formatMoney(dyn.asaasTotal || 0)}</strong>
+                  <div style="font-size: 8px; color: #555; margin-top: 4px; line-height: 1.35;">
+                    ${dyn.asaasTotal > 0
+                      ? (dyn.asaasVendedor > 0 || dyn.asaasEntregador > 0
+                          ? `Rateio: ${sellerName} ${formatMoney(dyn.asaasVendedor)} • Entreg. ${formatMoney(dyn.asaasEntregador)} • App ${formatMoney(dyn.asaasPlataforma)}`
+                          : `Paga integralmente pela plataforma (${formatMoney(dyn.asaasPlataforma)})`)
+                      : 'Sem tarifa Asaas registrada'}
+                  </div>
+                </div>
+              </div>
+
+              <!-- Conferência do Fechamento -->
+              <div style="margin-top: 8px; padding-top: 6px; border-top: 1px dashed #d8b4fe; font-size: 8.5px; color: #4b5563; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px;">
+                <span>
+                  <strong>Conferência:</strong>
+                  ${order.type !== 'COLETA' ? `${formatMoney(sellerNet)} (${sellerName}) + ` : ''}${formatMoney(dyn.repasseMoto)} (Entregador) + ${formatMoney(dyn.platLiquida)} (Líq. App) + ${formatMoney(dyn.asaasTotal)} (Asaas) = <strong>${formatMoney(splitSum)}</strong>
+                </span>
+                <span style="color: #6b7280;">
+                  ${dyn.fromSnapshot ? 'Valores oficiais gravados no pagamento.' : 'Estimativa pelas taxas atuais (pedido sem snapshot).'}
+                </span>
+              </div>
             </div>
-            <div style="padding: 6px; background: #fff; border-radius: 6px; border: 1px solid #e9d5ff;">
-              <span style="font-size: 9px; color: #666; text-transform: uppercase;">Frete Total:</span><br/>
-              <strong style="font-size: 12px; color: #2563eb;">${formatMoney(dyn.entregaTotal)}</strong>
-            </div>
-            <div style="padding: 6px; background: #fff; border-radius: 6px; border: 1px solid #e9d5ff;">
-              <span style="font-size: 9px; color: #666; text-transform: uppercase;">Comissão AçaíFood:</span><br/>
-              <strong style="font-size: 12px; color: #7e22ce;">${formatMoney((dyn.platVenda || 0) + (dyn.platEntrega || 0))}</strong>
-            </div>
-            <div style="padding: 6px; background: #fff; border-radius: 6px; border: 1px solid #e9d5ff;">
-              <span style="font-size: 9px; color: #666; text-transform: uppercase;">Tarifa Pix Asaas:</span><br/>
-              <strong style="font-size: 12px; color: #dc2626;">${formatMoney(dyn.asaasTotal || 0)}</strong>
-            </div>
-            <div style="padding: 6px; background: #fff; border-radius: 6px; border: 1px solid #e9d5ff;">
-              <span style="font-size: 9px; color: #666; text-transform: uppercase;">Repasse Vendedor:</span><br/>
-              <strong style="font-size: 12px; color: #166534;">${formatMoney(order.type === 'B2B' ? dyn.repasseForn : dyn.repasseLoja)}</strong>
-            </div>
-            <div style="padding: 6px; background: #fff; border-radius: 6px; border: 1px solid #e9d5ff;">
-              <span style="font-size: 9px; color: #666; text-transform: uppercase;">Receita Líquida App:</span><br/>
-              <strong style="font-size: 12px; color: #6b21a8;">${formatMoney(dyn.platLiquida || 0)}</strong>
-            </div>
-            <div style="padding: 6px; background: #fff; border-radius: 6px; border: 1px solid #e9d5ff;">
-              <span style="font-size: 9px; color: #666; text-transform: uppercase;">Repasse Entregador:</span><br/>
-              <strong style="font-size: 12px; color: #b45309;">${formatMoney(dyn.repasseMoto)}</strong>
-            </div>
-          </div>
-        </div>
+          `;
+        })()}
 
         ${order.items && order.items.length > 0 ? `
           <div style="border: 1px solid #ddd; padding: 12px; border-radius: 8px; margin-bottom: 20px;">
@@ -2681,8 +2764,9 @@ function AdminDashboardContent() {
                 <p className="text-lg font-bold text-zinc-900 dark:text-white mt-0.5">{reportMetrics.totalOrders}</p>
               </div>
               <div className="bg-white dark:bg-zinc-900 p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-800 shadow-sm">
-                <p className="text-[10px] text-zinc-500 uppercase font-bold">Volume (R$)</p>
-                <p className="text-lg font-bold text-purple-600 dark:text-purple-400 mt-0.5">{formatMoney(reportMetrics.totalGrossVolume)}</p>
+                <p className="text-[10px] text-zinc-500 uppercase font-bold">Pago pelos Clientes</p>
+                <p className="text-lg font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">{formatMoney(reportMetrics.totalClientPaid)}</p>
+                <p className="text-[10px] text-zinc-500 mt-0.5">Bruto c/ frete: <span className="font-semibold text-purple-600 dark:text-purple-400">{formatMoney(reportMetrics.totalGrossVolume)}</span></p>
               </div>
               <div className="bg-white dark:bg-zinc-900 p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-800 shadow-sm">
                 <p className="text-[10px] text-zinc-500 uppercase font-bold">Total Fretes</p>
@@ -2829,44 +2913,82 @@ function AdminDashboardContent() {
                           </td>
 
                           {/* Coluna 5: Valores & Repasses */}
-                          <td className="p-4 align-top text-xs space-y-1">
-                            {o.status === 'aguardando_pagamento' && (
-                              <div className="text-[9px] uppercase font-bold text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 px-1.5 py-0.5 rounded inline-block mb-0.5">
-                                Previsto (não pago)
-                              </div>
-                            )}
-                            <div className="flex justify-between gap-2">
-                              <span className="text-zinc-500">Produtos:</span>
-                              <span className="font-bold text-zinc-900 dark:text-white">{formatMoney(o.valor)}</span>
-                            </div>
-                            <div className="flex justify-between gap-2">
-                              <span className="text-zinc-500">Frete Total:</span>
-                              <span className="font-bold text-blue-600 dark:text-blue-400">{formatMoney(dyn.entregaTotal)}</span>
-                            </div>
-                            <div className="flex justify-between gap-2 text-[10px] border-t border-zinc-100 dark:border-zinc-800 pt-0.5">
-                              <span className="text-purple-600 dark:text-purple-400">Taxa App:</span>
-                              <span className="font-bold text-purple-700 dark:text-purple-300">{formatMoney((dyn.platVenda || 0) + (dyn.platEntrega || 0))}</span>
-                            </div>
-                            {dyn.fromSnapshot && (
-                              <div className="flex justify-between gap-2 text-[10px]">
-                                <span className="text-red-600 dark:text-red-400">Tarifa Asaas:</span>
-                                <span className="font-bold text-red-700 dark:text-red-300">{formatMoney(dyn.asaasTotal)}</span>
-                              </div>
-                            )}
-                            <div className="flex justify-between gap-2 text-[10px]">
-                              <span className="text-purple-600 dark:text-purple-400">Líquido App:</span>
-                              <span className="font-bold text-purple-700 dark:text-purple-300">{formatMoney(dyn.platLiquida)}</span>
-                            </div>
-                            <div className="flex justify-between gap-2 text-[10px]">
-                              <span className="text-emerald-600 dark:text-emerald-400">Repasse Venda:</span>
-                              <span className="font-bold text-emerald-700 dark:text-emerald-300">
-                                {formatMoney(o.type === 'B2B' ? dyn.repasseForn : dyn.repasseLoja)}
-                              </span>
-                            </div>
-                            <div className="flex justify-between gap-2 text-[10px]">
-                              <span className="text-amber-600 dark:text-amber-400">Repasse Motoboy:</span>
-                              <span className="font-bold text-amber-700 dark:text-amber-300">{formatMoney(dyn.repasseMoto)}</span>
-                            </div>
+                          <td className="p-4 align-top text-xs space-y-1 min-w-[195px]">
+                            {(() => {
+                              const paySt = getClientPaymentStatus(o);
+                              const totalPaid = dyn.totalCliente ?? ((o.type === 'COLETA' ? 0 : (o.valor || 0)) + (dyn.freteCliente || 0));
+                              const hasSubsidy = (dyn.freteSubsidioLoja || 0) > 0.005;
+                              const sellerLabel = o.type === 'B2B' ? 'Forn.' : 'Loja';
+                              return (
+                                <>
+                                  <div
+                                    className={`flex justify-between items-center gap-2 px-2 py-1 rounded-md border mb-1.5 ${
+                                      paySt.tone === 'emerald'
+                                        ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/70 text-emerald-800 dark:text-emerald-300'
+                                        : paySt.tone === 'amber'
+                                          ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800/70 text-amber-800 dark:text-amber-300'
+                                          : 'bg-zinc-100 dark:bg-zinc-800/70 border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300'
+                                    }`}
+                                    title={
+                                      o.type === 'COLETA'
+                                        ? `Total da coleta: ${formatMoney(totalPaid)}`
+                                        : `Produtos (${formatMoney(o.valor)}) + Frete pago pelo cliente (${formatMoney(dyn.freteCliente)})${hasSubsidy ? ` • Subsídio ${sellerLabel}: ${formatMoney(dyn.freteSubsidioLoja)}` : ''}`
+                                    }
+                                  >
+                                    <span className="text-[10px] font-bold uppercase tracking-tight">{paySt.shortLabel}:</span>
+                                    <span className="font-extrabold text-xs whitespace-nowrap">{formatMoney(totalPaid)}</span>
+                                  </div>
+                                  {o.type !== 'COLETA' && (
+                                    <div className="flex justify-between gap-2">
+                                      <span className="text-zinc-500">Produtos:</span>
+                                      <span className="font-bold text-zinc-900 dark:text-white whitespace-nowrap">{formatMoney(o.valor)}</span>
+                                    </div>
+                                  )}
+                                  <div className="flex justify-between gap-2">
+                                    <span className="text-zinc-500">{hasSubsidy ? 'Frete Total:' : 'Frete (Cliente):'}</span>
+                                    <span className="font-bold text-blue-600 dark:text-blue-400 whitespace-nowrap">{formatMoney(dyn.entregaTotal)}</span>
+                                  </div>
+                                  {hasSubsidy && (
+                                    <div className="pl-2 border-l-2 border-blue-200 dark:border-blue-900/60 space-y-0.5 text-[10px]">
+                                      <div className="flex justify-between gap-2 text-zinc-500 dark:text-zinc-400">
+                                        <span>↳ Frete Cliente:</span>
+                                        <span className="font-semibold text-zinc-700 dark:text-zinc-200 whitespace-nowrap">{formatMoney(dyn.freteCliente)}</span>
+                                      </div>
+                                      <div className="flex justify-between gap-2 text-zinc-500 dark:text-zinc-400">
+                                        <span>↳ Subsídio {sellerLabel}:</span>
+                                        <span className="font-semibold text-cyan-700 dark:text-cyan-400 whitespace-nowrap">{formatMoney(dyn.freteSubsidioLoja)}</span>
+                                      </div>
+                                    </div>
+                                  )}
+                                  <div className="flex justify-between gap-2 text-[10px] border-t border-zinc-100 dark:border-zinc-800 pt-1 mt-1">
+                                    <span className="text-purple-600 dark:text-purple-400">Taxa App (Bruta):</span>
+                                    <span className="font-bold text-purple-700 dark:text-purple-300 whitespace-nowrap">{formatMoney((dyn.platVenda || 0) + (dyn.platEntrega || 0))}</span>
+                                  </div>
+                                  {dyn.fromSnapshot && (
+                                    <div className="flex justify-between gap-2 text-[10px]">
+                                      <span className="text-red-600 dark:text-red-400">Tarifa Asaas:</span>
+                                      <span className="font-bold text-red-700 dark:text-red-300 whitespace-nowrap">{formatMoney(dyn.asaasTotal)}</span>
+                                    </div>
+                                  )}
+                                  <div className="flex justify-between gap-2 text-[10px]">
+                                    <span className="text-purple-600 dark:text-purple-400">Líquido App:</span>
+                                    <span className="font-bold text-purple-700 dark:text-purple-300 whitespace-nowrap">{formatMoney(dyn.platLiquida)}</span>
+                                  </div>
+                                  {o.type !== 'COLETA' && (
+                                    <div className="flex justify-between gap-2 text-[10px]">
+                                      <span className="text-emerald-600 dark:text-emerald-400">Repasse Venda:</span>
+                                      <span className="font-bold text-emerald-700 dark:text-emerald-300 whitespace-nowrap">
+                                        {formatMoney(o.type === 'B2B' ? dyn.repasseForn : dyn.repasseLoja)}
+                                      </span>
+                                    </div>
+                                  )}
+                                  <div className="flex justify-between gap-2 text-[10px]">
+                                    <span className="text-amber-600 dark:text-amber-400">Repasse Motoboy:</span>
+                                    <span className="font-bold text-amber-700 dark:text-amber-300 whitespace-nowrap">{formatMoney(dyn.repasseMoto)}</span>
+                                  </div>
+                                </>
+                              );
+                            })()}
                           </td>
 
                           {/* Coluna 6: Status & PIN */}
@@ -5086,64 +5208,185 @@ function AdminDashboardContent() {
               {/* Decomposição Financeira do Pedido */}
               {(() => {
                 const dyn = getDynamicTaxes(selectedAuditOrder);
+                const paySt = getClientPaymentStatus(selectedAuditOrder);
+                const isColeta = selectedAuditOrder.type === 'COLETA';
+                const totalPaid = dyn.totalCliente ?? ((isColeta ? 0 : (selectedAuditOrder.valor || 0)) + (dyn.freteCliente || 0));
+                const hasSubsidy = (dyn.freteSubsidioLoja || 0) > 0.005;
+                const sellerName = selectedAuditOrder.type === 'B2B' ? 'Fornecedor' : 'Loja';
+                const sellerNet = selectedAuditOrder.type === 'B2B' ? dyn.repasseForn : isColeta ? 0 : dyn.repasseLoja;
+                const appGross = Number(((dyn.platVenda || 0) + (dyn.platEntrega || 0)).toFixed(2));
+                const splitSum = Number(((sellerNet || 0) + (dyn.repasseMoto || 0) + (dyn.platLiquida || 0) + (dyn.asaasTotal || 0)).toFixed(2));
+                const matchesTotal = Math.abs(splitSum - totalPaid) <= 0.02;
+
                 return (
-                  <div className="bg-purple-50/50 dark:bg-purple-950/20 p-4 rounded-xl border border-purple-200 dark:border-purple-900/40 space-y-3">
-                    <h4 className="font-bold text-purple-900 dark:text-purple-300 flex items-center gap-1.5">
-                      <DollarSign size={16} /> Decomposição Financeira e Repasses
-                    </h4>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
-                      <div className="p-2.5 bg-white dark:bg-zinc-900 rounded-lg border border-purple-100 dark:border-purple-900/50">
-                        <span className="text-[10px] text-zinc-500 uppercase font-bold block">Subtotal Produtos</span>
-                        <span className="font-bold text-sm text-zinc-900 dark:text-white">{formatMoney(selectedAuditOrder.valor)}</span>
-                      </div>
-                      <div className="p-2.5 bg-white dark:bg-zinc-900 rounded-lg border border-purple-100 dark:border-purple-900/50">
-                        <span className="text-[10px] text-zinc-500 uppercase font-bold block">Frete Total</span>
-                        <span className="font-bold text-sm text-blue-600 dark:text-blue-400">{formatMoney(dyn.entregaTotal)}</span>
-                      </div>
-                      <div className="p-2.5 bg-white dark:bg-zinc-900 rounded-lg border border-purple-100 dark:border-purple-900/50">
-                        <span className="text-[10px] text-zinc-500 uppercase font-bold block">Comissão App</span>
-                        <span className="font-bold text-sm text-purple-600 dark:text-purple-400">{formatMoney((dyn.platVenda || 0) + (dyn.platEntrega || 0))}</span>
-                      </div>
-                      <div className="p-2.5 bg-white dark:bg-zinc-900 rounded-lg border border-purple-100 dark:border-purple-900/50">
-                        <span className="text-[10px] text-zinc-500 uppercase font-bold block">Repasse Entregador</span>
-                        <span className="font-bold text-sm text-amber-600 dark:text-amber-400">{formatMoney(dyn.repasseMoto)}</span>
-                      </div>
-                      <div className="p-2.5 bg-white dark:bg-zinc-900 rounded-lg border border-purple-100 dark:border-purple-900/50">
-                        <span className="text-[10px] text-zinc-500 uppercase font-bold block">Repasse Vendedor</span>
-                        <span className="font-bold text-sm text-emerald-600 dark:text-emerald-400">{formatMoney(selectedAuditOrder.type === 'B2B' ? dyn.repasseForn : dyn.repasseLoja)}</span>
-                      </div>
-                      <div className="p-2.5 bg-white dark:bg-zinc-900 rounded-lg border border-purple-100 dark:border-purple-900/50">
-                        <span className="text-[10px] text-zinc-500 uppercase font-bold block">Tarifa Pix Asaas</span>
-                        <span className="font-bold text-sm text-red-600 dark:text-red-400">{formatMoney(dyn.asaasTotal)}</span>
-                      </div>
-                      <div className="p-2.5 bg-white dark:bg-zinc-900 rounded-lg border border-purple-100 dark:border-purple-900/50">
-                        <span className="text-[10px] text-zinc-500 uppercase font-bold block">Receita Líquida App</span>
-                        <span className="font-bold text-sm text-purple-700 dark:text-purple-300">{formatMoney(dyn.platLiquida)}</span>
-                      </div>
-                      {dyn.fromSnapshot && (
-                        <div className="p-2.5 bg-white dark:bg-zinc-900 rounded-lg border border-purple-100 dark:border-purple-900/50">
-                          <span className="text-[10px] text-zinc-500 uppercase font-bold block">
-                            {selectedAuditOrder.status === 'aguardando_pagamento' && !selectedAuditOrder.paidAt
-                              ? 'Valor Cobrado (Não Pago)'
-                              : 'Cliente Pagou'}
+                  <div className="bg-purple-50/50 dark:bg-purple-950/20 p-4 rounded-xl border border-purple-200 dark:border-purple-900/40 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="font-bold text-purple-900 dark:text-purple-300 flex items-center gap-1.5">
+                        <DollarSign size={16} /> Decomposição Financeira e Repasses
+                      </h4>
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                        dyn.fromSnapshot
+                          ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                          : 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'
+                      }`}>
+                        {dyn.fromSnapshot ? 'Snapshot oficial do pagamento' : 'Estimativa (sem snapshot)'}
+                      </span>
+                    </div>
+
+                    {/* Bloco 1: O que o Cliente Pagou (Entrada) */}
+                    <div className={`p-3.5 rounded-xl border-2 ${
+                      paySt.tone === 'emerald'
+                        ? 'bg-emerald-50/80 dark:bg-emerald-950/35 border-emerald-300 dark:border-emerald-800/70'
+                        : paySt.tone === 'amber'
+                          ? 'bg-amber-50/80 dark:bg-amber-950/35 border-amber-300 dark:border-amber-800/70'
+                          : 'bg-zinc-100/80 dark:bg-zinc-800/60 border-zinc-300 dark:border-zinc-700'
+                    }`}>
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="space-y-1">
+                          <span className={`text-[10px] uppercase font-extrabold tracking-wide block ${
+                            paySt.tone === 'emerald'
+                              ? 'text-emerald-700 dark:text-emerald-400'
+                              : paySt.tone === 'amber'
+                                ? 'text-amber-700 dark:text-amber-400'
+                                : 'text-zinc-600 dark:text-zinc-400'
+                          }`}>
+                            1. {paySt.fullLabel}
                           </span>
-                          <span className="font-bold text-sm text-zinc-900 dark:text-white">{formatMoney(dyn.totalCliente ?? 0)}</span>
+                          <p className="text-[11px] text-zinc-700 dark:text-zinc-300">
+                            {isColeta ? (
+                              <>Taxa de coleta (frete): <strong className="text-zinc-900 dark:text-white">{formatMoney(dyn.freteCliente)}</strong></>
+                            ) : (
+                              <>
+                                Produtos: <strong className="text-zinc-900 dark:text-white">{formatMoney(selectedAuditOrder.valor)}</strong>
+                                {' + '}
+                                Frete pago pelo cliente: <strong className="text-blue-700 dark:text-blue-300">{formatMoney(dyn.freteCliente)}</strong>
+                                {' = '}
+                                <strong className="text-zinc-900 dark:text-white">{formatMoney(totalPaid)}</strong>
+                              </>
+                            )}
+                          </p>
+                          {!isColeta && (
+                            <p className="text-[10px] text-zinc-500 dark:text-zinc-400">
+                              {hasSubsidy ? (
+                                <>
+                                  Frete total da corrida: <strong className="text-zinc-700 dark:text-zinc-200">{formatMoney(dyn.entregaTotal)}</strong>
+                                  {' — '}cliente pagou <strong className="text-zinc-700 dark:text-zinc-200">{formatMoney(dyn.freteCliente)}</strong>
+                                  {' e '}
+                                  <strong className="text-cyan-700 dark:text-cyan-400">{sellerName} subsidiou {formatMoney(dyn.freteSubsidioLoja)}</strong>
+                                  {' '}(abatido do repasse do vendedor).
+                                </>
+                              ) : (
+                                <>
+                                  Frete total da corrida: <strong className="text-zinc-700 dark:text-zinc-200">{formatMoney(dyn.entregaTotal)}</strong> (100% pago pelo cliente, sem subsídio da {sellerName.toLowerCase()}).
+                                </>
+                              )}
+                            </p>
+                          )}
                         </div>
-                      )}
-                      {dyn.fromSnapshot && (
-                        <div className="p-2.5 bg-white dark:bg-zinc-900 rounded-lg border border-purple-100 dark:border-purple-900/50">
-                          <span className="text-[10px] text-zinc-500 uppercase font-bold block">Frete Pago pela Loja</span>
-                          <span className="font-bold text-sm text-zinc-900 dark:text-white">{formatMoney(dyn.freteSubsidioLoja)}</span>
+                        <div className="text-right">
+                          <span className={`text-xl font-black whitespace-nowrap ${
+                            paySt.tone === 'emerald'
+                              ? 'text-emerald-700 dark:text-emerald-300'
+                              : paySt.tone === 'amber'
+                                ? 'text-amber-700 dark:text-amber-300'
+                                : 'text-zinc-800 dark:text-zinc-200'
+                          }`}>
+                            {formatMoney(totalPaid)}
+                          </span>
                         </div>
+                      </div>
+                    </div>
+
+                    {/* Bloco 2: Para onde foi o valor pago (Divisão / Split) */}
+                    <div className="space-y-2">
+                      <span className="text-[10px] text-purple-800 dark:text-purple-300 uppercase font-extrabold tracking-wide block">
+                        2. Para onde foi esse valor (Divisão / Split)
+                      </span>
+                      <div className={`grid grid-cols-1 ${isColeta ? 'sm:grid-cols-3' : 'sm:grid-cols-2 lg:grid-cols-4'} gap-2.5`}>
+                        {!isColeta && (
+                          <div className="p-3 bg-white dark:bg-zinc-900 rounded-lg border border-emerald-200 dark:border-emerald-900/50 space-y-1">
+                            <span className="text-[10px] text-emerald-700 dark:text-emerald-400 uppercase font-bold block">
+                              Repasse {sellerName}
+                            </span>
+                            <span className="font-black text-base text-emerald-600 dark:text-emerald-400 block">
+                              {formatMoney(sellerNet)}
+                            </span>
+                            <p className="text-[10px] text-zinc-500 dark:text-zinc-400 leading-snug pt-1 border-t border-zinc-100 dark:border-zinc-800">
+                              Produtos {formatMoney(selectedAuditOrder.valor)}
+                              {' − '}Taxa venda{dyn.pctVenda !== null ? ` (${dyn.pctVenda}%)` : ''} {formatMoney(dyn.platVenda)}
+                              {hasSubsidy ? ` − Subsídio frete ${formatMoney(dyn.freteSubsidioLoja)}` : ''}
+                              {dyn.asaasVendedor > 0 ? ` − Asaas ${formatMoney(dyn.asaasVendedor)}` : ''}
+                            </p>
+                          </div>
+                        )}
+
+                        <div className="p-3 bg-white dark:bg-zinc-900 rounded-lg border border-amber-200 dark:border-amber-900/50 space-y-1">
+                          <span className="text-[10px] text-amber-700 dark:text-amber-400 uppercase font-bold block">
+                            Repasse Entregador
+                          </span>
+                          <span className="font-black text-base text-amber-600 dark:text-amber-400 block">
+                            {formatMoney(dyn.repasseMoto)}
+                          </span>
+                          <p className="text-[10px] text-zinc-500 dark:text-zinc-400 leading-snug pt-1 border-t border-zinc-100 dark:border-zinc-800">
+                            Frete total {formatMoney(dyn.entregaTotal)}
+                            {' − '}Taxa frete{dyn.pctFrete !== null ? ` (${dyn.pctFrete}%)` : ''} {formatMoney(dyn.platEntrega)}
+                            {dyn.asaasEntregador > 0 ? ` − Asaas ${formatMoney(dyn.asaasEntregador)}` : ''}
+                          </p>
+                        </div>
+
+                        <div className="p-3 bg-white dark:bg-zinc-900 rounded-lg border border-purple-200 dark:border-purple-900/50 space-y-1">
+                          <span className="text-[10px] text-purple-700 dark:text-purple-400 uppercase font-bold block">
+                            Receita Líquida App
+                          </span>
+                          <span className="font-black text-base text-purple-700 dark:text-purple-300 block">
+                            {formatMoney(dyn.platLiquida)}
+                          </span>
+                          <p className="text-[10px] text-zinc-500 dark:text-zinc-400 leading-snug pt-1 border-t border-zinc-100 dark:border-zinc-800">
+                            Comissão bruta {formatMoney(appGross)}
+                            {!isColeta ? ` (venda ${formatMoney(dyn.platVenda)} + frete ${formatMoney(dyn.platEntrega)})` : ''}
+                            {dyn.asaasPlataforma > 0 ? ` − Asaas ${formatMoney(dyn.asaasPlataforma)}` : ''}
+                          </p>
+                        </div>
+
+                        <div className="p-3 bg-white dark:bg-zinc-900 rounded-lg border border-red-200 dark:border-red-900/50 space-y-1">
+                          <span className="text-[10px] text-red-700 dark:text-red-400 uppercase font-bold block">
+                            Tarifa Pix Asaas
+                          </span>
+                          <span className="font-black text-base text-red-600 dark:text-red-400 block">
+                            {formatMoney(dyn.asaasTotal)}
+                          </span>
+                          <p className="text-[10px] text-zinc-500 dark:text-zinc-400 leading-snug pt-1 border-t border-zinc-100 dark:border-zinc-800">
+                            {dyn.asaasTotal > 0 ? (
+                              dyn.asaasVendedor > 0 || dyn.asaasEntregador > 0 ? (
+                                <>Rateio: {sellerName} {formatMoney(dyn.asaasVendedor)} • Entreg. {formatMoney(dyn.asaasEntregador)} • App {formatMoney(dyn.asaasPlataforma)}</>
+                              ) : (
+                                <>Paga integralmente pela plataforma ({formatMoney(dyn.asaasPlataforma)})</>
+                              )
+                            ) : (
+                              <>Sem tarifa Asaas registrada neste pedido</>
+                            )}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Bloco 3: Conferência / Prova Real da Conta */}
+                    <div className="bg-white/80 dark:bg-zinc-900/80 px-3 py-2 rounded-lg border border-purple-200/70 dark:border-purple-900/40 text-[10px] text-zinc-600 dark:text-zinc-300 flex flex-wrap items-center justify-between gap-2">
+                      <span>
+                        <strong className={matchesTotal ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}>
+                          {matchesTotal ? '✅ Conta fechada:' : 'ℹ️ Conferência:'}
+                        </strong>{' '}
+                        {!isColeta && <>{formatMoney(sellerNet)} ({sellerName}) + </>}
+                        {formatMoney(dyn.repasseMoto)} (Entregador) + {formatMoney(dyn.platLiquida)} (Líq. App) + {formatMoney(dyn.asaasTotal)} (Asaas)
+                        {' = '}
+                        <strong className="text-zinc-900 dark:text-white">{formatMoney(splitSum)}</strong>
+                      </span>
+                      {!dyn.fromSnapshot && (
+                        <span className="text-amber-600 dark:text-amber-400">
+                          Pedido sem valores gravados no pagamento: estimativa pelas taxas atuais.
+                        </span>
                       )}
                     </div>
-                    {dyn.fromSnapshot ? (
-                      <p className="text-[10px] text-zinc-500">
-                        Valores gravados no pagamento. Tarifa Pix Asaas rateada: vendedor {formatMoney(dyn.asaasVendedor)}, entregador {formatMoney(dyn.asaasEntregador)}, plataforma {formatMoney(dyn.asaasPlataforma)}.
-                      </p>
-                    ) : (
-                      <p className="text-[10px] text-amber-600">Pedido sem valores gravados: estimativa com as taxas atuais, sem tarifa Asaas.</p>
-                    )}
                   </div>
                 );
               })()}

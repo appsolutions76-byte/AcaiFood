@@ -461,7 +461,11 @@ export function calculateOrderTaxes(order: Order, rates: any, storeUsers: Record
   const ps: any = (order as any).pricingSnapshot;
   const num = (v: any) => (v === null || v === undefined || v === '' || isNaN(Number(v))) ? null : Number(v);
   if (ps && typeof ps === 'object' && num(ps.netSellerPayout) !== null && num(ps.netDriverPayout) !== null) {
+    const produtosS = oType === 'COLETA' ? 0 : (num(ps.productsSubtotal) ?? num(order.valor) ?? 0);
     const entregaTotalS = num(ps.deliveryTotal) ?? num(order.taxas?.entregaTotal) ?? 0;
+    const freteSubsidioLojaS = num(ps.storeDeliveryFee) ?? 0;
+    const freteClienteS = num(ps.clientDeliveryFee) ?? Math.max(0, Number((entregaTotalS - freteSubsidioLojaS).toFixed(2)));
+    const totalClienteS = num(ps.buyerTotal) ?? Number((produtosS + freteClienteS).toFixed(2));
     const platVendaS = num(ps.platformSalesFee) ?? 0;
     const platEntregaS = num(ps.platformDeliveryFee) ?? 0;
     const sellerS = num(order.taxas?.repasse) ?? num(ps.netSellerPayout) ?? 0;
@@ -470,20 +474,25 @@ export function calculateOrderTaxes(order: Order, rates: any, storeUsers: Record
     const asaasSellerS = num(ps.asaasFeeSeller) ?? 0;
     const asaasDriverS = num(ps.asaasFeeDriver) ?? 0;
     const asaasPlatS = num(ps.asaasFeePlatform) ?? Math.max(0, Number((asaasTotalS - asaasSellerS - asaasDriverS).toFixed(2)));
+    const pctVendaS = num(ps.platformSalesFeePercent);
+    const pctFreteS = num(ps.deliveryPlatformFeePctApplied) ?? num(ps.platformDeliveryFeePercent);
     return {
       entregaTotal: entregaTotalS,
+      freteCliente: freteClienteS,
       repasseLoja: oType === 'B2C' ? sellerS : 0,
       repasseForn: oType === 'B2B' ? sellerS : 0,
       repasseMoto: driverS,
       platVenda: platVendaS,
       platEntrega: platEntregaS,
+      pctVenda: pctVendaS,
+      pctFrete: pctFreteS,
       asaasTotal: asaasTotalS,
       asaasVendedor: asaasSellerS,
       asaasEntregador: asaasDriverS,
       asaasPlataforma: asaasPlatS,
       platLiquida: Number((platVendaS + platEntregaS - asaasPlatS).toFixed(2)),
-      freteSubsidioLoja: num(ps.storeDeliveryFee) ?? 0,
-      totalCliente: num(ps.buyerTotal),
+      freteSubsidioLoja: freteSubsidioLojaS,
+      totalCliente: totalClienteS,
       fromSnapshot: true
     };
   }
@@ -494,16 +503,24 @@ export function calculateOrderTaxes(order: Order, rates: any, storeUsers: Record
     : calculateOrderFreight(oType, dist, rates);
 
   let repasseLoja = 0, repasseForn = 0, repasseMoto = 0, platVenda = 0, platEntrega = 0;
+  let freteSubsidioLoja = 0;
+  let pctVenda: number | null = null;
+  let pctFrete: number | null = null;
 
   if (oType === 'B2C') {
     const loja = order.lojaId ? storeUsers[order.lojaId] : null;
     const subPct = Number(loja?.freteSubsidyPct ?? 0) / 100;
-    const freteLoja = entregaTotal * subPct;
+    const freteLoja = Number((entregaTotal * subPct).toFixed(2));
+    freteSubsidioLoja = (order.taxas?.entregaLoja && Number(order.taxas.entregaLoja) > 0)
+      ? Number(order.taxas.entregaLoja)
+      : freteLoja;
     
-    platVenda = (order.valor || 0) * (Number(rates?.b2c_plat ?? 15) / 100);
-    platEntrega = entregaTotal * (Number(rates?.b2c_mot_plat ?? 12) / 100);
+    pctVenda = Number(rates?.b2c_plat ?? 15);
+    pctFrete = Number(rates?.b2c_mot_plat ?? 12);
+    platVenda = (order.valor || 0) * (pctVenda / 100);
+    platEntrega = entregaTotal * (pctFrete / 100);
 
-    repasseLoja = (order.valor || 0) - platVenda - freteLoja;
+    repasseLoja = (order.valor || 0) - platVenda - freteSubsidioLoja;
     const isFixed = String(rates?.courier_payment_mode || 'FIXED').toUpperCase() === 'FIXED';
     repasseMoto = isFixed 
       ? Number((entregaTotal - platEntrega).toFixed(2))
@@ -511,39 +528,53 @@ export function calculateOrderTaxes(order: Order, rates: any, storeUsers: Record
   } else if (oType === 'B2B') {
     const forn = order.fornecedorId ? storeUsers[order.fornecedorId] : null;
     const subPct = Number(forn?.freteSubsidyPct ?? 0) / 100;
-    const freteForn = entregaTotal * subPct;
+    const freteForn = Number((entregaTotal * subPct).toFixed(2));
+    freteSubsidioLoja = (order.taxas?.entregaFornecedor && Number(order.taxas.entregaFornecedor) > 0)
+      ? Number(order.taxas.entregaFornecedor)
+      : freteForn;
 
-    platVenda = (order.valor || 0) * (Number(rates?.b2b_plat ?? 15) / 100);
-    platEntrega = entregaTotal * (Number(rates?.b2b_mot_plat ?? 12) / 100);
+    pctVenda = Number(rates?.b2b_plat ?? 15);
+    pctFrete = Number(rates?.b2b_mot_plat ?? 12);
+    platVenda = (order.valor || 0) * (pctVenda / 100);
+    platEntrega = entregaTotal * (pctFrete / 100);
 
-    repasseForn = (order.valor || 0) - platVenda - freteForn;
+    repasseForn = (order.valor || 0) - platVenda - freteSubsidioLoja;
     const isFixed = String(rates?.transporter_payment_mode || 'FIXED').toUpperCase() === 'FIXED';
     repasseMoto = isFixed
       ? Number((entregaTotal - platEntrega).toFixed(2))
       : ((order as any).driver_amount || Number((entregaTotal - platEntrega).toFixed(2)));
   } else if (oType === 'COLETA') {
-    platEntrega = entregaTotal * (Number(rates?.col_mot_plat ?? 12) / 100);
+    pctVenda = 0;
+    pctFrete = Number(rates?.col_mot_plat ?? 12);
+    platEntrega = entregaTotal * (pctFrete / 100);
     const isFixed = String(rates?.ecopoint_payment_mode || 'FIXED').toUpperCase() === 'FIXED';
     repasseMoto = isFixed
       ? Number((entregaTotal - platEntrega).toFixed(2))
       : ((order as any).driver_amount || Number((entregaTotal - platEntrega).toFixed(2)));
   }
 
+  const freteCliente = Math.max(0, Number((entregaTotal - freteSubsidioLoja).toFixed(2)));
+  const produtosVal = oType === 'COLETA' ? 0 : (order.valor || 0);
+  const totalCliente = num(order.totalValue) ?? Number((produtosVal + freteCliente).toFixed(2));
+
   return {
     entregaTotal,
+    freteCliente,
     repasseLoja,
     repasseForn,
     repasseMoto,
     platVenda,
     platEntrega,
+    pctVenda,
+    pctFrete,
     // Pedidos antigos (sem snapshot): estimativa com as taxas atuais, sem a tarifa Asaas
     asaasTotal: 0,
     asaasVendedor: 0,
     asaasEntregador: 0,
     asaasPlataforma: 0,
     platLiquida: Number((platVenda + platEntrega).toFixed(2)),
-    freteSubsidioLoja: 0,
-    totalCliente: null as number | null,
+    freteSubsidioLoja,
+    totalCliente,
     fromSnapshot: false
   };
 }
