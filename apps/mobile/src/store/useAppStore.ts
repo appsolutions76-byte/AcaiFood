@@ -682,7 +682,9 @@ let lastFetchAllUsersTime = 0;
 let priceEditLockUntil = 0;
 const markPriceEdit = () => { priceEditLockUntil = Date.now() + 20000; };
 const keepLocalPrices = (prev: any, next: any) => (prev && Date.now() < priceEditLockUntil)
-  ? { ...next, priceB2C: prev.priceB2C, priceB2B: prev.priceB2B, descriptionsB2C: prev.descriptionsB2C, freteSubsidyPct: prev.freteSubsidyPct }
+  ? { ...next, priceB2C: prev.priceB2C, priceB2B: prev.priceB2B, descriptionsB2C: prev.descriptionsB2C, freteSubsidyPct: prev.freteSubsidyPct,
+      // R68b: disponibilidade (esgotado/disponível) e fotos também ficam com o valor local durante a janela
+      availabilityB2C: prev.availabilityB2C, imagesB2C: prev.imagesB2C }
   : next;
 let lastFetchLojasTime = 0;
 let lastFetchRatesTime = 0;
@@ -2332,12 +2334,17 @@ export const useAppStore = create<AppState>()(
 
       toggleAcaiAvailability: async (userId, type) => {
         let updatedAvail: { popular: boolean; medio: boolean; grosso: boolean; branco?: boolean; congelado?: boolean } = { popular: true, medio: true, grosso: true, branco: true, congelado: true };
+        let previousAvail: any = null;
         let updatedImages = {};
+        // R68b: impede que uma recarga em andamento traga o valor antigo do banco e desfaça o clique
+        markPriceEdit();
         set((state) => {
           const isCurrent = state.currentUser?.id === userId;
-          const user = state.users[userId] || (isCurrent ? state.currentUser : null);
+          // R68b: usa o mesmo dado que a tela mostra (currentUser), e não a lista geral de usuários
+          const user = (isCurrent ? state.currentUser : null) || state.users[userId];
           if (!user) return state;
           const currentAvail = user.availabilityB2C || { popular: true, medio: true, grosso: true, branco: true, congelado: true };
+          previousAvail = currentAvail;
           updatedAvail = {
             popular: currentAvail.popular !== false,
             medio: currentAvail.medio !== false,
@@ -2366,18 +2373,37 @@ export const useAppStore = create<AppState>()(
             availabilityB2C: updatedAvail,
             imagesB2C: updatedImages
           });
+          let writeError: any = null;
           if (sf?.id) {
-            await supabase.from('storefronts').update({ logo_url: metaStr }).eq('id', sf.id);
+            const { data: upd, error } = await supabase.from('storefronts').update({ logo_url: metaStr }).eq('id', sf.id).select('id');
+            writeError = error || (!upd || upd.length === 0 ? new Error('Nenhuma linha atualizada') : null);
           } else {
             const user = get().users[userId] || get().currentUser;
-            await supabase.from('storefronts').insert({
+            const { error } = await supabase.from('storefronts').insert({
               partner_id: userId,
               store_name: user?.name || 'Loja',
               logo_url: metaStr
             });
+            writeError = error;
           }
+          if (writeError) throw writeError;
+          markPriceEdit();
         } catch (err) {
           console.error("Exceção ao persistir disponibilidade do açaí:", err);
+          // R68b: não deixa a tela mostrando um estado que não foi salvo
+          if (previousAvail) {
+            set((state) => {
+              const isCurrent = state.currentUser?.id === userId;
+              const user = (isCurrent ? state.currentUser : null) || state.users[userId];
+              if (!user) return state;
+              const reverted = { ...user, availabilityB2C: previousAvail } as User;
+              return {
+                users: { ...state.users, [userId]: reverted },
+                currentUser: isCurrent ? reverted : state.currentUser
+              };
+            });
+          }
+          if (typeof window !== 'undefined') alert('Não foi possível salvar a disponibilidade. Verifique a internet e tente novamente.');
         }
       },
 
@@ -2422,18 +2448,19 @@ export const useAppStore = create<AppState>()(
         return get().updateStorePhoto(userId, photoUrl);
       },
       updateAcaiImage: async (userId, type, imageUrl) => {
-        let updatedAvail: { popular: boolean; medio: boolean; grosso: boolean; branco?: boolean } = { popular: true, medio: true, grosso: true, branco: true };
+        let updatedAvail: { popular: boolean; medio: boolean; grosso: boolean; branco?: boolean; congelado?: boolean } = { popular: true, medio: true, grosso: true, branco: true, congelado: true };
         let updatedImages: Record<string, string | undefined> = {};
         set((state) => {
           const isCurrent = state.currentUser?.id === userId;
-          const user = state.users[userId] || (isCurrent ? state.currentUser : null);
+          const user = (isCurrent ? state.currentUser : null) || state.users[userId];
           if (!user) return state;
-          const currentAvail = user.availabilityB2C || { popular: true, medio: true, grosso: true, branco: true };
+          const currentAvail = user.availabilityB2C || { popular: true, medio: true, grosso: true, branco: true, congelado: true };
           updatedAvail = {
             popular: currentAvail.popular !== false,
             medio: currentAvail.medio !== false,
             grosso: currentAvail.grosso !== false,
             branco: currentAvail.branco !== false,
+            congelado: (currentAvail as any).congelado !== false,
           };
           const currentImages = user.imagesB2C || {};
           updatedImages = {
