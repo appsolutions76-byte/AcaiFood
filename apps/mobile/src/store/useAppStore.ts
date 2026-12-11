@@ -5,7 +5,8 @@ import { persist } from 'zustand/middleware';
 import { supabase } from '@/lib/supabase';
 import { validateCpfCnpjDigits } from '@/lib/pix';
 import { cpfCnpjErrorMessage } from '@/lib/document';
-import { initAudioUnlock, playNewOrderChime, playDeliveryAlertTone } from '@/lib/soundAlerts';
+import { initAudioUnlock } from '@/lib/soundAlerts';
+import { triggerAlert, setRealtimeStatus } from '@/lib/appNotify';
 import { detectSignupOrigin, getStoredAffiliateRef } from '@/lib/signupOrigin';
 
 // R37 (segurança): chaves/segredos que NUNCA podem ficar no estado do app, no
@@ -677,6 +678,8 @@ let supabaseChannel: any = null;
 // seja enviado para todos os aparelhos abertos.
 let usersTrackingChannel: any = null;
 let usersTrackingKey = '';
+// R68d: o tempo real já foi iniciado alguma vez nesta aba (para reiniciar ao trocar de conta)
+let realtimeStartedOnce = false;
 let ordersDebounceTimer: any = null;
 let lastFetchAllUsersTime = 0;
 // Depois que o parceiro salva preço/descrição/subsídio, a busca periódica (4 s) pode trazer
@@ -1220,14 +1223,19 @@ export const useAppStore = create<AppState>()(
           get().startAutoRefresh();
 
           if (usersTrackingChannel) {
-              try { usersTrackingChannel.unsubscribe(); } catch (_e) {}
+              try { supabase.removeChannel(usersTrackingChannel); } catch (_e) {}
               usersTrackingChannel = null;
               usersTrackingKey = '';
           }
 
+          // R68d: remove o canal antigo de verdade (unsubscribe sozinho deixa o canal no cliente
+          // e o próximo supabase.channel() com o mesmo nome podia reaproveitar um canal fechando)
           if (supabaseChannel) {
-              supabaseChannel.unsubscribe();
+              try { supabase.removeChannel(supabaseChannel); } catch (_e) {}
+              supabaseChannel = null;
           }
+          realtimeStartedOnce = true;
+          setRealtimeStatus('connecting');
 
           initAudioUnlock();
 
@@ -1287,7 +1295,7 @@ export const useAppStore = create<AppState>()(
                           newOrder.status !== 'aguardando_pagamento' && newOrder.status !== 'PENDING' &&
                           (newOrder.status === 'pendente' || newOrder.status === 'PAID' || newOrder.status === 'preparo' || newOrder.status === 'PREPARING' || newOrder.status === 'aguardando_loja')
                         ) {
-                          playNewOrderChime();
+                          triggerAlert('pedido', String(newOrder.id), 'Novo pedido no AçaíFood!', 'Um cliente acabou de pagar. Abra o painel para preparar o pedido.');
                         }
                         // 2. Sinal sonoro de Nova Chamada de Frete/Entrega para Motoboy, Caminhão e Caçamba
                         else if (
@@ -1295,7 +1303,7 @@ export const useAppStore = create<AppState>()(
                           (newOrder.status === 'pronto' || newOrder.status === 'READY' || newOrder.status === 'SEARCHING_OPERATOR' || (newOrder.order_type === 'COLETA' && (newOrder.status === 'READY' || newOrder.status === 'PAID' || newOrder.status === 'pronto'))) &&
                           (!newOrder.driver_id && !newOrder.motorista_id || newOrder.driver_id === u.id || newOrder.motorista_id === u.id)
                         ) {
-                          playDeliveryAlertTone();
+                          triggerAlert('corrida', String(newOrder.id), 'Nova corrida disponível!', 'Tem pedido pronto no radar. Abra o app para aceitar.');
                         }
                       }
 
@@ -1348,7 +1356,7 @@ export const useAppStore = create<AppState>()(
               if (key === usersTrackingKey && usersTrackingChannel) return;
               usersTrackingKey = key;
               if (usersTrackingChannel) {
-                  try { usersTrackingChannel.unsubscribe(); } catch (_e) {}
+                  try { supabase.removeChannel(usersTrackingChannel); } catch (_e) {}
                   usersTrackingChannel = null;
               }
               if (list.length === 0) return;
@@ -1358,7 +1366,7 @@ export const useAppStore = create<AppState>()(
                   .subscribe();
           };
 
-          let channel = supabase.channel('schema-db-changes');
+          let channel = supabase.channel(`schema-db-changes-${rtUser?.id || 'anon'}-${Date.now()}`);
           for (const f of ordersFilters) {
               channel = channel.on(
                   'postgres_changes',
@@ -1391,7 +1399,13 @@ export const useAppStore = create<AppState>()(
               channel = channel.on('postgres_changes', { event: '*', schema: 'public', table: 'users' }, usersHandler);
           }
 
-          channel = channel.subscribe();
+          channel = channel.subscribe((status: string, err?: any) => {
+              if (status === 'SUBSCRIBED') setRealtimeStatus('connected');
+              else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+                  console.warn('[Realtime] canal com problema:', status, err?.message || err || '');
+                  setRealtimeStatus('error');
+              } else if (status === 'CLOSED') setRealtimeStatus('off');
+          });
 
           supabaseChannel = channel;
           syncUsersTracking();
@@ -4237,17 +4251,33 @@ function putAppToSleep() {
   }
   if (supabaseChannel) {
     try {
-      supabaseChannel.unsubscribe();
-      supabaseChannel = null;
+      supabase.removeChannel(supabaseChannel);
     } catch (_e) {}
+    supabaseChannel = null;
   }
+  setRealtimeStatus('off');
   if (usersTrackingChannel) {
     try {
-      usersTrackingChannel.unsubscribe();
+      supabase.removeChannel(usersTrackingChannel);
     } catch (_e) {}
     usersTrackingChannel = null;
     usersTrackingKey = '';
   }
+}
+
+// R68d: ao entrar com outra conta (ou sair), refaz o tempo real com o login novo.
+// Sem isso o canal continuava com o login antigo (ou sem login) e não recebia nada.
+if (typeof window !== 'undefined') {
+  let lastRealtimeUserId: string | null = useAppStore.getState().currentUser?.id || null;
+  useAppStore.subscribe((state: any) => {
+    const id = state.currentUser?.id || null;
+    if (id === lastRealtimeUserId) return;
+    lastRealtimeUserId = id;
+    if (!realtimeStartedOnce || isSleeping) return;
+    setTimeout(() => {
+      try { useAppStore.getState().startRealtime({ lite: catalogLite }); } catch (_e) {}
+    }, 0);
+  });
 }
 
 function wakeUpApp() {

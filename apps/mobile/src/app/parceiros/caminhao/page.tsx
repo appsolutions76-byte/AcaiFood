@@ -11,7 +11,8 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { SupportChatButton } from "@/components/SupportChatButton";
 import { supabase } from "@/lib/supabase";
 import PartnerActivationGuard from "@/components/PartnerActivationGuard";
-import { initAudioUnlock, playDeliveryAlertTone } from "@/lib/soundAlerts";
+import { initAudioUnlock } from "@/lib/soundAlerts";
+import { triggerAlert } from "@/lib/appNotify";
 import { AsaasPartnerBadge } from "@/components/AsaasPartnerBadge";
 import { AppSolutionsBrandCard } from "@/components/AppSolutionsBrandCard";
 import { PartnerWithdrawalSection } from "@/components/PartnerWithdrawalSection";
@@ -127,12 +128,21 @@ export default function CaminhaoDashboard() {
     return false;
   });
 
+  // R68d: alerta completo para cada corrida NOVA (som + vibração + notificação + aviso na tela)
+  const corridasIdsKey = corridasDisponiveis.map((o: any) => String(o.id)).sort().join(',');
+  const corridasSeenRef = React.useRef<Set<string> | null>(null);
   useEffect(() => {
-    if (corridasDisponiveis.length > lastAvailableCountRef.current) {
-      playDeliveryAlertTone();
+    const ids = new Set(corridasIdsKey ? corridasIdsKey.split(',') : []);
+    if (corridasSeenRef.current) {
+      ids.forEach((id) => {
+        if (!corridasSeenRef.current!.has(id)) {
+          triggerAlert('corrida', id, 'Nova corrida disponível!', 'Tem frete ou coleta pronta. Abra o app para aceitar.');
+        }
+      });
     }
-    lastAvailableCountRef.current = corridasDisponiveis.length;
-  }, [corridasDisponiveis.length]);
+    corridasSeenRef.current = ids;
+    lastAvailableCountRef.current = ids.size;
+  }, [corridasIdsKey]);
 
   // R40: hook movido para ANTES dos returns antecipados (React #310 — ordem de hooks)
   const referralsEnabledForEffect = isCityFeatureEnabled(currentUser?.cidade, store.cities, 'referrals_enabled');
