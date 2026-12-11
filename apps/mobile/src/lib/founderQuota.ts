@@ -184,7 +184,7 @@ export async function getFounderQuotaStatus(
   try {
     const { data: allUsers } = await supabase
       .from('users')
-      .select('id, role, cidade, created_at, asaas_wallet_id, asaas_account_id, pix_key, status')
+      .select('id, role, cidade, created_at, asaas_wallet_id, asaas_account_id, pix_key, status, cpf_cnpj, asaas_account_status, founder_slot_granted_at, founder_slot_category, founder_slot_city')
       .order('created_at', { ascending: true });
 
     if (allUsers && Array.isArray(allUsers)) {
@@ -202,9 +202,17 @@ export async function getFounderQuotaStatus(
         return r !== 'cliente' && r !== 'admin' && r !== 'customer' && r !== 'client';
       });
 
+      // R66 (auditoria M3): a vaga gratuita é a que foi GRAVADA na aprovação da subconta Asaas
+      // (founder_slot_granted_at), não mais a posição na fila de cadastro.
+      // Contas vinculadas (mesmo CPF/CNPJ) contam como uma vaga só.
+      const isGranted = (u: any) => Boolean(u.founder_slot_granted_at);
+      const slotCity = (u: any) => normalizeCity(u.founder_slot_city || u.cidade);
+      const distinctHolders = (list: any[]) =>
+        new Set(list.map(u => String(u.cpf_cnpj || '').replace(/\D/g, '') || u.id)).size;
+
       // Mapeamento geral compatível
-      const founderPartners = partners.slice(0, freeQuota);
-      subsidizedCount = founderPartners.length;
+      const founderPartners = partners.filter(isGranted);
+      subsidizedCount = distinctHolders(founderPartners);
       paidCount = partners.filter(u => u.status === 'active' || Boolean(u.asaas_wallet_id)).length;
       pendingCount = partners.filter(u => u.status !== 'active' && !u.asaas_wallet_id).length;
 
@@ -232,8 +240,8 @@ export async function getFounderQuotaStatus(
         ? storePartners.filter(p => normalizeCity(p.cidade) === targetNormCity)
         : storePartners;
 
-      const founderStores = relevantStores.slice(0, effectiveStoreQuota);
-      storesSubsidizedCount = founderStores.length;
+      const founderStores = storePartners.filter(p => isGranted(p) && (!targetNormCity || slotCity(p) === targetNormCity));
+      storesSubsidizedCount = distinctHolders(founderStores);
       storesPaidCount = relevantStores.filter(u => u.status === 'active' || Boolean(u.asaas_wallet_id)).length;
       storesPendingCount = relevantStores.filter(u => u.status !== 'active' && !u.asaas_wallet_id).length;
 
@@ -242,8 +250,8 @@ export async function getFounderQuotaStatus(
         ? courierPartners.filter(p => normalizeCity(p.cidade) === targetNormCity)
         : courierPartners;
 
-      const founderCouriers = relevantCouriers.slice(0, effectiveCourierQuota);
-      couriersSubsidizedCount = founderCouriers.length;
+      const founderCouriers = courierPartners.filter(p => isGranted(p) && (!targetNormCity || slotCity(p) === targetNormCity));
+      couriersSubsidizedCount = distinctHolders(founderCouriers);
       couriersPaidCount = relevantCouriers.filter(u => u.status === 'active' || Boolean(u.asaas_wallet_id)).length;
       couriersPendingCount = relevantCouriers.filter(u => u.status !== 'active' && !u.asaas_wallet_id).length;
 
@@ -268,21 +276,28 @@ export async function getFounderQuotaStatus(
 
         if (isStoreRole(p.role)) {
           if (isPaid) entry.storesPaid++;
-          entry.storesSubsidized++;
+          if (isGranted(p)) entry.storesSubsidized++;
         } else if (isCourierRole(p.role)) {
           if (isPaid) entry.couriersPaid++;
-          entry.couriersSubsidized++;
+          if (isGranted(p)) entry.couriersSubsidized++;
         }
       });
 
-      // Avaliação se o usuário já é fundador
+      // Avaliação se o usuário já é fundador (vaga gravada)
       if (userId) {
-        if (isStoreRole(targetRoleStr)) {
-          isUserAlreadyFounder = founderStores.some(p => p.id === userId);
-        } else if (isCourierRole(targetRoleStr)) {
-          isUserAlreadyFounder = founderCouriers.some(p => p.id === userId);
-        } else {
-          isUserAlreadyFounder = founderPartners.some(p => p.id === userId);
+        const me: any = allUsers.find(u => u.id === userId);
+        isUserAlreadyFounder = Boolean(me?.founder_slot_granted_at);
+        // Aprovado antes desta regra e ainda sem vaga gravada: tenta reservar agora
+        if (me && !isUserAlreadyFounder && String(me.asaas_account_status || '').toUpperCase() === 'APPROVED') {
+          try {
+            const { data: claimed } = await supabase.rpc('claim_founder_slot', { p_user_id: userId });
+            if (claimed === true) {
+              isUserAlreadyFounder = true;
+              if (isStoreRole(targetRoleStr)) storesSubsidizedCount += 1;
+              else if (isCourierRole(targetRoleStr)) couriersSubsidizedCount += 1;
+              subsidizedCount += 1;
+            }
+          } catch (_claimErr) {}
         }
       }
     }
@@ -317,7 +332,10 @@ export async function getFounderQuotaStatus(
 
   if (activationEnabled) {
     if (userId) {
-      isFree = isUserAlreadyFounder;
+      // Fundador gravado é sempre grátis. Quem ainda não tem a vaga gravada continua sem pagar
+      // enquanto sobrar vaga na sua categoria/cidade (a vaga é gravada quando o Asaas aprovar).
+      const slotsForTarget = isTargetStore ? storeSlotsLeft : isTargetCourier ? courierSlotsLeft : freeSlotsRemaining;
+      isFree = isUserAlreadyFounder || slotsForTarget > 0;
     } else if (isTargetStore) {
       isFree = storeSlotsLeft > 0;
       relevantFee = effectiveStoreFee;

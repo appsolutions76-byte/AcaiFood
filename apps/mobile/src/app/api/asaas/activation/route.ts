@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
 import { authorizeRequest, unauthorizedResponse } from '@/lib/apiAuth';
 import { getAsaasApiKey, getAsaasBaseUrl } from '@/lib/asaasConfig';
-import { getFounderQuotaStatus, isStoreRole, isCourierRole } from '@/lib/founderQuota';
+import { getFounderQuotaStatus, isStoreRole, isCourierRole, normalizeCity } from '@/lib/founderQuota';
 
 export const dynamic = 'force-dynamic';
 
@@ -112,7 +112,8 @@ export async function GET(request: Request) {
 
     let userActivationStatus: any = null;
     if (user) {
-      let isPaid = Boolean(user.asaas_wallet_id || user.asaas_account_id || quota.isUserAlreadyFounder);
+      // R66: grátis = vaga gravada OU ainda há vaga na categoria/cidade (quota.isFree)
+      let isPaid = Boolean(user.asaas_wallet_id || user.asaas_account_id || quota.isFree);
 
       const ASAAS_API_KEY = await getAsaasApiKey();
       const ASAAS_URL = getAsaasBaseUrl(ASAAS_API_KEY);
@@ -143,7 +144,7 @@ export async function GET(request: Request) {
       userActivationStatus = {
         userId: user.id,
         isPaid,
-        isFounderSubsidized: quota.isUserAlreadyFounder,
+        isFounderSubsidized: quota.isFree,
         asaasLinked: Boolean(user.asaas_wallet_id),
         paymentId: paymentId || null
       };
@@ -360,9 +361,24 @@ export async function POST(request: Request) {
       }
     }
 
-    const qualifiesForFree = isForceAdmin || !quota.activationEnabled || quota.isUserAlreadyFounder;
+    const qualifiesForFree = isForceAdmin || !quota.activationEnabled || quota.isFree;
 
     if (qualifiesForFree) {
+      // R66: vaga concedida manualmente pelo admin fica gravada (não depende da cota)
+      if (isForceAdmin) {
+        try {
+          const cat = isStore ? 'store' : isCourier ? 'courier' : null;
+          await supabase
+            .from('users')
+            .update({
+              founder_slot_granted_at: new Date().toISOString(),
+              founder_slot_category: cat,
+              founder_slot_city: normalizeCity(effectiveCity),
+            })
+            .eq('id', userId)
+            .is('founder_slot_granted_at', null);
+        } catch (_grantErr) {}
+      }
       await supabase
         .from('users')
         .update({ status: 'active' })

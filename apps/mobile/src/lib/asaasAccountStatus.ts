@@ -89,6 +89,10 @@ export async function saveAccountStatus(
       const { ensureSubaccountReceiving } = await import('@/lib/paymentAccount');
       await ensureSubaccountReceiving(userId);
     } catch (_e) {}
+    // R66 (auditoria M3): grava a vaga gratuita no momento da aprovação, se ainda houver vaga
+    try {
+      await supabase.rpc('claim_founder_slot', { p_user_id: userId });
+    } catch (_eSlot) {}
   } else {
     // R62: Conta NÃO aprovada — garante que parceiros recebedores fiquem Offline e Pausados
     try {
