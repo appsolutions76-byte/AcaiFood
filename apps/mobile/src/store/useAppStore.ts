@@ -2566,7 +2566,7 @@ export const useAppStore = create<AppState>()(
           try {
             const { data: sfData } = await supabase
               .from('storefronts')
-              .select('id, partner_id, price_b2c_popular, price_b2c_medio, price_b2c_grosso, price_b2c_branco, price_b2b, frete_subsidy_pct, products(id, name, price)')
+              .select('id, partner_id, price_b2c_popular, price_b2c_medio, price_b2c_grosso, price_b2b, frete_subsidy_pct, products(id, name, price)') // 11/12: price_b2c_branco não existe no banco (o preço do branco fica no logo_url/meta)
               .or(`id.eq.${targetId},partner_id.eq.${targetId}`)
               .maybeSingle();
 

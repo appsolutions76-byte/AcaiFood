@@ -272,7 +272,7 @@ export default function BatedeiraDashboard() {
       if (typeof document !== 'undefined' && document.hidden) return;
       s.fetchAllUsers(true);
       s.fetchLojas(true);
-    }, 15000);
+    }, 60000); // 11/12: 15 s -> 60 s (sobrecarga do banco); o Realtime traz as mudanças na hora
 
     const handleFocus = () => {
       s.fetchAllUsers();

@@ -257,7 +257,7 @@ export default function StorefrontPage() {
       if (typeof document !== 'undefined' && document.hidden) return;
       store.fetchLojas(true);
       store.fetchAllUsers(true);
-    }, 15000);
+    }, 60000); // 11/12: 15 s -> 60 s (sobrecarga do banco); o Realtime traz as mudanças na hora
 
     const handleFocus = () => {
       store.fetchLojas();

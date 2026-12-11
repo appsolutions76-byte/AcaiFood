@@ -205,7 +205,7 @@ export default function MotoboyDashboard() {
       if (s.currentUser?.id && s.currentUser.status !== 'paused') {
         s.fetchOrders(s.currentUser.id, false);
       }
-    }, 6000);
+    }, 15000); // 11/12: 6 s -> 15 s (sobrecarga do banco); novas corridas chegam pelo Realtime
 
     return () => clearInterval(intervalId);
   }, [mounted, currentUser?.id, currentUser?.status]);
