@@ -164,6 +164,7 @@ export async function getFounderQuotaStatus(
   let paidCount = 0;
   let pendingCount = 0;
   let isUserAlreadyFounder = false;
+  let isUserReserved = false;
 
   let storesSubsidizedCount = 0;
   let storesPaidCount = 0;
@@ -184,7 +185,7 @@ export async function getFounderQuotaStatus(
   try {
     const { data: allUsers } = await supabase
       .from('users')
-      .select('id, role, cidade, created_at, asaas_wallet_id, asaas_account_id, pix_key, status, cpf_cnpj, asaas_account_status, founder_slot_granted_at, founder_slot_category, founder_slot_city')
+      .select('id, role, cidade, created_at, asaas_wallet_id, asaas_account_id, pix_key, status, cpf_cnpj, asaas_account_status, founder_slot_granted_at, founder_slot_category, founder_slot_city, founder_slot_reserved_at, activation_paid_at')
       .order('created_at', { ascending: true });
 
     if (allUsers && Array.isArray(allUsers)) {
@@ -205,7 +206,8 @@ export async function getFounderQuotaStatus(
       // R66 (auditoria M3): a vaga gratuita é a que foi GRAVADA na aprovação da subconta Asaas
       // (founder_slot_granted_at), não mais a posição na fila de cadastro.
       // Contas vinculadas (mesmo CPF/CNPJ) contam como uma vaga só.
-      const isGranted = (u: any) => Boolean(u.founder_slot_granted_at);
+      // Vaga em uso = gravada (aprovado) ou reservada (subconta aberta de graça, aguardando aprovação)
+      const isGranted = (u: any) => Boolean(u.founder_slot_granted_at || u.founder_slot_reserved_at);
       const slotCity = (u: any) => normalizeCity(u.founder_slot_city || u.cidade);
       const distinctHolders = (list: any[]) =>
         new Set(list.map(u => String(u.cpf_cnpj || '').replace(/\D/g, '') || u.id)).size;
@@ -287,15 +289,18 @@ export async function getFounderQuotaStatus(
       if (userId) {
         const me: any = allUsers.find(u => u.id === userId);
         isUserAlreadyFounder = Boolean(me?.founder_slot_granted_at);
+        isUserReserved = Boolean(me?.founder_slot_reserved_at);
         // Aprovado antes desta regra e ainda sem vaga gravada: tenta reservar agora
         if (me && !isUserAlreadyFounder && String(me.asaas_account_status || '').toUpperCase() === 'APPROVED') {
           try {
             const { data: claimed } = await supabase.rpc('claim_founder_slot', { p_user_id: userId });
             if (claimed === true) {
+              if (!isUserReserved) {
+                if (isStoreRole(targetRoleStr)) storesSubsidizedCount += 1;
+                else if (isCourierRole(targetRoleStr)) couriersSubsidizedCount += 1;
+                subsidizedCount += 1;
+              }
               isUserAlreadyFounder = true;
-              if (isStoreRole(targetRoleStr)) storesSubsidizedCount += 1;
-              else if (isCourierRole(targetRoleStr)) couriersSubsidizedCount += 1;
-              subsidizedCount += 1;
             }
           } catch (_claimErr) {}
         }
@@ -335,7 +340,7 @@ export async function getFounderQuotaStatus(
       // Fundador gravado é sempre grátis. Quem ainda não tem a vaga gravada continua sem pagar
       // enquanto sobrar vaga na sua categoria/cidade (a vaga é gravada quando o Asaas aprovar).
       const slotsForTarget = isTargetStore ? storeSlotsLeft : isTargetCourier ? courierSlotsLeft : freeSlotsRemaining;
-      isFree = isUserAlreadyFounder || slotsForTarget > 0;
+      isFree = isUserAlreadyFounder || isUserReserved || slotsForTarget > 0;
     } else if (isTargetStore) {
       isFree = storeSlotsLeft > 0;
       relevantFee = effectiveStoreFee;

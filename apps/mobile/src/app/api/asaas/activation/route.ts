@@ -134,7 +134,7 @@ export async function GET(request: Request) {
               isPaid = true;
               await supabase
                 .from('users')
-                .update({ status: 'active' })
+                .update({ status: 'active', activation_paid_at: new Date().toISOString() })
                 .eq('id', userId);
             }
           }

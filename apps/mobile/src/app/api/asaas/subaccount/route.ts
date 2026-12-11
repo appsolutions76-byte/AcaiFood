@@ -8,6 +8,7 @@ import { loadSubaccountUser, countOpenWithdrawals, closeSubaccountInAsaas, unlin
 import { logAsaasRequest } from '@/lib/asaasRequestLog';
 import { cleanDoc, maskEmail } from '@/lib/accountGroup';
 import { cpfCnpjErrorMessage, isValidCpfCnpj, onlyDocDigits } from '@/lib/document';
+import { checkSubaccountCostGate, releaseFounderReservation } from '@/lib/subaccountCostGate';
 
 export const dynamic = 'force-dynamic';
 
@@ -404,6 +405,20 @@ export async function POST(request: Request) {
         if (accountPayload[k] === undefined) delete accountPayload[k];
       });
 
+      // R66: proteção do custo de abertura (R$ 12,90 por subconta) — só abre com vaga
+      // gratuita reservada ou com a taxa de ativação paga
+      const costGate = await checkSubaccountCostGate({
+        supabase,
+        userId: effectiveUserId,
+        isAdminCaller: isAdmin,
+        asaasUrl: ASAAS_URL,
+        asaasApiKey: ASAAS_API_KEY,
+        cleanCpfCnpj,
+      });
+      if (!costGate.allowed) {
+        return NextResponse.json({ error: costGate.message, code: 'ACTIVATION_REQUIRED' }, { status: 402 });
+      }
+
       const createRes = await fetch(`${ASAAS_URL}/accounts`, {
         method: 'POST',
         headers: {
@@ -424,6 +439,7 @@ export async function POST(request: Request) {
         const errMsg = accountData.errors
           ? accountData.errors.map((e: any) => e.description).join(', ')
           : (accountData.message || JSON.stringify(accountData));
+        if (costGate.reserved) await releaseFounderReservation(supabase, effectiveUserId);
         return NextResponse.json({ error: `Falha Asaas Subconta: ${errMsg}` }, { status: 400 });
       }
 
@@ -530,6 +546,8 @@ export async function DELETE(request: Request) {
   }
 
   const unlinked = await unlinkSubaccount(user);
+  // R66: subconta encerrada devolve a vaga reservada (se ainda não era vaga gravada)
+  if (unlinked.ok) await releaseFounderReservation(getSupabaseAdmin(), userId);
   await logAdminAction({
     actorId, action: unlinked.ok ? 'ASAAS_SUBACCOUNT_CLOSED' : 'ASAAS_SUBACCOUNT_UNLINK_FAILED',
     targetType: 'USER', targetId: userId, beforeState: before,
