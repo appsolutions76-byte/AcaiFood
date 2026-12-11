@@ -1231,7 +1231,7 @@ export const useAppStore = create<AppState>()(
           // R68d: remove o canal antigo de verdade (unsubscribe sozinho deixa o canal no cliente
           // e o próximo supabase.channel() com o mesmo nome podia reaproveitar um canal fechando)
           if (supabaseChannel) {
-              try { supabase.removeChannel(supabaseChannel); } catch (_e) {}
+              try { supabaseChannel.unsubscribe(); } catch (_e) {}
               supabaseChannel = null;
           }
           realtimeStartedOnce = true;
@@ -1259,7 +1259,12 @@ export const useAppStore = create<AppState>()(
           // Filtros de pedidos por perfil (o RLS já limitava o que cada um recebe;
           // o filtro faz o servidor descartar antes, sem checar RLS para cada aparelho)
           const ordersFilters: (string | undefined)[] = [];
-          if (rtUser) {
+          // R68e: filtros desligados por enquanto. Com eles o canal dizia "conectado", mas o
+          // servidor não registrava as assinaturas. Volta ao formato antigo, que funciona.
+          const USE_RT_FILTERS = false;
+          if (!USE_RT_FILTERS) {
+              ordersFilters.push(undefined);
+          } else if (rtUser) {
               if (rtIsAdmin) {
                   ordersFilters.push(undefined);
               } else if (rtIsDriver) {
@@ -1340,7 +1345,7 @@ export const useAppStore = create<AppState>()(
 
           // R68: quem não é admin acompanha só a si mesmo e os motoristas dos seus pedidos ativos
           const syncUsersTracking = () => {
-              if (rtIsAdmin) return;
+              if (rtIsAdmin || !USE_RT_FILTERS) return;
               const me = get().currentUser;
               if (!me) return;
               const finished = ['entregue', 'arquivado', 'cancelado'];
@@ -1366,7 +1371,7 @@ export const useAppStore = create<AppState>()(
                   .subscribe();
           };
 
-          let channel = supabase.channel(`schema-db-changes-${rtUser?.id || 'anon'}-${Date.now()}`);
+          let channel = supabase.channel('schema-db-changes');
           for (const f of ordersFilters) {
               channel = channel.on(
                   'postgres_changes',
@@ -1395,7 +1400,7 @@ export const useAppStore = create<AppState>()(
               );
 
           // R68: só o admin recebe todas as mudanças da tabela users (mapa ao vivo)
-          if (rtIsAdmin) {
+          if (rtIsAdmin || !USE_RT_FILTERS) {
               channel = channel.on('postgres_changes', { event: '*', schema: 'public', table: 'users' }, usersHandler);
           }
 
