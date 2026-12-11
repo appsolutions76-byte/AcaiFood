@@ -670,6 +670,11 @@ const PENDING_PIX_MAX_AGE_MS = 60 * 60 * 1000; // só pedidos criados há menos 
 const PENDING_PIX_MAX_PER_CYCLE = 3; // no máximo 3 consultas por rodada
 let visibilityRefreshBound = false;
 let supabaseChannel: any = null;
+// R68 (11/12/2026): canal separado para acompanhar só os usuários que interessam
+// (o próprio usuário + motoristas dos pedidos ativos). Evita que cada GPS de motoboy
+// seja enviado para todos os aparelhos abertos.
+let usersTrackingChannel: any = null;
+let usersTrackingKey = '';
 let ordersDebounceTimer: any = null;
 let lastFetchAllUsersTime = 0;
 // Depois que o parceiro salva preço/descrição/subsídio, a busca periódica (4 s) pode trazer
@@ -1205,9 +1210,16 @@ export const useAppStore = create<AppState>()(
           if (!catalogLite) get().fetchLojas(true);
           get().fetchAllUsers(true);
           if (currentUser) {
-              get().fetchOrders(currentUser.id);
+              // R68: depois de carregar os pedidos, ajusta quem acompanhar no mapa
+              Promise.resolve(get().fetchOrders(currentUser.id)).then(() => syncUsersTracking()).catch(() => {});
           }
           get().startAutoRefresh();
+
+          if (usersTrackingChannel) {
+              try { usersTrackingChannel.unsubscribe(); } catch (_e) {}
+              usersTrackingChannel = null;
+              usersTrackingKey = '';
+          }
 
           if (supabaseChannel) {
               supabaseChannel.unsubscribe();
@@ -1225,13 +1237,35 @@ export const useAppStore = create<AppState>()(
               }, 3000);
           };
 
-          let channel = supabase.channel('schema-db-changes');
+          // R68: perfil de quem está assinando, para filtrar o Realtime no servidor
+          const rtUser = get().currentUser;
+          const rtRole = String(rtUser?.role || '').toLowerCase();
+          const rtIsAdmin = rtRole === 'admin';
+          const rtIsDriver = ['motorista', 'motoboy', 'caminhao', 'courier', 'driver'].includes(rtRole);
+          const rtStorefrontId = rtUser?.storefrontId || (rtUser ? get().users?.[rtUser.id]?.storefrontId : undefined);
 
-          channel = channel
-              .on(
-                  'postgres_changes',
-                  { event: '*', schema: 'public', table: 'orders' },
-                  (payload: any) => {
+          // Filtros de pedidos por perfil (o RLS já limitava o que cada um recebe;
+          // o filtro faz o servidor descartar antes, sem checar RLS para cada aparelho)
+          const ordersFilters: (string | undefined)[] = [];
+          if (rtUser) {
+              if (rtIsAdmin) {
+                  ordersFilters.push(undefined);
+              } else if (rtIsDriver) {
+                  ordersFilters.push(`driver_id=eq.${rtUser.id}`);
+                  ordersFilters.push('status=in.(READY,SEARCHING_OPERATOR,ready,PAID)');
+              } else {
+                  ordersFilters.push(`buyer_id=eq.${rtUser.id}`);
+                  if (rtStorefrontId) {
+                      ordersFilters.push(`seller_storefront_id=eq.${rtStorefrontId}`);
+                  } else if (rtRole === 'loja' || rtRole === 'batedeira' || rtRole === 'fornecedor') {
+                      // Sem o id da loja ainda: mantém o comportamento antigo (sem filtro)
+                      ordersFilters.length = 0;
+                      ordersFilters.push(undefined);
+                  }
+              }
+          }
+
+          const ordersHandler = (payload: any) => {
                       const newOrder = payload?.new;
                       const eventType = payload?.eventType;
                       const u = get().currentUser;
@@ -1265,11 +1299,71 @@ export const useAppStore = create<AppState>()(
                       ordersDebounceTimer = setTimeout(() => {
                           const u = get().currentUser;
                           if (u) {
-                              get().fetchOrders(u.id, true);
+                              get().fetchOrders(u.id, true).then(() => syncUsersTracking()).catch(() => {});
                           }
                       }, 400);
+          };
+
+          const usersHandler = (payload: any) => {
+              const row = payload?.new;
+              // R40: se só mudou a posição (GPS), atualiza o ponto localmente sem recarregar todos
+              if (payload?.eventType === 'UPDATE' && row?.id && userRowSig[row.id] && userRowSig[row.id] === buildUserRowSig(row)) {
+                  const lat = Number(row.latitude);
+                  const lng = Number(row.longitude);
+                  if (Number.isFinite(lat) && Number.isFinite(lng)) {
+                      set((state) => {
+                          const u = state.users[row.id];
+                          if (!u || (u.lat === lat && u.lng === lng)) return state;
+                          const updated = { ...u, lat, lng };
+                          return {
+                              users: { ...state.users, [row.id]: updated },
+                              currentUser: (state.currentUser && state.currentUser.id === row.id) ? { ...state.currentUser, lat, lng } : state.currentUser
+                          };
+                      });
                   }
-              )
+                  return;
+              }
+              scheduleUsersRefetch();
+          };
+
+          // R68: quem não é admin acompanha só a si mesmo e os motoristas dos seus pedidos ativos
+          const syncUsersTracking = () => {
+              if (rtIsAdmin) return;
+              const me = get().currentUser;
+              if (!me) return;
+              const finished = ['entregue', 'arquivado', 'cancelado'];
+              const ids = new Set<string>([me.id]);
+              for (const o of (get().orders || [])) {
+                  if (o.motoristaId && !finished.includes(String(o.status)) &&
+                      (o.clienteId === me.id || o.criadoPor === me.id || o.lojaId === me.id || o.fornecedorId === me.id || o.origemId === me.id || o.destinoId === me.id)) {
+                      ids.add(o.motoristaId);
+                  }
+              }
+              const list = Array.from(ids).filter(id => /^[0-9a-f-]{36}$/i.test(id)).sort();
+              const key = list.join(',');
+              if (key === usersTrackingKey && usersTrackingChannel) return;
+              usersTrackingKey = key;
+              if (usersTrackingChannel) {
+                  try { usersTrackingChannel.unsubscribe(); } catch (_e) {}
+                  usersTrackingChannel = null;
+              }
+              if (list.length === 0) return;
+              usersTrackingChannel = supabase
+                  .channel(`users-tracking-${me.id}`)
+                  .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'users', filter: `id=in.(${list.join(',')})` }, usersHandler)
+                  .subscribe();
+          };
+
+          let channel = supabase.channel('schema-db-changes');
+          for (const f of ordersFilters) {
+              channel = channel.on(
+                  'postgres_changes',
+                  f ? { event: '*', schema: 'public', table: 'orders', filter: f } : { event: '*', schema: 'public', table: 'orders' },
+                  ordersHandler
+              );
+          }
+
+          channel = channel
               .on(
                   'postgres_changes',
                   { event: '*', schema: 'public', table: 'storefronts' },
@@ -1282,39 +1376,21 @@ export const useAppStore = create<AppState>()(
               )
               .on(
                   'postgres_changes',
-                  { event: '*', schema: 'public', table: 'users' },
-                  (payload: any) => {
-                      const row = payload?.new;
-                      // R40: se só mudou a posição (GPS), atualiza o ponto localmente sem recarregar todos
-                      if (payload?.eventType === 'UPDATE' && row?.id && userRowSig[row.id] && userRowSig[row.id] === buildUserRowSig(row)) {
-                          const lat = Number(row.latitude);
-                          const lng = Number(row.longitude);
-                          if (Number.isFinite(lat) && Number.isFinite(lng)) {
-                              set((state) => {
-                                  const u = state.users[row.id];
-                                  if (!u || (u.lat === lat && u.lng === lng)) return state;
-                                  const updated = { ...u, lat, lng };
-                                  return {
-                                      users: { ...state.users, [row.id]: updated },
-                                      currentUser: (state.currentUser && state.currentUser.id === row.id) ? { ...state.currentUser, lat, lng } : state.currentUser
-                                  };
-                              });
-                          }
-                          return;
-                      }
-                      scheduleUsersRefetch();
-                  }
-              )
-              .on(
-                  'postgres_changes',
                   { event: '*', schema: 'public', table: 'platform_settings' },
                   () => {
                       get().fetchRates();
                   }
-              )
-              .subscribe();
+              );
+
+          // R68: só o admin recebe todas as mudanças da tabela users (mapa ao vivo)
+          if (rtIsAdmin) {
+              channel = channel.on('postgres_changes', { event: '*', schema: 'public', table: 'users' }, usersHandler);
+          }
+
+          channel = channel.subscribe();
 
           supabaseChannel = channel;
+          syncUsersTracking();
       },
 
       fetchLojas: async (force?: boolean) => {
@@ -4096,6 +4172,13 @@ function putAppToSleep() {
       supabaseChannel.unsubscribe();
       supabaseChannel = null;
     } catch (_e) {}
+  }
+  if (usersTrackingChannel) {
+    try {
+      usersTrackingChannel.unsubscribe();
+    } catch (_e) {}
+    usersTrackingChannel = null;
+    usersTrackingKey = '';
   }
 }
 
