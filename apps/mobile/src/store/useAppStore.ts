@@ -680,6 +680,8 @@ let usersTrackingChannel: any = null;
 let usersTrackingKey = '';
 // R68d: o tempo real já foi iniciado alguma vez nesta aba (para reiniciar ao trocar de conta)
 let realtimeStartedOnce = false;
+// R68f: para quem o canal atual foi aberto (evita reabrir à toa e o canal "fantasma")
+let realtimeChannelUserKey = '';
 let ordersDebounceTimer: any = null;
 let lastFetchAllUsersTime = 0;
 // Depois que o parceiro salva preço/descrição/subsídio, a busca periódica (4 s) pode trazer
@@ -1230,11 +1232,17 @@ export const useAppStore = create<AppState>()(
 
           // R68d: remove o canal antigo de verdade (unsubscribe sozinho deixa o canal no cliente
           // e o próximo supabase.channel() com o mesmo nome podia reaproveitar um canal fechando)
-          if (supabaseChannel) {
-              try { supabaseChannel.unsubscribe(); } catch (_e) {}
-              supabaseChannel = null;
-          }
           realtimeStartedOnce = true;
+          // R68f: se o canal já está aberto (ou abrindo) para o mesmo login, não reabre.
+          // Reabrir em seguida reaproveitava o canal que estava fechando e ele terminava sem assinaturas.
+          const rtKeyNow = currentUser?.id || 'anon';
+          const chState = String(supabaseChannel?.state || '');
+          if (supabaseChannel && realtimeChannelUserKey === rtKeyNow && (chState === 'joined' || chState === 'joining')) {
+              return;
+          }
+          const previousChannel = supabaseChannel;
+          supabaseChannel = null;
+          realtimeChannelUserKey = rtKeyNow;
           setRealtimeStatus('connecting');
 
           initAudioUnlock();
@@ -1371,7 +1379,8 @@ export const useAppStore = create<AppState>()(
                   .subscribe();
           };
 
-          let channel = supabase.channel('schema-db-changes');
+          // R68f: nome único por abertura, para nunca reaproveitar um canal que está fechando
+          let channel = supabase.channel(`schema-db-changes-${rtKeyNow}-${Date.now()}`);
           for (const f of ordersFilters) {
               channel = channel.on(
                   'postgres_changes',
@@ -1413,6 +1422,10 @@ export const useAppStore = create<AppState>()(
           });
 
           supabaseChannel = channel;
+          // Só agora remove o canal antigo (o novo já existe, então a conexão não cai)
+          if (previousChannel) {
+              try { supabase.removeChannel(previousChannel); } catch (_e) {}
+          }
           syncUsersTracking();
       },
 
@@ -4260,6 +4273,7 @@ function putAppToSleep() {
     } catch (_e) {}
     supabaseChannel = null;
   }
+  realtimeChannelUserKey = '';
   setRealtimeStatus('off');
   if (usersTrackingChannel) {
     try {
