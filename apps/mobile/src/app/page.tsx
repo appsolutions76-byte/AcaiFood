@@ -163,6 +163,23 @@ export default function StorefrontPage() {
     }
   }, [selectedStoreId, store.users]);
 
+  // R68c: com uma loja aberta, atualiza só a vitrine dela a cada 15 s (consulta leve),
+  // para o cliente ver na hora quando a loja muda esgotado/disponível ou preço.
+  useEffect(() => {
+    if (!selectedStoreId) return;
+    const tick = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      useAppStore.getState().refreshStorefront(selectedStoreId);
+    };
+    tick();
+    const id = setInterval(tick, 15000);
+    window.addEventListener('focus', tick);
+    return () => {
+      clearInterval(id);
+      window.removeEventListener('focus', tick);
+    };
+  }, [selectedStoreId]);
+
   const [guestName, setGuestName] = useState("");
   const [guestPhone, setGuestPhone] = useState("");
   const [guestEmail, setGuestEmail] = useState("");

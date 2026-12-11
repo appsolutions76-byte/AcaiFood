@@ -604,6 +604,8 @@ interface AppState {
   loginWithCredentials: (email: string, pass: string) => Promise<boolean>;
   registerUser: (data: Omit<User, 'id'>) => Promise<User | null>;
   fetchLojas: (force?: boolean) => Promise<void>;
+  /** R68c: recarrega só a vitrine de uma loja (leve), para o cliente ver esgotado/disponível e preços na hora */
+  refreshStorefront: (partnerId: string) => Promise<void>;
   logout: () => void;
   linkAsaasAccount: (userId: string, walletId: string) => Promise<void>;
   fetchRates: (force?: boolean) => Promise<void>;
@@ -1511,6 +1513,45 @@ export const useAppStore = create<AppState>()(
                 });
                 return { users: newUsers, currentUser: updatedCurrentUser };
             });
+        }
+      },
+
+      refreshStorefront: async (partnerId: string) => {
+        try {
+          if (!partnerId) return;
+          const { data: rows, error } = await supabase
+            .from('storefronts')
+            .select('*, products(*)')
+            .eq('partner_id', partnerId)
+            .limit(1);
+          if (error || !rows || rows.length === 0) return;
+          const sf: any = rows[0];
+          const sfMeta = parseStorefrontMeta(sf?.logo_url);
+          set((state) => {
+            const u = state.users[partnerId];
+            // Não mexe na própria loja de quem está logado (ela é atualizada pelo painel)
+            if (!u || state.currentUser?.id === partnerId) return state;
+            const updated: User = {
+              ...u,
+              name: sf?.store_name || u.name,
+              photo: sfMeta.storePhoto || (sf?.logo_url && !String(sf.logo_url).startsWith('{') ? sf.logo_url : u.photo),
+              priceB2B: sf?.price_b2b ?? u.priceB2B,
+              priceB2C: {
+                popular: sf?.price_b2c_popular ?? 20,
+                medio: sf?.price_b2c_medio ?? 26,
+                grosso: sf?.price_b2c_grosso ?? 35,
+                branco: sfMeta.priceB2C?.branco ?? 38
+              },
+              availabilityB2C: sfMeta.availabilityB2C || { popular: true, medio: true, grosso: true, branco: true },
+              imagesB2C: sfMeta.imagesB2C || {},
+              descriptionsB2C: sfMeta.descriptionsB2C || {},
+              freteSubsidyPct: sf?.frete_subsidy_pct ?? 0,
+              products: mapDbProducts(sf?.products)
+            };
+            return { users: { ...state.users, [partnerId]: updated } };
+          });
+        } catch (_e) {
+          // silencioso: a recarga geral (60 s) e o Realtime continuam cobrindo
         }
       },
 
