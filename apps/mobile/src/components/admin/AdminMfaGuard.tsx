@@ -5,6 +5,19 @@ import { supabase } from '@/lib/supabase';
 import { ShieldAlert, ShieldCheck, KeyRound, QrCode, RefreshCw, LogOut } from 'lucide-react';
 import { useAppStore } from '@/store/useAppStore';
 
+// Correção 11/12/2026: se o banco/Auth demorar, não fica girando para sempre.
+const MFA_CHECK_TIMEOUT_MS = 12000;
+
+function withTimeout<T>(promise: PromiseLike<T>, ms = MFA_CHECK_TIMEOUT_MS): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('TIMEOUT')), ms);
+    Promise.resolve(promise).then(
+      (v) => { clearTimeout(timer); resolve(v); },
+      (e) => { clearTimeout(timer); reject(e); }
+    );
+  });
+}
+
 interface AdminMfaGuardProps {
   children: React.ReactNode;
 }
@@ -22,6 +35,7 @@ export function AdminMfaGuard({ children }: AdminMfaGuardProps) {
   const [verifyCode, setVerifyCode] = useState<string>('');
   const [isVerifying, setIsVerifying] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [checkError, setCheckError] = useState<string | null>(null);
   const [authCheckState, setAuthCheckState] = useState<{
     status: 'ok' | 'wrong_account' | 'unauthenticated';
     userEmail?: string;
@@ -31,9 +45,10 @@ export function AdminMfaGuard({ children }: AdminMfaGuardProps) {
   const checkMfaStatus = async () => {
     setIsLoading(true);
     setErrorMsg(null);
+    setCheckError(null);
     try {
       // 1. Checar se a sessão ativa no Supabase Auth é de fato Administrador
-      const { data: { user } } = await supabase.auth.getUser();
+      const { data: { user } } = await withTimeout(supabase.auth.getUser());
       if (!user) {
         setAuthCheckState({ status: 'unauthenticated' });
         setIsLoading(false);
@@ -48,7 +63,7 @@ export function AdminMfaGuard({ children }: AdminMfaGuardProps) {
 
       // Buscar perfil via RPC get_my_profile_json (Security Definer oficial do R16)
       try {
-        const { data: myProfile } = await supabase.rpc('get_my_profile_json');
+        const { data: myProfile } = await withTimeout(supabase.rpc('get_my_profile_json'));
         if (myProfile) {
           const rawRole = String(myProfile.role || '').toLowerCase();
           userRole = myProfile.role || '';
@@ -63,11 +78,11 @@ export function AdminMfaGuard({ children }: AdminMfaGuardProps) {
       // Fallback: consulta direta sem a coluna 'email' (que é restrita por RLS R16)
       if (!isDbAdmin) {
         try {
-          const { data: profile } = await supabase
+          const { data: profile } = await withTimeout(supabase
             .from('users')
             .select('id, name, role, is_admin')
             .eq('id', user.id)
-            .maybeSingle();
+            .maybeSingle());
 
           if (profile) {
             const rawRole = String(profile.role || '').toLowerCase();
@@ -94,15 +109,16 @@ export function AdminMfaGuard({ children }: AdminMfaGuardProps) {
       setAuthCheckState({ status: 'ok' });
 
       // 2. Com a sessão de admin confirmada, checar MFA (TOTP)
-      const { data: aalData, error: aalErr } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+      const { data: aalData, error: aalErr } = await withTimeout(supabase.auth.mfa.getAuthenticatorAssuranceLevel());
       if (aalErr) {
-        setIsLoading(false);
+        // Falha fechada: sem confirmar o MFA, não libera o painel
+        setCheckError('Não foi possível verificar o segundo fator (MFA). Tente novamente.');
         return;
       }
 
-      const { data: factorsData, error: facErr } = await supabase.auth.mfa.listFactors();
+      const { data: factorsData, error: facErr } = await withTimeout(supabase.auth.mfa.listFactors());
       if (facErr) {
-        setIsLoading(false);
+        setCheckError('Não foi possível verificar o segundo fator (MFA). Tente novamente.');
         return;
       }
 
@@ -115,7 +131,7 @@ export function AdminMfaGuard({ children }: AdminMfaGuardProps) {
         setNeedsMfaChallenge(false);
 
         // Criar ou obter fator não verificado
-        const enrollRes = await supabase.auth.mfa.enroll({ factorType: 'totp', issuer: 'AcaiFood Admin' });
+        const enrollRes = await withTimeout(supabase.auth.mfa.enroll({ factorType: 'totp', issuer: 'AcaiFood Admin' }));
         if (enrollRes.data) {
           setFactorId(enrollRes.data.id);
           setQrCodeUri(enrollRes.data.totp.qr_code);
@@ -133,8 +149,14 @@ export function AdminMfaGuard({ children }: AdminMfaGuardProps) {
           setNeedsMfaSetup(false);
         }
       }
-    } catch (_err) {
+    } catch (_err: any) {
       console.warn("Aviso ao checar MFA:", _err);
+      // Falha fechada: em erro ou demora, mostra mensagem e botão de tentar de novo
+      setCheckError(
+        _err?.message === 'TIMEOUT'
+          ? 'O servidor está demorando para responder. Verifique sua conexão e tente novamente.'
+          : 'Não foi possível verificar a segurança do Administrador. Tente novamente.'
+      );
     } finally {
       setIsLoading(false);
     }
@@ -197,6 +219,32 @@ export function AdminMfaGuard({ children }: AdminMfaGuardProps) {
       <div className="min-h-screen flex flex-col items-center justify-center bg-zinc-50 dark:bg-zinc-950 p-4">
         <div className="w-10 h-10 border-4 border-purple-600 border-t-transparent rounded-full animate-spin mb-4" />
         <p className="text-sm font-bold text-zinc-600 dark:text-zinc-400">Verificando segurança MFA de Administrador...</p>
+      </div>
+    );
+  }
+
+  if (checkError) {
+    return (
+      <div className="min-h-screen bg-zinc-950 text-white flex flex-col items-center justify-center p-6 text-center">
+        <div className="bg-zinc-900 border border-red-700/60 rounded-3xl p-8 max-w-md w-full shadow-2xl space-y-4">
+          <div className="w-14 h-14 bg-red-500/20 text-red-400 rounded-2xl flex items-center justify-center mx-auto">
+            <ShieldAlert size={32} />
+          </div>
+          <h2 className="text-xl font-black text-white">Não foi possível carregar</h2>
+          <p className="text-xs text-zinc-400 leading-relaxed">{checkError}</p>
+          <button
+            onClick={() => checkMfaStatus()}
+            className="w-full bg-purple-600 hover:bg-purple-500 text-white font-black py-3 px-6 rounded-xl shadow-lg transition flex items-center justify-center gap-2 text-sm cursor-pointer"
+          >
+            <RefreshCw size={16} /> Tentar novamente
+          </button>
+          <button
+            onClick={() => { logout(); window.location.href = '/login'; }}
+            className="text-xs text-zinc-500 hover:text-zinc-300 flex items-center justify-center gap-1 mx-auto"
+          >
+            <LogOut size={13} /> Sair da Conta
+          </button>
+        </div>
       </div>
     );
   }

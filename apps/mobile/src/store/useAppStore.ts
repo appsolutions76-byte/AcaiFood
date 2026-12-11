@@ -630,6 +630,13 @@ interface AppState {
 
 // Para manter referência ao channel e evitar duplicatas
 let autoRefreshInterval: any = null;
+// Correção 11/12/2026 (sobrecarga do banco): trava contra ciclos sobrepostos e
+// limite na checagem automática de Pix pendente.
+let autoRefreshInFlight = false;
+let lastPendingPixCheckAt = 0;
+const PENDING_PIX_CHECK_INTERVAL_MS = 60_000; // no máximo 1 rodada por minuto
+const PENDING_PIX_MAX_AGE_MS = 60 * 60 * 1000; // só pedidos criados há menos de 1 hora
+const PENDING_PIX_MAX_PER_CYCLE = 3; // no máximo 3 consultas por rodada
 let visibilityRefreshBound = false;
 let supabaseChannel: any = null;
 let ordersDebounceTimer: any = null;
@@ -718,6 +725,21 @@ function mergeCurrentUserPatch(
   };
 }
 
+// Correção 11/12/2026: distingue senha errada de falha de rede/servidor no login
+let lastLoginErrorKind: 'invalid' | 'network' | null = null;
+export function getLastLoginErrorKind() { return lastLoginErrorKind; }
+function classifyLoginError(error: any): 'invalid' | 'network' {
+  if (!error) return 'invalid';
+  const status = Number(error.status ?? 0);
+  const name = String(error.name || '');
+  const msg = String(error.message || '');
+  if (name === 'AuthRetryableFetchError' || status === 0 || status >= 500 || status === 408 || status === 429 ||
+      /fetch|network|timeout|timed out|failed to fetch|load failed/i.test(msg)) {
+    return 'network';
+  }
+  return 'invalid';
+}
+
 export async function getAuthHeaders() {
   const { data: { session } } = await supabase.auth.getSession();
   const headers: Record<string, string> = {
@@ -771,9 +793,21 @@ export const useAppStore = create<AppState>()(
       },
 
       loginWithCredentials: async (email, pass) => {
-        const { data: authData, error } = await supabase.auth.signInWithPassword({ email: String(email || '').trim().toLowerCase(), password: pass });
-        if (error || !authData.user) {
+        lastLoginErrorKind = null;
+        let authData: any = null;
+        let error: any = null;
+        try {
+          const r = await supabase.auth.signInWithPassword({ email: String(email || '').trim().toLowerCase(), password: pass });
+          authData = r.data;
+          error = r.error;
+        } catch (eNet) {
+          console.error("Login Error (rede):", eNet);
+          lastLoginErrorKind = 'network';
+          return false;
+        }
+        if (error || !authData?.user) {
           console.error("Login Error:", error);
+          lastLoginErrorKind = classifyLoginError(error);
           return false;
         }
 
@@ -3879,13 +3913,28 @@ export const useAppStore = create<AppState>()(
          // Polling inteligente de fallback a cada 15 segundos (Realtime via WebSocket já atualiza instantaneamente)
          autoRefreshInterval = setInterval(async () => {
              if (typeof document !== 'undefined' && document.hidden) return;
+             // Evita ciclos sobrepostos quando o banco/rede está lento
+             if (autoRefreshInFlight) return;
              const currentUser = get().currentUser;
              if (currentUser) {
+               autoRefreshInFlight = true;
+               try {
                  try {
                      await get().fetchOrders(currentUser.id, true);
                      
-                     const pendingOrders = (get().orders || []).filter(o => o.status === 'aguardando_pagamento');
+                     // Só pedidos PENDENTES recentes (< 1h), no máximo 3 por rodada e 1 rodada por minuto.
+                     // Pedidos antigos são resolvidos pelo webhook do Asaas / PixModal / botão manual.
+                     const nowMs = Date.now();
+                     const canCheckPix = nowMs - lastPendingPixCheckAt >= PENDING_PIX_CHECK_INTERVAL_MS;
+                     const pendingOrders = !canCheckPix ? [] : (get().orders || [])
+                       .filter(o => o.status === 'aguardando_pagamento')
+                       .filter(o => {
+                         const created = o.createdAt ? new Date(o.createdAt).getTime() : NaN;
+                         return Number.isFinite(created) && nowMs - created <= PENDING_PIX_MAX_AGE_MS;
+                       })
+                       .slice(0, PENDING_PIX_MAX_PER_CYCLE);
                      if (pendingOrders.length > 0) {
+                         lastPendingPixCheckAt = nowMs;
                          for (const pOrder of pendingOrders) {
                              try {
                                  const res = await fetch(`/api/asaas/status?orderId=${pOrder.id}`);
@@ -3925,6 +3974,9 @@ export const useAppStore = create<AppState>()(
                  } catch(eSweep) {
                    console.warn("Erro na checagem de horário da varredura:", eSweep);
                  }
+               } finally {
+                 autoRefreshInFlight = false;
+               }
              }
           }, 15000); // 15s de fallback seguro e econômico (Realtime atualiza instantâneo)
        },

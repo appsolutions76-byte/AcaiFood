@@ -7,6 +7,27 @@ import { Copy, Clock, LogOut, RefreshCw, ShieldAlert } from 'lucide-react';
 import { supabase, getAuthHeaders } from '@/lib/supabase';
 import { SeloAsaas } from '@/components/SeloAsaas';
 
+// Correção 11/12/2026: limite de espera para não travar a tela quando o banco demora.
+const GUARD_TIMEOUT_MS = 12000;
+
+function withTimeout<T>(promise: PromiseLike<T>, ms = GUARD_TIMEOUT_MS): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('TIMEOUT')), ms);
+    Promise.resolve(promise).then(
+      (v) => { clearTimeout(timer); resolve(v); },
+      (e) => { clearTimeout(timer); reject(e); }
+    );
+  });
+}
+
+function fetchWithTimeout(url: string, init: RequestInit = {}, ms = GUARD_TIMEOUT_MS): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  return fetch(url, { ...init, signal: controller.signal })
+    .catch((e) => { throw (e?.name === 'AbortError' ? new Error('TIMEOUT') : e); })
+    .finally(() => clearTimeout(timer));
+}
+
 interface PartnerActivationGuardProps {
   children: React.ReactNode;
   roleName?: string;
@@ -28,19 +49,25 @@ export default function PartnerActivationGuard({ children, roleName }: PartnerAc
   const [copiedPix, setCopiedPix] = useState(false);
   const [isChecking, setIsChecking] = useState(false);
   const [isPaidSuccess, setIsPaidSuccess] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const inFlightRef = React.useRef(false);
 
   const checkStatus = useCallback(async (silent = false) => {
     if (!currentUser?.id) return;
-    if (!silent) setIsChecking(true);
+    // Evita chamadas sobrepostas; no modo silencioso não consulta com a aba oculta
+    if (inFlightRef.current) return;
+    if (silent && typeof document !== 'undefined' && document.hidden) return;
+    inFlightRef.current = true;
+    if (!silent) { setIsChecking(true); setLoadError(null); }
 
     try {
-      const { data: sessData } = await supabase.auth.getSession();
+      const { data: sessData } = await withTimeout(supabase.auth.getSession());
       const authHeaders: any = { 'Content-Type': 'application/json' };
       if (sessData?.session?.access_token) {
         authHeaders['Authorization'] = 'Bearer ' + sessData.session.access_token;
       }
 
-      const res = await fetch('/api/asaas/activation?userId=' + currentUser.id, { headers: authHeaders });
+      const res = await fetchWithTimeout('/api/asaas/activation?userId=' + currentUser.id, { headers: authHeaders });
       const data = await res.json();
 
       if (data && data.success) {
@@ -50,7 +77,7 @@ export default function PartnerActivationGuard({ children, roleName }: PartnerAc
           setIsBlocked(true);
 
           if (!pixData?.pixQrCode) {
-            const payRes = await fetch('/api/asaas/activation', {
+            const payRes = await fetchWithTimeout('/api/asaas/activation', {
               method: 'POST',
               headers: authHeaders,
               body: JSON.stringify({
@@ -77,9 +104,18 @@ export default function PartnerActivationGuard({ children, roleName }: PartnerAc
           setIsBlocked(false);
         }
       }
-    } catch (_err) {
+    } catch (_err: any) {
       console.warn('Aviso ao verificar status de ativação no Guard:', _err);
+      // Na verificação visível, mostra mensagem clara + botão "Tentar novamente"
+      if (!silent) {
+        setLoadError(
+          _err?.message === 'TIMEOUT'
+            ? 'O servidor está demorando para responder. Verifique sua internet e tente novamente.'
+            : 'Não foi possível verificar seu acesso agora. Tente novamente.'
+        );
+      }
     } finally {
+      inFlightRef.current = false;
       setIsLoading(false);
       if (!silent) setIsChecking(false);
     }
@@ -105,7 +141,7 @@ export default function PartnerActivationGuard({ children, roleName }: PartnerAc
 
     const interval = setInterval(() => {
       checkStatus(true);
-    }, 4000);
+    }, 8000);
 
     return () => clearInterval(interval);
   }, [isBlocked, currentUser?.id, isPaidSuccess, checkStatus]);
@@ -121,7 +157,7 @@ export default function PartnerActivationGuard({ children, roleName }: PartnerAc
   const handleManualCheck = async () => {
     setIsChecking(true);
     try {
-      const res = await fetch('/api/asaas/activation?userId=' + currentUser?.id + (pixData?.paymentId ? '&paymentId=' + pixData.paymentId : ''), { headers: await getAuthHeaders() });
+      const res = await fetchWithTimeout('/api/asaas/activation?userId=' + currentUser?.id + (pixData?.paymentId ? '&paymentId=' + pixData.paymentId : ''), { headers: await getAuthHeaders() });
       const data = await res.json();
       if (data?.userStatus?.isPaid) {
         setIsPaidSuccess(true);
@@ -147,6 +183,33 @@ export default function PartnerActivationGuard({ children, roleName }: PartnerAc
       <div className="min-h-screen flex flex-col items-center justify-center bg-zinc-50 dark:bg-zinc-950 p-4">
         <div className="w-10 h-10 border-4 border-purple-600 border-t-transparent rounded-full animate-spin mb-4" />
         <p className="text-sm font-bold text-zinc-600 dark:text-zinc-400">Verificando autorização de acesso...</p>
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center bg-zinc-50 dark:bg-zinc-950 p-6 text-center">
+        <div className="bg-white dark:bg-zinc-900 border border-red-200 dark:border-red-800 rounded-3xl p-8 max-w-md w-full shadow-xl space-y-4">
+          <div className="w-14 h-14 bg-red-100 dark:bg-red-950/50 text-red-600 rounded-2xl flex items-center justify-center mx-auto">
+            <ShieldAlert size={30} />
+          </div>
+          <h2 className="text-lg font-black text-zinc-900 dark:text-white">Não foi possível carregar</h2>
+          <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">{loadError}</p>
+          <button
+            onClick={() => checkStatus(false)}
+            disabled={isChecking}
+            className="w-full bg-purple-600 hover:bg-purple-700 text-white font-black py-3 rounded-xl shadow-lg transition flex items-center justify-center gap-2 text-sm cursor-pointer disabled:opacity-60"
+          >
+            <RefreshCw size={16} className={isChecking ? 'animate-spin' : ''} /> Tentar novamente
+          </button>
+          <button
+            onClick={handleLogout}
+            className="text-xs text-zinc-500 hover:text-zinc-700 dark:text-zinc-400 flex items-center justify-center gap-1 mx-auto"
+          >
+            <LogOut size={13} /> Sair
+          </button>
+        </div>
       </div>
     );
   }

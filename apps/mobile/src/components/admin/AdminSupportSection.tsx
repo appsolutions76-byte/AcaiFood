@@ -50,7 +50,13 @@ export function AdminSupportSection({
   };
 
   // Carregar mensagens de suporte, incidentes e configuração
+  const supportLoadInFlightRef = useRef(false);
+
   const loadAllSupportMessagesAndConfig = async (showLoading = false) => {
+    // Evita chamadas sobrepostas e não consulta com a aba oculta (exceto a carga inicial)
+    if (supportLoadInFlightRef.current) return;
+    if (!showLoading && typeof document !== "undefined" && document.hidden) return;
+    supportLoadInFlightRef.current = true;
     try {
       if (showLoading) setLoading(true);
       const { data: { session } } = await supabase.auth.getSession();
@@ -75,7 +81,8 @@ export function AdminSupportSection({
       const { data: incs } = await supabase
         .from('incident_logs')
         .select('*')
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false })
+        .limit(500);
 
       if (incs && Array.isArray(incs)) {
         setIncidentLogs(incs);
@@ -84,6 +91,7 @@ export function AdminSupportSection({
       console.warn("Erro ao carregar suporte admin:", _err);
     } finally {
       if (showLoading) setLoading(false);
+      supportLoadInFlightRef.current = false;
     }
   };
 
@@ -96,7 +104,8 @@ export function AdminSupportSection({
 
   useEffect(() => {
     loadAllSupportMessagesAndConfig(true);
-    const interval = setInterval(() => loadAllSupportMessagesAndConfig(false), 6000);
+    // Realtime já entrega novidades na hora; polling é só reserva (20s)
+    const interval = setInterval(() => loadAllSupportMessagesAndConfig(false), 20000);
 
     // Canal Realtime Supabase para support_messages
     const channel = supabase
@@ -122,7 +131,7 @@ export function AdminSupportSection({
         { event: "*", schema: "public", table: "incident_logs" },
         () => {
           // Atualiza incidentes em tempo real
-          supabase.from('incident_logs').select('*').order('created_at', { ascending: false })
+          supabase.from('incident_logs').select('*').order('created_at', { ascending: false }).limit(500)
             .then(({ data }) => {
               if (data) setIncidentLogs(data);
             });

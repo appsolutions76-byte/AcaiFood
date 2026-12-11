@@ -43,8 +43,14 @@ export function SupportChatModal({ isOpen, onClose, currentUser, config = DEFAUL
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   };
 
+  const loadInFlightRef = useRef(false);
+
   const loadMessages = async () => {
     if (!isRegisteredUser || !activeUserId) return;
+    // Evita chamadas sobrepostas e não consulta com a aba oculta
+    if (loadInFlightRef.current) return;
+    if (typeof document !== "undefined" && document.hidden) return;
+    loadInFlightRef.current = true;
     try {
       // O servidor identifica o usuário pelo login (token), não pelo userId da URL
       const res = await fetch(`/api/support?userId=${encodeURIComponent(activeUserId)}`, { headers: await getAuthHeaders() });
@@ -67,14 +73,18 @@ export function SupportChatModal({ isOpen, onClose, currentUser, config = DEFAUL
           setLiveConfig(data.config);
         }
       }
-    } catch (_err) {}
+    } catch (_err) {
+    } finally {
+      loadInFlightRef.current = false;
+    }
   };
 
   useEffect(() => {
     if (!isOpen || !isRegisteredUser || !activeUserId) return;
 
     loadMessages();
-    const interval = setInterval(loadMessages, 4000);
+    // O Realtime já entrega mensagens novas na hora; o polling é só reserva (15s)
+    const interval = setInterval(loadMessages, 15000);
 
     // Canal Realtime leve do Supabase para o usuário cadastrado
     const channel = supabase

@@ -3,7 +3,7 @@
 import React, { useState, Suspense } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useAppStore } from "@/store/useAppStore";
+import { useAppStore, getAuthHeaders, getLastLoginErrorKind } from "@/store/useAppStore";
 import { supabase } from "@/lib/supabase";
 import { KeyRound, Mail, BookOpen, ArrowLeft } from "lucide-react";
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -20,6 +20,7 @@ function LoginForm() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [loggingIn, setLoggingIn] = useState(false);
   const [loginManualOpen, setLoginManualOpen] = useState(false);
   // R60 — Esqueci minha senha
   const [forgotOpen, setForgotOpen] = useState(searchParams.get('esqueci') === '1');
@@ -50,8 +51,22 @@ function LoginForm() {
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loggingIn) return;
     setError("");
-    const success = await loginWithCredentials(email, password);
+    setLoggingIn(true);
+    let success = false;
+    try {
+      // Correção 11/12/2026: limite de espera para não travar o botão se o servidor demorar
+      success = await Promise.race([
+        loginWithCredentials(email, password),
+        new Promise<boolean>((_, reject) => setTimeout(() => reject(new Error('TIMEOUT')), 20000)),
+      ]);
+    } catch (_e) {
+      setLoggingIn(false);
+      setError("O servidor está demorando para responder. Verifique sua internet e tente novamente em instantes.");
+      return;
+    }
+    if (!success) setLoggingIn(false);
     if (success) {
       const store = useAppStore.getState();
       const user = store.currentUser;
@@ -60,7 +75,12 @@ function LoginForm() {
 
       if (roleStr !== 'admin' && roleStr !== 'cliente' && roleStr !== '' && user?.id) {
         try {
-          const actRes = await fetch(`/api/asaas/activation?userId=${user.id}`);
+          const controller = new AbortController();
+          const actTimer = setTimeout(() => controller.abort(), 12000);
+          const actRes = await fetch(`/api/asaas/activation?userId=${user.id}`, {
+            headers: await getAuthHeaders(),
+            signal: controller.signal,
+          }).finally(() => clearTimeout(actTimer));
           const actData = await actRes.json();
           if (actData?.activationEnabled && !actData?.userStatus?.isPaid) {
             router.push(`/cadastro?pendingUserId=${user.id}${returnUrl ? `&returnUrl=${encodeURIComponent(returnUrl)}` : ''}`);
@@ -87,7 +107,13 @@ function LoginForm() {
         }
       }
     } else {
-      setError("E-mail ou senha incorretos.");
+      const kind = getLastLoginErrorKind();
+      const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+      if (offline || kind === 'network') {
+        setError("Não foi possível conectar ao servidor. Verifique sua internet e tente novamente em instantes.");
+      } else {
+        setError("E-mail ou senha incorretos.");
+      }
     }
   };
 
@@ -169,9 +195,10 @@ function LoginForm() {
             <div>
               <button
                 type="submit"
-                className="w-full flex justify-center py-3 px-4 border border-transparent rounded-xl shadow-sm text-sm font-medium text-white bg-purple-600 hover:bg-purple-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-purple-500 transition active:scale-95 cursor-pointer"
+                disabled={loggingIn}
+                className="w-full flex justify-center py-3 px-4 border border-transparent rounded-xl shadow-sm text-sm font-medium text-white bg-purple-600 hover:bg-purple-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-purple-500 transition active:scale-95 cursor-pointer disabled:opacity-60"
               >
-                Entrar na Plataforma
+                {loggingIn ? 'Entrando...' : 'Entrar na Plataforma'}
               </button>
             </div>
           </form>

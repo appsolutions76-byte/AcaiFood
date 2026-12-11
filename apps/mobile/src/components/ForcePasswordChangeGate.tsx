@@ -100,14 +100,18 @@ export function ForcePasswordChangeGate() {
   useEffect(() => {
     if (skip) return;
     supabase.auth.getSession().then(({ data }) => verifyAndSync(data?.session)).catch(() => {});
+    // Correção 11/12/2026: o callback de onAuthStateChange precisa ser síncrono.
+    // Chamar getUser()/refreshSession() direto aqui dentro pode travar o cliente do
+    // Supabase (deadlock do lock de auth). Por isso o trabalho é adiado com setTimeout.
+    const pending: ReturnType<typeof setTimeout>[] = [];
     const { data: sub } = supabase.auth.onAuthStateChange((event: string, session: any) => {
-      if (event === 'SIGNED_OUT') {
-        verifyAndSync(null);
-        return;
-      }
-      verifyAndSync(session);
+      const next = event === 'SIGNED_OUT' ? null : session;
+      pending.push(setTimeout(() => { verifyAndSync(next).catch(() => {}); }, 0));
     });
-    return () => { sub?.subscription?.unsubscribe?.(); };
+    return () => {
+      pending.forEach(clearTimeout);
+      sub?.subscription?.unsubscribe?.();
+    };
   }, [skip, verifyAndSync]);
 
   useEffect(() => {
