@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState, useSyncExternalStore, Suspense } from "react";
+import React, { useEffect, useRef, useState, useSyncExternalStore, Suspense } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { ShoppingCart, BookOpen, MessageSquare, Share2, RefreshCw, Menu, X, Home, Search, ClipboardList, User, ChevronRight, Store, MapPin, Zap, Navigation, Clock, LayoutGrid, List, Star, SlidersHorizontal, ArrowUpDown, Sparkles, Plus, Utensils, UtensilsCrossed, Snowflake, ChevronDown, ChevronUp, ArrowLeft, CheckSquare, Square, Check, FileText, Headphones, Palmtree, Soup, Lock } from "lucide-react";
@@ -35,15 +35,18 @@ const emptySubscribe = () => () => {};
 
 function DirectStoreUrlHandler({ onStoreFound }: { onStoreFound: (storeId: string) => void }) {
   const searchParams = useSearchParams();
-  const store = useAppStore();
+  const lojaParam = searchParams.get('loja') || searchParams.get('store') || searchParams.get('fornecedor');
+  const onStoreFoundRef = useRef(onStoreFound);
+  onStoreFoundRef.current = onStoreFound;
+
   useEffect(() => {
-    const lojaParam = searchParams.get('loja') || searchParams.get('store') || searchParams.get('fornecedor');
-    if (lojaParam) {
-      onStoreFound(lojaParam);
-      store.fetchLojas(true);
-      store.fetchAllUsers(true);
-    }
-  }, [searchParams, onStoreFound]);
+    if (!lojaParam) return;
+    onStoreFoundRef.current(lojaParam);
+    const { fetchLojas, fetchAllUsers } = useAppStore.getState();
+    fetchLojas();
+    fetchAllUsers();
+  }, [lojaParam]);
+
   return null;
 }
 
@@ -732,7 +735,7 @@ export default function StorefrontPage() {
     <div className="min-h-screen bg-gray-50 dark:bg-zinc-950 pb-44 sm:pb-48 font-sans">
       <Suspense fallback={null}>
         <PaymentHandler />
-        <DirectStoreUrlHandler onStoreFound={(id) => setSelectedStoreId(id)} />
+        <DirectStoreUrlHandler onStoreFound={setSelectedStoreId} />
       </Suspense>
       <header className="bg-zinc-950/90 dark:bg-zinc-900/90 backdrop-blur-md border-b border-zinc-800 p-2.5 sm:p-4 sticky top-0 z-30 shadow-xs">
         {/* DESKTOP HEADER (100% Intacto para telas médias e computadores) */}

@@ -78,6 +78,28 @@ export function AdminStuckOrdersAlert() {
     return () => { clearInterval(t); window.removeEventListener('focus', onFocus); offP(); };
   }, [load]);
 
+  // R71: desloga todas as contas (menos a deste admin) e força os apps abertos a recarregar
+  const [forcing, setForcing] = useState(false);
+  const forceLogoutAll = async () => {
+    if (forcing) return;
+    const ok = window.confirm('Deslogar TODAS as contas (lojas, motoboys e clientes)?\n\nTodos os aparelhos vão sair da conta e recarregar o app com a versão nova. Cada pessoa terá que entrar de novo com e-mail e senha.\n\nSua conta de admin continua logada.');
+    if (!ok) return;
+    const typed = window.prompt('Para confirmar, digite DESLOGAR');
+    if (String(typed || '').trim().toUpperCase() !== 'DESLOGAR') { setMsg('Cancelado.'); return; }
+    setForcing(true);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch('/api/admin/force-logout-all', { method: 'POST', headers, body: JSON.stringify({ confirm: 'DESLOGAR' }) });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) setMsg(json?.error || 'Falha ao deslogar as contas');
+      else setMsg(`Pronto: ${json?.sessions_closed ?? 0} sessão(ões) encerrada(s). Os apps abertos saem e recarregam em até 1 minuto.`);
+    } catch (_e) {
+      setMsg('Sem conexão com o servidor');
+    } finally {
+      setForcing(false);
+    }
+  };
+
   return (
     <div className="space-y-3">
       {/* Avisos push do admin + cobertura */}
@@ -105,6 +127,9 @@ export function AdminStuckOrdersAlert() {
             Com aviso push ativo: <b>{coverage.lojas}</b> loja(s) · <b>{coverage.motoboys}</b> motoboy(s) · <b>{coverage.admins}</b> admin(s)
           </span>
         )}
+        <button type="button" disabled={forcing} onClick={forceLogoutAll} className="ml-auto font-black px-3 py-1 rounded-full border-2 border-red-500 text-red-600 dark:text-red-400 hover:bg-red-500 hover:text-white cursor-pointer disabled:opacity-60" title="Todos saem da conta e o app recarrega com a versão nova">
+          {forcing ? 'Deslogando…' : 'Deslogar todas as contas'}
+        </button>
         {msg && <span className="font-semibold text-purple-600 dark:text-purple-300">{msg}</span>}
       </div>
 

@@ -684,6 +684,10 @@ let realtimeStartedOnce = false;
 let realtimeChannelUserKey = '';
 let ordersDebounceTimer: any = null;
 let lastFetchAllUsersTime = 0;
+// R70b: intervalo mínimo entre buscas da lista de usuários/lojas (trava anti-loop)
+const USERS_FETCH_MIN_GAP_MS = 4000;
+let usersTrailingTimer: ReturnType<typeof setTimeout> | null = null;
+let lojasTrailingTimer: ReturnType<typeof setTimeout> | null = null;
 // Depois que o parceiro salva preço/descrição/subsídio, a busca periódica (4 s) pode trazer
 // o valor antigo do banco e desfazer a edição na tela. Durante esta janela mantemos o valor local.
 let priceEditLockUntil = 0;
@@ -1438,6 +1442,17 @@ export const useAppStore = create<AppState>()(
         if (!force && now - lastFetchLojasTime < 10000 && Object.keys(get().users || {}).length > 0) {
             return;
         }
+        // R70b: trava anti-loop (mesma regra da lista de usuários)
+        const sinceLastLojas = now - lastFetchLojasTime;
+        if (force && sinceLastLojas < USERS_FETCH_MIN_GAP_MS) {
+            if (!lojasTrailingTimer) {
+                lojasTrailingTimer = setTimeout(() => {
+                    lojasTrailingTimer = null;
+                    get().fetchLojas(true);
+                }, USERS_FETCH_MIN_GAP_MS - sinceLastLojas);
+            }
+            return;
+        }
         lastFetchLojasTime = now;
 
         // Visitante sem login (anon) não lê users desde a migration 20261006030000:
@@ -1594,6 +1609,19 @@ export const useAppStore = create<AppState>()(
       fetchAllUsers: async (force?: boolean) => {
         const now = Date.now();
         if (!force && now - lastFetchAllUsersTime < 12000 && Object.keys(get().users || {}).length > 0) {
+            return;
+        }
+        // R70b: trava anti-loop. Mesmo "forçada", a lista de usuários é buscada no máximo
+        // 1 vez a cada 4 s por aparelho; o pedido que chegar antes vira UMA recarga no fim do intervalo.
+        // (Um aparelho em loop pedia a lista ~22 vezes por segundo e deixava o app lento para todos.)
+        const sinceLastUsers = now - lastFetchAllUsersTime;
+        if (force && sinceLastUsers < USERS_FETCH_MIN_GAP_MS) {
+            if (!usersTrailingTimer) {
+                usersTrailingTimer = setTimeout(() => {
+                    usersTrailingTimer = null;
+                    get().fetchAllUsers(true);
+                }, USERS_FETCH_MIN_GAP_MS - sinceLastUsers);
+            }
             return;
         }
         lastFetchAllUsersTime = now;
@@ -4286,6 +4314,44 @@ function putAppToSleep() {
     usersTrackingChannel = null;
     usersTrackingKey = '';
   }
+}
+
+// R71: "Deslogar todas as contas" (botão do admin). O admin grava um horário em app_control;
+// todo aparelho aberto ANTES desse horário sai da conta e recarrega a página, já com a versão nova do app.
+// Confere a cada 60 s e ao voltar para o app. O horário do servidor evita erro de relógio do celular.
+if (typeof window !== 'undefined') {
+  const pageLoadedAt = Date.now();
+  let serverOffsetMs: number | null = null;
+  let forceLogoutRunning = false;
+  const checkForceLogout = async () => {
+    if (forceLogoutRunning) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    forceLogoutRunning = true;
+    try {
+      const { data, error } = await supabase.rpc('get_app_control');
+      if (error || !data) return;
+      const row: any = Array.isArray(data) ? data[0] : data;
+      const serverNow = row?.server_now ? new Date(row.server_now).getTime() : NaN;
+      if (serverOffsetMs === null && Number.isFinite(serverNow)) serverOffsetMs = serverNow - Date.now();
+      const forceAt = row?.force_logout_at ? new Date(row.force_logout_at).getTime() : NaN;
+      if (!Number.isFinite(forceAt)) return;
+      const loadedAtServer = pageLoadedAt + (serverOffsetMs || 0);
+      if (forceAt <= loadedAtServer) return;
+      const me = useAppStore.getState().currentUser;
+      if (me && String(me.role || '').toLowerCase() === 'admin') return; // quem apertou o botão fica
+      try { await supabase.auth.signOut({ scope: 'local' }); } catch (_e) {}
+      try { useAppStore.getState().logout(); } catch (_e) {}
+      try { localStorage.removeItem('acaifood-storage-v4'); } catch (_e) {}
+      window.location.replace('/login?atualizado=1');
+    } catch (_e) {
+      // sem conexão: tenta de novo na próxima rodada
+    } finally {
+      forceLogoutRunning = false;
+    }
+  };
+  setTimeout(checkForceLogout, 20000);
+  setInterval(checkForceLogout, 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForceLogout(); });
 }
 
 // R68d: ao entrar com outra conta (ou sair), refaz o tempo real com o login novo.
