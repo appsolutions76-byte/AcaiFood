@@ -1247,14 +1247,16 @@ export const useAppStore = create<AppState>()(
 
           initAudioUnlock();
 
-          // R40: agrupa recargas de usuários/lojas disparadas pelo Realtime (no máximo 1 a cada 3 s)
+          // R40: agrupa recargas de usuários/lojas disparadas pelo Realtime
+          // R70: no máximo 1 a cada 15 s (antes 3 s). Com o tempo real funcionando em todos os
+          // aparelhos, cada mudança recarregava a lista inteira em todos eles e travava o banco.
           const scheduleUsersRefetch = () => {
               if (usersRefetchTimer) return;
               usersRefetchTimer = setTimeout(() => {
                   usersRefetchTimer = null;
                   if (!catalogLite) get().fetchLojas(true);
                   get().fetchAllUsers(true);
-              }, 3000);
+              }, 15000);
           };
 
           // R68: perfil de quem está assinando, para filtrar o Realtime no servidor
@@ -1409,7 +1411,9 @@ export const useAppStore = create<AppState>()(
               );
 
           // R68: só o admin recebe todas as mudanças da tabela users (mapa ao vivo)
-          if (rtIsAdmin || !USE_RT_FILTERS) {
+          // R70: vale sempre (antes, com os filtros desligados, todo aparelho assinava users e
+          // cada GPS de motoboy fazia todos os apps baixarem a lista de usuários de novo)
+          if (rtIsAdmin) {
               channel = channel.on('postgres_changes', { event: '*', schema: 'public', table: 'users' }, usersHandler);
           }
 
