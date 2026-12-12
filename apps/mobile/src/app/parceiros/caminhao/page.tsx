@@ -48,6 +48,9 @@ export default function CaminhaoDashboard() {
     origem: MapPoint | null;
     destino: MapPoint | null;
     motorista?: MapPoint | null;
+    origemUserId?: string | null;
+    destinoUserId?: string | null;
+    motoristaUserId?: string | null;
     orderDistanceKm?: number;
     isRadarPreview?: boolean;
   }>({ open: false, origem: null, destino: null, motorista: null });
@@ -122,6 +125,36 @@ export default function CaminhaoDashboard() {
       navigator.geolocation.clearWatch(watchId);
     };
   }, [mounted, currentUser?.id, currentUser?.status]);
+
+  // R76: sincroniza coordenadas mais recentes de origem/destino das corridas ativas
+  // para os botões Google Maps espelharem atualizações imediatas.
+  const activeParticipantIdsKey = (store.orders || [])
+    .filter((o: any) => o && currentUser?.id && o.motoristaId === currentUser.id && !['entregue', 'received', 'delivered', 'completed', 'concluido', 'arquivado', 'cancelado'].includes(String(o.status || '').toLowerCase().trim()))
+    .flatMap((o: any) => [o.fornecedorId, o.lojaId, o.origemId, o.clienteId, o.destinoId])
+    .filter((id: any): id is string => typeof id === 'string' && id.length > 8)
+    .sort()
+    .join(',');
+
+  useEffect(() => {
+    if (!mounted || activeTab !== 'ativos' || !activeParticipantIdsKey) return;
+    const ids = Array.from(new Set(activeParticipantIdsKey.split(',').filter(Boolean)));
+    if (ids.length === 0) return;
+    let cancelled = false;
+    supabase
+      .from('users')
+      .select('id, latitude, longitude')
+      .in('id', ids)
+      .then(({ data }) => {
+        if (cancelled || !Array.isArray(data)) return;
+        const s = useAppStore.getState();
+        data.forEach((u: any) => {
+          const la = Number(u.latitude || 0);
+          const ln = Number(u.longitude || 0);
+          if (isValidCoord(la, ln)) s.setLocalUserLocation(String(u.id), la, ln);
+        });
+      });
+    return () => { cancelled = true; };
+  }, [mounted, activeTab, activeParticipantIdsKey]);
 
   const corridasDisponiveis = (store.orders || []).filter((o: any) => {
     if (o.motoristaId) return false;
@@ -319,7 +352,7 @@ export default function CaminhaoDashboard() {
                 const origAddress =
                   joinAddress((origemUser as any)?.endereco || o.lojaEndereco, origBairro, origCity) ||
                   joinAddress(o.lojaNome || origemUser?.name, origBairro, origCity);
-                const pickupMapsUrl = buildGoogleMapsUrl(origLat, origLng, origAddress, origBairro);
+                const pickupMapsUrl = buildGoogleMapsUrl(origLat, origLng, origAddress, origBairro, origCity);
 
                 const latDest = isColeta
                   ? ((destinoUser as any)?.lat || o.deliveryLat)
@@ -340,8 +373,8 @@ export default function CaminhaoDashboard() {
                      joinAddress(o.clienteNome || destinoUser?.name, destCity));
 
                 const mapsUrl = hasDistinctDest
-                  ? buildGoogleMapsUrl(latDest, lngDest, destAddress, destBairro)
-                  : buildGoogleMapsUrl(null, null, destAddress, destBairro);
+                  ? buildGoogleMapsUrl(latDest, lngDest, destAddress, destBairro, destCity)
+                  : buildGoogleMapsUrl(null, null, destAddress, destBairro, destCity);
 
                 return (
                   <>
@@ -821,6 +854,9 @@ export default function CaminhaoDashboard() {
         origem={mapModal.origem} 
         destino={mapModal.destino} 
         motorista={mapModal.motorista}
+        origemUserId={mapModal.origemUserId}
+        destinoUserId={mapModal.destinoUserId}
+        motoristaUserId={mapModal.motoristaUserId}
         orderDistanceKm={mapModal.orderDistanceKm}
         isRadarPreview={mapModal.isRadarPreview}
       />

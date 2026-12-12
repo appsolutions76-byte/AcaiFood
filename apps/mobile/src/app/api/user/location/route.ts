@@ -8,13 +8,20 @@ export async function POST(request: Request) {
 
   try {
     const body = await request.json();
-    const { latitude, longitude, lat, lng } = body;
+    const { latitude, longitude, lat, lng, syncActiveOrders } = body;
 
     const finalLat = Number(latitude ?? lat);
     const finalLng = Number(longitude ?? lng);
 
-    if (isNaN(finalLat) || isNaN(finalLng)) {
-      return NextResponse.json({ error: 'Latitude e Longitude são obrigatórias' }, { status: 400 });
+    if (
+      !Number.isFinite(finalLat) ||
+      !Number.isFinite(finalLng) ||
+      finalLat === 0 ||
+      finalLng === 0 ||
+      Math.abs(finalLat) > 90 ||
+      Math.abs(finalLng) > 180
+    ) {
+      return NextResponse.json({ error: 'Latitude e Longitude válidas são obrigatórias' }, { status: 400 });
     }
 
     const userId = auth.user.id;
@@ -36,6 +43,20 @@ export async function POST(request: Request) {
     if (error) {
       console.error("Erro ao atualizar localização GPS via Service Role:", error);
       return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    // R76: quando o cliente atualiza o GPS manualmente, espelha nos pedidos ativos dele que já usavam GPS/perfil
+    // (não altera pedidos que estavam sem coordenada por terem "Outro Endereço" digitado)
+    if (syncActiveOrders === true) {
+      try {
+        await supabaseAdmin
+          .from('orders')
+          .update({ delivery_lat: finalLat, delivery_lng: finalLng })
+          .eq('buyer_id', userId)
+          .in('status', ['PENDING', 'AWAITING_PAYMENT', 'PAID', 'PREPARING', 'READY', 'SEARCHING_OPERATOR', 'DELIVERING'])
+          .not('delivery_lat', 'is', null)
+          .not('delivery_lng', 'is', null);
+      } catch (_syncErr) {}
     }
 
     return NextResponse.json({

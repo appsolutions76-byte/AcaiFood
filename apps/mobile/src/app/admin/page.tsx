@@ -132,6 +132,9 @@ function AdminDashboardContent() {
     origem: MapPoint | null;
     destino: MapPoint | null;
     motorista?: MapPoint | null;
+    origemUserId?: string | null;
+    destinoUserId?: string | null;
+    motoristaUserId?: string | null;
     orderDistanceKm?: number;
   }>({ open: false, origem: null, destino: null, motorista: null });
   const [ratesModalOpen, setRatesModalOpen] = useState(false);
@@ -4724,6 +4727,9 @@ function AdminDashboardContent() {
         origem={mapModal.origem} 
         destino={mapModal.destino} 
         motorista={mapModal.motorista}
+        origemUserId={mapModal.origemUserId}
+        destinoUserId={mapModal.destinoUserId}
+        motoristaUserId={mapModal.motoristaUserId}
         orderDistanceKm={mapModal.orderDistanceKm}
       />
 

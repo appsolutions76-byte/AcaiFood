@@ -1,5 +1,5 @@
-// Utilitários centralizados para resolução de coordenadas, MapModal, Google Maps e Waze.
-// Garante consistência entre o mapa interno (Leaflet/OSRM) e a navegação externa (Google Maps / Waze),
+// Utilitários centralizados para resolução de coordenadas, MapModal e Google Maps.
+// Garante consistência entre o mapa interno (Leaflet/OSRM) e a navegação externa (Google Maps),
 // evitando fallback cego para o centro de Belém quando a loja ou cliente está em outro bairro/cidade.
 
 export interface ResolvedMapPoint {
@@ -9,6 +9,7 @@ export interface ResolvedMapPoint {
   veiculo?: string;
   address?: string;
   bairro?: string;
+  cidade?: string;
   isApprox?: boolean;
 }
 
@@ -16,6 +17,9 @@ export interface ResolvedOrderMapData {
   origem: ResolvedMapPoint | null;
   destino: ResolvedMapPoint | null;
   motorista: ResolvedMapPoint | null;
+  origemUserId?: string | null;
+  destinoUserId?: string | null;
+  motoristaUserId?: string | null;
   orderDistanceKm?: number;
   isRadarPreview?: boolean;
 }
@@ -72,24 +76,37 @@ export function isDefaultFallbackCoord(lat?: number | null, lng?: number | null)
 
 /**
  * Indica se a coordenada pode ser confiada para roteamento/Google Maps.
- * Se for exatamente a coordenada padrão de fallback do Centro de Belém, mas houver
- * um endereço escrito ou bairro fora do centro, preferimos o endereço escrito.
+ * Se for exatamente a coordenada padrão de fallback do Centro de Belém:
+ * - em qualquer cidade diferente de Belém (ex.: Afuá, Portel, Nova Timboteua), NUNCA confia;
+ * - em Belém fora dos bairros centrais (ou com endereço escrito real), prefere o endereço escrito.
  */
 export function shouldUseCoordOverAddress(
   lat?: number | null,
   lng?: number | null,
   address?: string | null,
-  bairro?: string | null
+  bairro?: string | null,
+  cidade?: string | null
 ): boolean {
   if (!isValidCoord(lat, lng)) return false;
   if (!isDefaultFallbackCoord(lat, lng)) return true;
 
   const cleanAddress = String(address || '').trim();
   const normBairro = normalizeText(bairro);
+  const normCidade = normalizeText(cidade);
   const isGpsPlaceholder = /^localiza[cç][aã]o\s+gps/i.test(cleanAddress);
   const hasRealAddress = Boolean(cleanAddress) && !isGpsPlaceholder;
 
+  // Coordenada fallback é do Centro de Belém: em outra cidade, nunca usar essa coordenada
+  if (normCidade && normCidade !== 'belem') {
+    return false;
+  }
+
   if (normBairro && !CENTRAL_BELEM_BAIRROS.has(normBairro) && hasRealAddress) {
+    return false;
+  }
+
+  // Sem bairro central explícito, se existe endereço escrito real, prefere o endereço ao fallback
+  if (!normBairro && hasRealAddress) {
     return false;
   }
   return true;
@@ -118,36 +135,25 @@ export function buildGoogleMapsUrl(
   lat?: number | null,
   lng?: number | null,
   address?: string | null,
-  bairro?: string | null
+  bairro?: string | null,
+  cidade?: string | null
 ): string {
-  if (shouldUseCoordOverAddress(lat, lng, address, bairro)) {
-    return `https://www.google.com/maps/dir/?api=1&destination=${Number(lat)},${Number(lng)}&travelmode=driving`;
+  if (shouldUseCoordOverAddress(lat, lng, address, bairro, cidade)) {
+    return `https://www.google.com/maps/dir/?api=1&destination=${Number(lat).toFixed(6)},${Number(lng).toFixed(6)}&travelmode=driving`;
   }
   const cleanAddr = String(address || '').trim();
-  if (cleanAddr && !/^localiza[cç][aã]o\s+gps/i.test(cleanAddr)) {
-    return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(cleanAddr)}&travelmode=driving`;
+  const fullAddr = joinAddress(
+    cleanAddr && !/^localiza[cç][aã]o\s+gps/i.test(cleanAddr) ? cleanAddr : '',
+    bairro,
+    cidade,
+    'PA',
+    'Brasil'
+  );
+  if (fullAddr && normalizeText(fullAddr) !== 'pa brasil') {
+    return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(fullAddr)}&travelmode=driving`;
   }
-  if (isValidCoord(lat, lng)) {
-    return `https://www.google.com/maps/dir/?api=1&destination=${Number(lat)},${Number(lng)}&travelmode=driving`;
-  }
-  return '';
-}
-
-export function buildWazeUrl(
-  lat?: number | null,
-  lng?: number | null,
-  address?: string | null,
-  bairro?: string | null
-): string {
-  if (shouldUseCoordOverAddress(lat, lng, address, bairro)) {
-    return `https://waze.com/ul?ll=${Number(lat)},${Number(lng)}&navigate=yes`;
-  }
-  const cleanAddr = String(address || '').trim();
-  if (cleanAddr && !/^localiza[cç][aã]o\s+gps/i.test(cleanAddr)) {
-    return `https://waze.com/ul?q=${encodeURIComponent(cleanAddr)}&navigate=yes`;
-  }
-  if (isValidCoord(lat, lng)) {
-    return `https://waze.com/ul?ll=${Number(lat)},${Number(lng)}&navigate=yes`;
+  if (isValidCoord(lat, lng) && (!cidade || normalizeText(cidade) === 'belem')) {
+    return `https://www.google.com/maps/dir/?api=1&destination=${Number(lat).toFixed(6)},${Number(lng).toFixed(6)}&travelmode=driving`;
   }
   return '';
 }
@@ -265,14 +271,29 @@ export function resolveOrderMapModalData(
   const cityName = origemUser?.cidade || destinoUser?.cidade || order?.cidadeOrigem || currentUser?.cidade || 'Belém';
 
   // --- ORIGEM (Retirada) ---
-  const rawOrigLat = Number(order?.originLat || origemUser?.lat || origemUser?.latitude || 0);
-  const rawOrigLng = Number(order?.originLng || origemUser?.lng || origemUser?.longitude || 0);
-  const hasValidOrigin = isValidCoord(rawOrigLat, rawOrigLng);
-
+  // R76: prioriza o GPS mais recente do cadastro da loja (origemUser) sobre o snapshot do radar (order.originLat),
+  // garantindo que o MapModal e os botões Google Maps espelhem imediatamente atualizações de GPS da loja.
   const origemBairro = origemUser?.bairro || order?.origem_bairro || '';
+  const origemCidade = origemUser?.cidade || order?.cidadeOrigem || cityName;
   const origemAddress =
-    joinAddress(origemUser?.endereco || origemUser?.address || order?.lojaEndereco, origemBairro, cityName) ||
-    joinAddress(order?.lojaNome || origemUser?.name, origemBairro, cityName);
+    joinAddress(origemUser?.endereco || origemUser?.address || order?.lojaEndereco, origemBairro, origemCidade) ||
+    joinAddress(order?.lojaNome || origemUser?.name, origemBairro, origemCidade);
+
+  const userOrigLat = Number(origemUser?.lat || origemUser?.latitude || 0);
+  const userOrigLng = Number(origemUser?.lng || origemUser?.longitude || 0);
+  const snapOrigLat = Number(order?.originLat || 0);
+  const snapOrigLng = Number(order?.originLng || 0);
+
+  let rawOrigLat = 0;
+  let rawOrigLng = 0;
+  if (shouldUseCoordOverAddress(userOrigLat, userOrigLng, origemAddress, origemBairro, origemCidade)) {
+    rawOrigLat = userOrigLat;
+    rawOrigLng = userOrigLng;
+  } else if (shouldUseCoordOverAddress(snapOrigLat, snapOrigLng, origemAddress, origemBairro, origemCidade)) {
+    rawOrigLat = snapOrigLat;
+    rawOrigLng = snapOrigLng;
+  }
+  const hasValidOrigin = isValidCoord(rawOrigLat, rawOrigLng);
 
   const origem: ResolvedMapPoint = {
     lat: hasValidOrigin ? rawOrigLat : 0,
@@ -280,27 +301,33 @@ export function resolveOrderMapModalData(
     name: order?.lojaNome || origemUser?.name || (isColeta ? 'Loja de Açaí' : 'Retirada'),
     address: origemAddress,
     bairro: origemBairro,
+    cidade: origemCidade,
   };
 
   // --- DESTINO (Entrega) ---
-  const rawDestLat = isColeta
-    ? Number(destinoUser?.lat || destinoUser?.latitude || order?.deliveryLat || 0)
-    : Number(order?.deliveryLat || destinoUser?.lat || destinoUser?.latitude || 0);
-  const rawDestLng = isColeta
-    ? Number(destinoUser?.lng || destinoUser?.longitude || order?.deliveryLng || 0)
-    : Number(order?.deliveryLng || destinoUser?.lng || destinoUser?.longitude || 0);
-  const hasValidDest = isValidCoord(rawDestLat, rawDestLng);
-
   const destBairro = isColeta
     ? (destinoUser?.bairro || 'Ecoponto')
     : (order?.delivery_bairro || destinoUser?.bairro || '');
+  const destCidade = destinoUser?.cidade || cityName;
 
   const destAddress = isColeta
-    ? joinAddress(destinoUser?.endereco || 'Ecoponto Municipal', destinoUser?.bairro, cityName)
+    ? joinAddress(destinoUser?.endereco || 'Ecoponto Municipal', destinoUser?.bairro, destCidade)
     : (isRadar
-        ? joinAddress(destBairro, cityName)
-        : joinAddress(order?.deliveryAddress, destBairro, destinoUser?.cidade || cityName) ||
-          joinAddress(destinoUser?.endereco || destinoUser?.address, destinoUser?.bairro, destinoUser?.cidade || cityName));
+        ? joinAddress(destBairro, destCidade)
+        : joinAddress(order?.deliveryAddress, destBairro, destCidade) ||
+          joinAddress(destinoUser?.endereco || destinoUser?.address, destinoUser?.bairro, destCidade));
+
+  const candDestLat = isColeta
+    ? Number(destinoUser?.lat || destinoUser?.latitude || order?.deliveryLat || 0)
+    : Number(order?.deliveryLat || destinoUser?.lat || destinoUser?.latitude || 0);
+  const candDestLng = isColeta
+    ? Number(destinoUser?.lng || destinoUser?.longitude || order?.deliveryLng || 0)
+    : Number(order?.deliveryLng || destinoUser?.lng || destinoUser?.longitude || 0);
+
+  const destCoordReliable = isRadar
+    ? isValidCoord(candDestLat, candDestLng)
+    : shouldUseCoordOverAddress(candDestLat, candDestLng, destAddress, destBairro, destCidade);
+  const hasValidDest = destCoordReliable;
 
   const destName = isColeta
     ? (destinoUser?.name || 'Ecoponto Municipal')
@@ -309,20 +336,23 @@ export function resolveOrderMapModalData(
         : (order?.clienteNome || destinoUser?.name || 'Entrega'));
 
   const destino: ResolvedMapPoint = {
-    lat: hasValidDest ? rawDestLat : 0,
-    lng: hasValidDest ? rawDestLng : 0,
+    lat: hasValidDest ? candDestLat : 0,
+    lng: hasValidDest ? candDestLng : 0,
     name: destName,
     address: destAddress,
     bairro: destBairro,
+    cidade: destCidade,
     isApprox: isRadar && !isColeta,
   };
 
   // --- MOTORISTA (somente quando há GPS real) ---
   let motorista: ResolvedMapPoint | null = null;
+  let motoristaUserId: string | null = null;
   if (options?.includeCurrentDriver && currentUser) {
+    motoristaUserId = currentUser.id || null;
     const dLat = Number(currentUser.lat || currentUser.latitude || 0);
     const dLng = Number(currentUser.lng || currentUser.longitude || 0);
-    if (isValidCoord(dLat, dLng)) {
+    if (isValidCoord(dLat, dLng) && !isDefaultFallbackCoord(dLat, dLng)) {
       motorista = {
         lat: dLat,
         lng: dLng,
@@ -330,26 +360,32 @@ export function resolveOrderMapModalData(
         veiculo: currentUser.veiculo || options?.defaultVehicle || 'Moto',
       };
     }
-  } else if (order?.motoristaId && users?.[order.motoristaId]) {
-    const mUser = users[order.motoristaId];
-    const mLat = Number(mUser.lat || mUser.latitude || 0);
-    const mLng = Number(mUser.lng || mUser.longitude || 0);
-    if (isValidCoord(mLat, mLng)) {
+  } else if (order?.motoristaId) {
+    motoristaUserId = String(order.motoristaId);
+    const mUser = users?.[order.motoristaId];
+    const mLat = Number(mUser?.lat || mUser?.latitude || 0);
+    const mLng = Number(mUser?.lng || mUser?.longitude || 0);
+    if (isValidCoord(mLat, mLng) && !isDefaultFallbackCoord(mLat, mLng)) {
       motorista = {
         lat: mLat,
         lng: mLng,
-        name: mUser.name || order.motoristaNome || 'Entregador',
-        veiculo: mUser.veiculo || options?.defaultVehicle || 'Moto',
+        name: mUser?.name || order.motoristaNome || 'Entregador',
+        veiculo: mUser?.veiculo || options?.defaultVehicle || 'Moto',
       };
     }
   }
 
   const orderDist = Number(order?.distancia || 0);
+  const origemUserId = origemUser?.id || (isColeta ? (order?.origemId || order?.clienteId || null) : (order?.lojaId || order?.fornecedorId || order?.origemId || null));
+  const destinoUserId = isColeta ? null : (isRadar ? null : (destinoUser?.id || order?.clienteId || order?.buyerId || order?.destinoId || null));
 
   return {
     origem,
     destino,
     motorista,
+    origemUserId: origemUserId ? String(origemUserId) : null,
+    destinoUserId: destinoUserId ? String(destinoUserId) : null,
+    motoristaUserId,
     orderDistanceKm: Number.isFinite(orderDist) && orderDist > 0 ? orderDist : undefined,
     isRadarPreview: isRadar,
   };

@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { haversineKm } from "@/store/useAppStore";
-import { buildGoogleMapsUrl, buildWazeUrl, isValidCoord } from "@/lib/mapNavigation";
+import { haversineKm, useAppStore } from "@/store/useAppStore";
+import { supabase } from "@/lib/supabase";
+import { buildGoogleMapsUrl, isDefaultFallbackCoord, isValidCoord, joinAddress, shouldUseCoordOverAddress } from "@/lib/mapNavigation";
 
 export interface MapPoint {
   lat: number;
@@ -11,6 +12,7 @@ export interface MapPoint {
   veiculo?: string;
   address?: string;
   bairro?: string;
+  cidade?: string;
   isApprox?: boolean;
 }
 
@@ -20,6 +22,9 @@ interface MapModalProps {
   origem: MapPoint | null;
   destino: MapPoint | null;
   motorista?: MapPoint | null;
+  origemUserId?: string | null;
+  destinoUserId?: string | null;
+  motoristaUserId?: string | null;
   orderDistanceKm?: number;
   isRadarPreview?: boolean;
 }
@@ -35,6 +40,9 @@ export function MapModal({
   origem,
   destino,
   motorista,
+  origemUserId,
+  destinoUserId,
+  motoristaUserId,
   orderDistanceKm,
   isRadarPreview,
 }: MapModalProps) {
@@ -44,6 +52,95 @@ export function MapModal({
   const [realDistLojaCliente, setRealDistLojaCliente] = useState<number | null>(null);
   const [realDistMotoLoja, setRealDistMotoLoja] = useState<number | null>(null);
 
+  // R76: espelhamento ao vivo das coordenadas mais recentes no banco (loja, cliente e motorista)
+  // enquanto o mapa estiver aberto, mantendo Leaflet e Google Maps 100% sincronizados.
+  const [livePoints, setLivePoints] = useState<{
+    origem?: MapPoint | null;
+    destino?: MapPoint | null;
+    motorista?: MapPoint | null;
+  }>({});
+
+  useEffect(() => {
+    if (!isOpen) {
+      setLivePoints({});
+      return;
+    }
+    const ids = Array.from(
+      new Set([origemUserId, destinoUserId, motoristaUserId].filter((id): id is string => Boolean(id && id.length > 8)))
+    );
+    if (ids.length === 0) return;
+
+    let cancelled = false;
+    const syncFreshCoords = async () => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      try {
+        const { data } = await supabase
+          .from("users")
+          .select("id, latitude, longitude, endereco, address, bairro, cidade")
+          .in("id", ids);
+        if (cancelled || !Array.isArray(data) || data.length === 0) return;
+
+        const byId = new Map<string, any>();
+        data.forEach((u: any) => byId.set(String(u.id), u));
+        const storeApi = useAppStore.getState();
+
+        const nextLive: { origem?: MapPoint | null; destino?: MapPoint | null; motorista?: MapPoint | null } = {};
+
+        if (origemUserId && byId.has(origemUserId) && origem) {
+          const u = byId.get(origemUserId);
+          const lat = Number(u.latitude || 0);
+          const lng = Number(u.longitude || 0);
+          const bairro = u.bairro || origem.bairro;
+          const cidade = u.cidade || origem.cidade;
+          const addr = joinAddress(u.endereco || u.address || origem.address, bairro, cidade) || origem.address;
+          if (shouldUseCoordOverAddress(lat, lng, addr, bairro, cidade)) {
+            storeApi.setLocalUserLocation(origemUserId, lat, lng);
+            nextLive.origem = { ...origem, lat, lng, address: addr, bairro, cidade };
+          } else {
+            nextLive.origem = { ...origem, address: addr, bairro, cidade };
+          }
+        }
+
+        if (destinoUserId && !isRadarPreview && byId.has(destinoUserId) && destino) {
+          const u = byId.get(destinoUserId);
+          const lat = Number(u.latitude || 0);
+          const lng = Number(u.longitude || 0);
+          const bairro = destino.bairro || u.bairro;
+          const cidade = destino.cidade || u.cidade;
+          // Só atualiza coordenada do destino se o destino já possuía GPS (não sobrescreve "Outro Endereço" sem GPS)
+          const hadDestCoord = isValidCoord(destino.lat, destino.lng);
+          if (hadDestCoord && shouldUseCoordOverAddress(lat, lng, destino.address, bairro, cidade)) {
+            storeApi.setLocalUserLocation(destinoUserId, lat, lng);
+            nextLive.destino = { ...destino, lat, lng, bairro, cidade };
+          }
+        }
+
+        if (motoristaUserId && byId.has(motoristaUserId)) {
+          const u = byId.get(motoristaUserId);
+          const lat = Number(u.latitude || 0);
+          const lng = Number(u.longitude || 0);
+          if (isValidCoord(lat, lng) && !isDefaultFallbackCoord(lat, lng)) {
+            storeApi.setLocalUserLocation(motoristaUserId, lat, lng);
+            nextLive.motorista = {
+              ...(motorista || { name: "Entregador", lat, lng }),
+              lat,
+              lng,
+            };
+          }
+        }
+
+        if (!cancelled) setLivePoints(nextLive);
+      } catch (_e) {}
+    };
+
+    syncFreshCoords();
+    const timer = setInterval(syncFreshCoords, 12000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [isOpen, origemUserId, destinoUserId, motoristaUserId, isRadarPreview, origem, destino, motorista]);
+
   // Referências persistentes para evitar oscilação do Leaflet
   const markerOrigemRef = useRef<any>(null);
   const markerDestinoRef = useRef<any>(null);
@@ -52,9 +149,9 @@ export function MapModal({
   const polylineRetiradaRef = useRef<any>(null);
   const lastBoundsKeyRef = useRef<string>("");
 
-  const p1 = origem;
-  const p2 = destino;
-  const pm = motorista;
+  const p1 = livePoints.origem ?? origem;
+  const p2 = livePoints.destino ?? destino;
+  const pm = livePoints.motorista ?? motorista;
 
   const hasP1Coords = isValidCoord(p1?.lat, p1?.lng);
   const hasP2Coords = isValidCoord(p2?.lat, p2?.lng);
@@ -399,11 +496,8 @@ export function MapModal({
   const distMotoLoja =
     realDistMotoLoja ?? (hasPmCoords && hasP1Coords ? haversineKm(pmLat, pmLng, p1Lat, p1Lng) : 0);
 
-  const gmapsLojaUrl = buildGoogleMapsUrl(p1?.lat, p1?.lng, p1?.address || p1?.name, p1?.bairro);
-  const gmapsClienteUrl = buildGoogleMapsUrl(p2?.lat, p2?.lng, p2?.address || p2?.name, p2?.bairro);
-  const wazeUrl =
-    buildWazeUrl(p2?.lat, p2?.lng, p2?.address || p2?.name, p2?.bairro) ||
-    buildWazeUrl(p1?.lat, p1?.lng, p1?.address || p1?.name, p1?.bairro);
+  const gmapsLojaUrl = buildGoogleMapsUrl(p1?.lat, p1?.lng, p1?.address || p1?.name, p1?.bairro, p1?.cidade);
+  const gmapsClienteUrl = buildGoogleMapsUrl(p2?.lat, p2?.lng, p2?.address || p2?.name, p2?.bairro, p2?.cidade);
 
   const isApproxDest = Boolean(p2?.isApprox || isRadarPreview);
 
@@ -470,13 +564,13 @@ export function MapModal({
                 Coordenadas GPS ainda não cadastradas para este trajeto
               </p>
               <p className="text-xs text-zinc-500 dark:text-zinc-400 max-w-sm">
-                Use os botões do Google Maps ou Waze abaixo para navegar pelo endereço escrito.
+                Use os botões do Google Maps abaixo para navegar pelo endereço escrito.
               </p>
             </div>
           )}
         </div>
 
-        {/* Rodapé com Navegação Externa (Google Maps / Waze) e Distâncias */}
+        {/* Rodapé com Navegação Externa (Google Maps) e Distâncias */}
         <div className="p-4 bg-zinc-50 dark:bg-zinc-900/90 flex flex-col gap-3 border-t border-zinc-200 dark:border-zinc-800 shrink-0">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex flex-col">
@@ -500,8 +594,8 @@ export function MapModal({
             </button>
           </div>
 
-          {/* Botões de Ação GPS Direta */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          {/* Botões de Ação GPS Direta (Google Maps) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {gmapsLojaUrl && (
               <a
                 href={gmapsLojaUrl}
@@ -520,16 +614,6 @@ export function MapModal({
                 className="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 px-3 rounded-xl text-xs transition flex items-center justify-center gap-1.5 shadow-sm text-center active:scale-95"
               >
                 📍 {isApproxDest ? "Google Maps (Destino aprox.)" : "Google Maps (Destino)"}
-              </a>
-            )}
-            {wazeUrl && (
-              <a
-                href={wazeUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="bg-cyan-600 hover:bg-cyan-700 text-white font-bold py-2.5 px-3 rounded-xl text-xs transition flex items-center justify-center gap-1.5 shadow-sm text-center active:scale-95"
-              >
-                🚗 {isApproxDest ? "Waze (Destino aprox.)" : "Abrir no Waze"}
               </a>
             )}
           </div>

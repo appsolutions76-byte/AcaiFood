@@ -56,6 +56,9 @@ export default function FornecedorDashboard() {
     origem: MapPoint | null;
     destino: MapPoint | null;
     motorista?: MapPoint | null;
+    origemUserId?: string | null;
+    destinoUserId?: string | null;
+    motoristaUserId?: string | null;
     orderDistanceKm?: number;
   }>({ open: false, origem: null, destino: null, motorista: null });
   const [printerModalOpen, setPrinterModalOpen] = useState(false);
@@ -349,8 +352,10 @@ export default function FornecedorDashboard() {
         body: JSON.stringify({ latitude: lat, longitude: lng })
       });
       if (!res.ok) throw new Error('API error');
-      alert("✅ GPS do estabelecimento atualizado com sucesso para as novas coordenadas!");
       const s = useAppStore.getState();
+      // R76: atualiza imediatamente no estado local sem esperar refetch
+      s.setLocalUserLocation(currentUser.id, lat, lng);
+      alert("✅ GPS do estabelecimento atualizado com sucesso para as novas coordenadas!");
       s.fetchAllUsers(true);
     } catch (err) {
       alert("Não foi possível capturar sua geolocalização. Certifique-se de que o GPS do aparelho está ativado e as permissões foram concedidas.");
@@ -1552,6 +1557,9 @@ export default function FornecedorDashboard() {
         origem={mapModal.origem} 
         destino={mapModal.destino} 
         motorista={mapModal.motorista}
+        origemUserId={mapModal.origemUserId}
+        destinoUserId={mapModal.destinoUserId}
+        motoristaUserId={mapModal.motoristaUserId}
         orderDistanceKm={mapModal.orderDistanceKm}
       />
 

@@ -341,24 +341,32 @@ function CadastroForm() {
     }
 
     setIsLocating(true);
-    let lat = -1.45575;
-    let lng = -48.49018;
+    // R76: nunca grava coordenada falsa do Centro de Belém quando o GPS falha ou não está no local
+    let lat: number | undefined = undefined;
+    let lng: number | undefined = undefined;
 
     if (role === "cliente" || role === "motorista" || isRegisteringAtStore) {
       try {
         const position = await new Promise<GeolocationPosition>(
           (resolve, reject) => {
             navigator.geolocation.getCurrentPosition(resolve, reject, {
-              timeout: 4000,
-              enableHighAccuracy: false,
+              timeout: 8000,
+              enableHighAccuracy: true,
             });
           },
         );
-        lat = position.coords.latitude;
-        lng = position.coords.longitude;
+        if (
+          Number.isFinite(position.coords.latitude) &&
+          Number.isFinite(position.coords.longitude) &&
+          position.coords.latitude !== 0 &&
+          position.coords.longitude !== 0
+        ) {
+          lat = position.coords.latitude;
+          lng = position.coords.longitude;
+        }
       } catch (geoErr) {
         console.warn(
-          "GPS não obtido. Utilizando coordenadas padrão da cidade base.",
+          "GPS não obtido no cadastro; o endereço escrito será usado até o GPS ser atualizado.",
           geoErr,
         );
       }

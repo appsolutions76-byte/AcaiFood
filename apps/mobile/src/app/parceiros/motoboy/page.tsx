@@ -39,13 +39,14 @@ const OrderChatModal = dynamic(() => import("@/components/OrderChatModal").then(
 const ShareLandingModal = dynamic(() => import("@/components/ShareLandingModal").then(m => m.ShareLandingModal), { ssr: false });
 const PhotoPickerModal = dynamic(() => import("@/components/PhotoPickerModal").then(m => m.PhotoPickerModal), { ssr: false });
 
-// Endereço da loja/batedeira de um pedido: primeiro o que já está no app; se faltar, busca só esse cadastro.
+// Endereço da loja/batedeira de um pedido: R76 — sempre tenta buscar o GPS mais recente no banco
+// para garantir espelhamento fiel no Google Maps quando a loja atualiza suas coordenadas.
 const resolveStoreMapsUrl = async (orderId: string, fallbackOrder?: any) => {
   const s = useAppStore.getState();
   const fresh: any = (s.orders || []).find((o: any) => o?.id === orderId) || fallbackOrder || {};
   let loja: any = findOriginUserForOrder(fresh, s.users);
   const lojaId = loja?.id || fresh.lojaId || fresh.origemId;
-  if (lojaId && (!loja || !isValidCoord(loja.lat, loja.lng))) {
+  if (lojaId) {
     try {
       const { data } = await supabase
         .from('users')
@@ -53,14 +54,19 @@ const resolveStoreMapsUrl = async (orderId: string, fallbackOrder?: any) => {
         .eq('id', lojaId)
         .maybeSingle();
       if (data) {
+        const freshLat = Number(data.latitude) || 0;
+        const freshLng = Number(data.longitude) || 0;
         loja = {
           ...(loja || {}),
-          lat: Number(data.latitude) || 0,
-          lng: Number(data.longitude) || 0,
+          lat: freshLat,
+          lng: freshLng,
           endereco: data.endereco || data.address || loja?.endereco,
           bairro: data.bairro || loja?.bairro,
           cidade: data.cidade || loja?.cidade,
         };
+        if (isValidCoord(freshLat, freshLng)) {
+          useAppStore.getState().setLocalUserLocation(lojaId, freshLat, freshLng);
+        }
       }
     } catch (_e) { /* segue com o que houver */ }
   }
@@ -70,7 +76,7 @@ const resolveStoreMapsUrl = async (orderId: string, fallbackOrder?: any) => {
   const cidade = loja?.cidade || fresh.cidadeOrigem || 'Belém';
   const address = joinAddress(loja?.endereco || fresh.lojaEndereco, bairro, cidade)
     || (fresh.lojaNome && fresh.lojaNome !== 'Estabelecimento Parceiro' ? joinAddress(fresh.lojaNome, bairro, cidade) : '');
-  return buildGoogleMapsUrl(origLat, origLng, address, bairro);
+  return buildGoogleMapsUrl(origLat, origLng, address, bairro, cidade);
 };
 
 // Destino do cliente: coordenadas da entrega; se faltarem, endereço escrito da entrega.
@@ -81,15 +87,15 @@ const resolveClientMapsUrl = (order: any) => {
   const clienteUser: any = findDestinationUserForOrder(fresh, s.users);
   const latDest = Number(fresh.deliveryLat || clienteUser?.lat || 0);
   const lngDest = Number(fresh.deliveryLng || clienteUser?.lng || 0);
-  const latOrig = Number(fresh.originLat || lojaUser?.lat || 0);
-  const lngOrig = Number(fresh.originLng || lojaUser?.lng || 0);
+  const latOrig = Number(lojaUser?.lat || fresh.originLat || 0);
+  const lngOrig = Number(lojaUser?.lng || fresh.originLng || 0);
   // Se o destino for igual ao ponto da loja, a coordenada não é do cliente: usa o endereço
-  const distinct = isValidCoord(latDest, lngDest) && (!isValidCoord(latOrig, lngOrig) || Math.abs(latDest - latOrig) > 0.0001 || Math.abs(lngDest - lngOrig) > 0.0001);
+  const distinct = isValidCoord(latDest, lngDest) && (!isValidCoord(latOrig, latOrig ? lngOrig : 0) || Math.abs(latDest - latOrig) > 0.0001 || Math.abs(lngDest - lngOrig) > 0.0001);
   const bairro = fresh.delivery_bairro || clienteUser?.bairro;
   const cidade = clienteUser?.cidade || lojaUser?.cidade || fresh.cidadeOrigem || 'Belém';
   const address = joinAddress(fresh.deliveryAddress, bairro, cidade)
     || joinAddress(clienteUser?.endereco, clienteUser?.bairro, clienteUser?.cidade || cidade);
-  return distinct ? buildGoogleMapsUrl(latDest, lngDest, address, bairro) : buildGoogleMapsUrl(null, null, address, bairro);
+  return distinct ? buildGoogleMapsUrl(latDest, lngDest, address, bairro, cidade) : buildGoogleMapsUrl(null, null, address, bairro, cidade);
 };
 
 export default function MotoboyDashboard() {
@@ -102,6 +108,9 @@ export default function MotoboyDashboard() {
     origem: MapPoint | null;
     destino: MapPoint | null;
     motorista?: MapPoint | null;
+    origemUserId?: string | null;
+    destinoUserId?: string | null;
+    motoristaUserId?: string | null;
     orderDistanceKm?: number;
     isRadarPreview?: boolean;
   }>({ open: false, origem: null, destino: null, motorista: null });
@@ -232,6 +241,36 @@ export default function MotoboyDashboard() {
       navigator.geolocation.clearWatch(watchId);
     };
   }, [mounted, currentUser?.id, currentUser?.status]);
+
+  // R76: sincroniza coordenadas mais recentes das lojas/clientes das corridas ativas
+  // para que os botões "GPS p/ Retirada" e "GPS p/ Cliente" espelhem atualizações imediatas no Google Maps.
+  const activeParticipantIdsKey = (store.orders || [])
+    .filter((o: any) => o && currentUser?.id && o.motoristaId === currentUser.id && !['entregue', 'received', 'delivered', 'completed', 'concluido', 'arquivado', 'cancelado'].includes(String(o.status || '').toLowerCase().trim()))
+    .flatMap((o: any) => [o.lojaId, o.origemId, o.clienteId, o.destinoId])
+    .filter((id: any): id is string => typeof id === 'string' && id.length > 8)
+    .sort()
+    .join(',');
+
+  useEffect(() => {
+    if (!mounted || activeTab !== 'ativos' || !activeParticipantIdsKey) return;
+    const ids = Array.from(new Set(activeParticipantIdsKey.split(',').filter(Boolean)));
+    if (ids.length === 0) return;
+    let cancelled = false;
+    supabase
+      .from('users')
+      .select('id, latitude, longitude')
+      .in('id', ids)
+      .then(({ data }) => {
+        if (cancelled || !Array.isArray(data)) return;
+        const s = useAppStore.getState();
+        data.forEach((u: any) => {
+          const la = Number(u.latitude || 0);
+          const ln = Number(u.longitude || 0);
+          if (isValidCoord(la, ln)) s.setLocalUserLocation(String(u.id), la, ln);
+        });
+      });
+    return () => { cancelled = true; };
+  }, [mounted, activeTab, activeParticipantIdsKey]);
 
   // Notificação sonora quando surgirem novas corridas prontas no Radar (Hook declarado antes de retornos condicionais)
   const availableRadarIds = (store.orders || []).filter((o: any) => {
@@ -635,7 +674,8 @@ export default function MotoboyDashboard() {
                                  const storeUrl = buildGoogleMapsUrl(
                                    origLat, origLng,
                                    joinAddress(origemUser?.endereco || o.lojaEndereco, origBairro, origCity) || (o.lojaNome ? joinAddress(o.lojaNome, origBairro, origCity) : ''),
-                                   origBairro
+                                   origBairro,
+                                   origCity
                                  );
                                  const clientUrl = resolveClientMapsUrl(o);
                                  const btnBase = "flex-1 font-bold p-2.5 rounded-xl border text-xs transition flex items-center justify-center gap-1.5 shadow-sm text-center";
@@ -914,6 +954,9 @@ export default function MotoboyDashboard() {
         origem={mapModal.origem} 
         destino={mapModal.destino} 
         motorista={mapModal.motorista}
+        origemUserId={mapModal.origemUserId}
+        destinoUserId={mapModal.destinoUserId}
+        motoristaUserId={mapModal.motoristaUserId}
         orderDistanceKm={mapModal.orderDistanceKm}
         isRadarPreview={mapModal.isRadarPreview}
       />

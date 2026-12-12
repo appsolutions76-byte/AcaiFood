@@ -95,6 +95,9 @@ export default function StorefrontPage() {
     origem: MapPoint | null;
     destino: MapPoint | null;
     motorista?: MapPoint | null;
+    origemUserId?: string | null;
+    destinoUserId?: string | null;
+    motoristaUserId?: string | null;
     orderDistanceKm?: number;
   }>({ open: false, origem: null, destino: null, motorista: null });
   const [productSelectModal, setProductSelectModal] = useState<{
@@ -200,8 +203,8 @@ export default function StorefrontPage() {
     if (!activeTargetStoreId) return;
     const loja = store.users?.[activeTargetStoreId];
     if (!loja?.lat || !loja?.lng) return;
-    const userLat = currentUser?.lat || gpsLocation?.lat || (loja.lat + 0.015);
-    const userLng = currentUser?.lng || gpsLocation?.lng || (loja.lng + 0.015);
+    const userLat = gpsLocation?.lat || currentUser?.lat || (loja.lat + 0.015);
+    const userLng = gpsLocation?.lng || currentUser?.lng || (loja.lng + 0.015);
     getRouteDistanceKm(loja.lat, loja.lng, userLat, userLng).then(() => {
       setRouteDistTick(t => t + 1);
     });
@@ -226,13 +229,15 @@ export default function StorefrontPage() {
         setIsLocating(false);
 
         if (currentUser?.id) {
-          // Chama API diretamente (sem filtro de deslocamento do store)
+          // R76: atualiza imediatamente no estado local (reflete na hora em distâncias/fretes/mapas)
+          useAppStore.getState().setLocalUserLocation(currentUser.id, lat, lng);
+          // Grava no servidor e sincroniza com pedidos ativos baseados em GPS
           const { getAuthHeaders } = await import('@/lib/supabase');
           const headers = await getAuthHeaders();
           await fetch('/api/user/location', {
             method: 'POST',
             headers,
-            body: JSON.stringify({ latitude: lat, longitude: lng })
+            body: JSON.stringify({ latitude: lat, longitude: lng, syncActiveOrders: true })
           });
         }
         alert(`📍 Localização GPS atualizada com sucesso!\n\nCoordenadas: ${lat.toFixed(4)}, ${lng.toFixed(4)}\nAs distâncias e fretes das batedeiras foram recalculados para sua posição atual.`);
@@ -375,8 +380,10 @@ export default function StorefrontPage() {
       const priceB = b.priceB2C?.medio ?? b.priceB2C?.popular ?? 999;
       return priceA - priceB;
     }
-    const distA = (a.lat && currentUser?.lat) ? haversineKm(a.lat, a.lng!, currentUser!.lat, currentUser!.lng!) : 999;
-    const distB = (b.lat && currentUser?.lat) ? haversineKm(b.lat, b.lng!, currentUser!.lat, currentUser!.lng!) : 999;
+    const refLat = gpsLocation?.lat || currentUser?.lat;
+    const refLng = gpsLocation?.lng || currentUser?.lng;
+    const distA = (a.lat && refLat) ? haversineKm(a.lat, a.lng!, refLat, refLng!) : 999;
+    const distB = (b.lat && refLat) ? haversineKm(b.lat, b.lng!, refLat, refLng!) : 999;
     return distA - distB;
   });
 
@@ -386,8 +393,8 @@ export default function StorefrontPage() {
     const loja = store.users?.[lojaId];
     const isSupplier = loja?.role === 'fornecedor';
     const orderType = isSupplier ? 'B2B' : 'B2C';
-    const userLat = currentUser?.lat || gpsLocation?.lat || (loja?.lat ? loja.lat + 0.015 : -1.455);
-    const userLng = currentUser?.lng || gpsLocation?.lng || (loja?.lng ? loja.lng + 0.015 : -48.490);
+    const userLat = gpsLocation?.lat || currentUser?.lat || (loja?.lat ? loja.lat + 0.015 : -1.455);
+    const userLng = gpsLocation?.lng || currentUser?.lng || (loja?.lng ? loja.lng + 0.015 : -48.490);
     if (!loja || !loja.lat) return { freteCliente: rates.courier_payment_mode === 'FIXED' ? (rates.courier_fixed_fee || 6) : rates.courier_payment_mode === 'MIN_KM' ? calculateOrderFreight(orderType, 0, rates) : 6, dist: 2.0, subsidy: 0 };
     const dist = getEstimatedRouteDistanceSync(loja.lat, loja.lng!, userLat, userLng);
     const freteTotal = calculateOrderFreight(orderType, dist, rates);
@@ -588,8 +595,8 @@ export default function StorefrontPage() {
           endereco: finalAddress,
           cidade: storeUser?.cidade || 'Belém',
           bairro: storeUser?.bairro || 'Central',
-          lat: gpsLocation?.lat || storeUser?.lat || -1.455,
-          lng: gpsLocation?.lng || storeUser?.lng || -48.490,
+          lat: gpsLocation?.lat,
+          lng: gpsLocation?.lng,
           role: 'cliente',
           icon: '👤',
           password: guestPassword,
@@ -625,7 +632,7 @@ export default function StorefrontPage() {
       return;
     }
 
-    let deliveryInfo: { address?: string; lat?: number; lng?: number; reference?: string } | undefined = undefined;
+    let deliveryInfo: { address?: string; lat?: number; lng?: number; reference?: string; isCustomAddress?: boolean } | undefined = undefined;
 
     if (addressMode === 'gps' && gpsLocation) {
       deliveryInfo = {
@@ -637,7 +644,8 @@ export default function StorefrontPage() {
     } else if (addressMode === 'custom' && customAddress) {
       deliveryInfo = {
         address: customAddress,
-        reference: customReference
+        reference: customReference,
+        isCustomAddress: true
       };
     } else if (customReference) {
       deliveryInfo = {
@@ -2988,6 +2996,9 @@ export default function StorefrontPage() {
         origem={mapModal.origem} 
         destino={mapModal.destino} 
         motorista={mapModal.motorista}
+        origemUserId={mapModal.origemUserId}
+        destinoUserId={mapModal.destinoUserId}
+        motoristaUserId={mapModal.motoristaUserId}
         orderDistanceKm={mapModal.orderDistanceKm}
       />
 

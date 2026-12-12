@@ -189,6 +189,7 @@ export async function POST(request: Request) {
       }
 
       // Preço e distância calculados no servidor (C8): valores do app são ignorados
+      const isCustomAddress = Boolean(deliveryInfo?.isCustomAddress);
       const serverPricing = await priceOrderOnServer({
         supabase,
         orderType,
@@ -196,6 +197,7 @@ export async function POST(request: Request) {
         items,
         deliveryLat: deliveryInfo?.lat ? Number(deliveryInfo.lat) : null,
         deliveryLng: deliveryInfo?.lng ? Number(deliveryInfo.lng) : null,
+        isCustomAddress,
         buyerId: validBuyerId,
         clientDistanceKm: Number(deliveryDistanceKm || 0)
       });
@@ -255,8 +257,8 @@ export async function POST(request: Request) {
         delivery_distance_km: effectiveDbDistance,
         delivery_pin: deliveryPin,
         delivery_address: deliveryInfo?.address || null,
-        delivery_lat: deliveryInfo?.lat ? Number(deliveryInfo.lat) : (serverPricing.resolvedDeliveryLat || null),
-        delivery_lng: deliveryInfo?.lng ? Number(deliveryInfo.lng) : (serverPricing.resolvedDeliveryLng || null),
+        delivery_lat: serverPricing.resolvedDeliveryLat ?? null,
+        delivery_lng: serverPricing.resolvedDeliveryLng ?? null,
         delivery_reference: effectiveReference,
         delivery_bairro: deliveryInfo?.bairro || auth.user?.bairro || null,
         seller_payout_amount: prePricing.netSellerPayout,

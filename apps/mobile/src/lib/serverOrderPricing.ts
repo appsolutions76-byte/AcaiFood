@@ -27,6 +27,7 @@ const B2C_NAMES: Record<string, string> = {
 };
 
 import { haversineKm, getRouteDistanceKm } from "@/lib/routeDistance";
+import { isValidCoord, isDefaultFallbackCoord } from "@/lib/mapNavigation";
 
 function parseMeta(raw: any): any {
   if (!raw || typeof raw !== 'string') return {};
@@ -40,10 +41,11 @@ export async function priceOrderOnServer(params: {
   items: any[];
   deliveryLat?: number | null;
   deliveryLng?: number | null;
+  isCustomAddress?: boolean;
   buyerId: string;
   clientDistanceKm?: number;
 }): Promise<ServerPricingResult> {
-  const { supabase, orderType, sellerStorefrontId, items, buyerId } = params;
+  const { supabase, orderType, sellerStorefrontId, items, buyerId, isCustomAddress } = params;
   const type = String(orderType || 'B2C').toUpperCase();
 
   // Distância: coordenadas da origem (loja/fornecedor) até o destino da entrega
@@ -65,15 +67,21 @@ export async function priceOrderOnServer(params: {
 
   let destLat = Number(params.deliveryLat || 0);
   let destLng = Number(params.deliveryLng || 0);
-  if (!destLat || !destLng) {
+  // R76: se o cliente digitou "Outro Endereço" (isCustomAddress) sem GPS explícito,
+  // NÃO substitui pelo GPS residencial antigo do perfil — deixa null para o Google Maps usar o endereço digitado.
+  if ((!destLat || !destLng) && !isCustomAddress) {
     const { data: buyer } = await supabase.from('users').select('latitude, longitude').eq('id', buyerId).maybeSingle();
     destLat = Number(buyer?.latitude || 0);
     destLng = Number(buyer?.longitude || 0);
   }
 
+  // R76: ignora coordenadas fallback do Centro de Belém no cálculo OSRM para não gerar distâncias falsas
+  const validOrigin = isValidCoord(originLat, originLng) && !isDefaultFallbackCoord(originLat, originLng);
+  const validDest = isValidCoord(destLat, destLng) && !isDefaultFallbackCoord(destLat, destLng);
+
   // Distância real calculada pelas ruas (OSRM / OpenStreetMap)
   let distanceKm = 3.0;
-  if (originLat && originLng && destLat && destLng) {
+  if (validOrigin && validDest) {
     distanceKm = await getRouteDistanceKm(originLat, originLng, destLat, destLng);
   }
 
@@ -156,7 +164,7 @@ export async function priceOrderOnServer(params: {
     productsSubtotal,
     distanceKm,
     items: priced,
-    resolvedDeliveryLat: destLat || null,
-    resolvedDeliveryLng: destLng || null,
+    resolvedDeliveryLat: validDest ? destLat : null,
+    resolvedDeliveryLng: validDest ? destLng : null,
   };
 }

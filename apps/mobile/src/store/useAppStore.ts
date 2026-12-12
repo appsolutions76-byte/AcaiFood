@@ -618,12 +618,13 @@ interface AppState {
   linkAsaasAccount: (userId: string, walletId: string) => Promise<void>;
   fetchRates: (force?: boolean) => Promise<void>;
   saveRates: (newRates: Partial<AppState['rates']>) => Promise<void>;
-  criarPedido: (tipo: 'B2C' | 'B2B' | 'COLETA', targetId?: string, deliveryInfo?: { address?: string; lat?: number; lng?: number; reference?: string }, overrideCpf?: string) => Promise<any>;
+  criarPedido: (tipo: 'B2C' | 'B2B' | 'COLETA', targetId?: string, deliveryInfo?: { address?: string; lat?: number; lng?: number; reference?: string; isCustomAddress?: boolean }, overrideCpf?: string) => Promise<any>;
   acaoPedido: (orderId: string, action: string, pinStr?: string, reasonStr?: string) => Promise<boolean | void>;
   incrementAdminBalances: (order: Order) => Promise<void>;
   setFreteSubsidy: (userId: string, pct: number) => Promise<void>;
   updateUserStatus: (userId: string, status: 'active' | 'paused' | 'blocked') => Promise<void>;
   updateUserLocation: (userId: string, lat: number, lng: number) => Promise<void>;
+  setLocalUserLocation: (userId: string, lat: number, lng: number) => void;
   deleteUser: (userId: string) => Promise<void>;
   changePassword: (userId: string, newPassword: string) => void;
   updateCpfCnpj: (cpfCnpj: string) => Promise<void>;
@@ -2255,6 +2256,23 @@ export const useAppStore = create<AppState>()(
         }
       },
 
+      setLocalUserLocation: (userId, lat, lng) => {
+        // R76: atualização imediata no estado local (sem throttle) ao clicar em "Atualizar GPS"
+        lastLocationSent[userId] = { t: Date.now(), lat, lng };
+        set((state) => {
+          const isCurrent = state.currentUser?.id === userId;
+          const user = state.users[userId] || (isCurrent ? state.currentUser : null);
+          if (!user) return state;
+          const updatedUser = isCurrent
+            ? (mergeCurrentUserPatch(state.currentUser, state.users[userId], { lat, lng }) as User)
+            : { ...user, lat, lng };
+          return {
+            users: { ...state.users, [userId]: updatedUser },
+            currentUser: isCurrent ? updatedUser : state.currentUser
+          };
+        });
+      },
+
       updateUserLocation: async (userId, lat, lng) => {
         // R40: só registra se passou tempo suficiente e houve deslocamento real
         const prevSent = lastLocationSent[userId];
@@ -2797,7 +2815,7 @@ export const useAppStore = create<AppState>()(
         }
       },
 
-      criarPedido: async (tipo, targetId, deliveryInfo?: { address?: string; lat?: number; lng?: number; reference?: string }, overrideCpf?: string) => {
+      criarPedido: async (tipo, targetId, deliveryInfo?: { address?: string; lat?: number; lng?: number; reference?: string; isCustomAddress?: boolean }, overrideCpf?: string) => {
         await get().fetchAllUsers(true);
         const state = get();
         if (!state.currentUser) return;
@@ -3021,9 +3039,10 @@ export const useAppStore = create<AppState>()(
                 deliveryDistanceKm: novoPedido.distancia || 0,
                 deliveryInfo: {
                   address: deliveryInfo?.address || currentUser.endereco,
-                  lat: deliveryInfo?.lat || currentUser.lat,
-                  lng: deliveryInfo?.lng || currentUser.lng,
-                  reference: deliveryInfo?.reference
+                  lat: deliveryInfo?.isCustomAddress ? (deliveryInfo?.lat ?? null) : (deliveryInfo?.lat || currentUser.lat),
+                  lng: deliveryInfo?.isCustomAddress ? (deliveryInfo?.lng ?? null) : (deliveryInfo?.lng || currentUser.lng),
+                  reference: deliveryInfo?.reference,
+                  isCustomAddress: Boolean(deliveryInfo?.isCustomAddress)
                 },
                 items: finalCartItems,
                 taxas: novoPedido.taxas
