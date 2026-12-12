@@ -4,6 +4,7 @@ import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
 import { isPushConfigured, sendWebPush } from '@/lib/webPush';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 30;
 
 const lastTestAt = new Map<string, number>();
 
@@ -22,6 +23,10 @@ export async function POST(request: Request) {
 
   const body = await request.json().catch(() => ({}));
   const url = typeof body?.url === 'string' && body.url.startsWith('/') && !body.url.startsWith('//') ? body.url.slice(0, 200) : '/';
+
+  // Espera opcional (até 12 s) para dar tempo de fechar o app e ver o aviso chegar com ele fechado
+  const delay = Math.max(0, Math.min(12, Number(body?.delaySeconds) || 0));
+  if (delay > 0) await new Promise((r) => setTimeout(r, delay * 1000));
 
   const supabase = getSupabaseAdmin();
   const { data: subs } = await supabase

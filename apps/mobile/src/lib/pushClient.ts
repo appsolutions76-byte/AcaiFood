@@ -193,13 +193,14 @@ export async function disablePush(): Promise<void> {
 }
 
 /** Manda um aviso de teste para os aparelhos desta conta. */
-export async function sendTestPush(): Promise<{ ok: boolean; message: string }> {
+export async function sendTestPush(delaySeconds = 0): Promise<{ ok: boolean; message: string }> {
   try {
     const headers = await getAuthHeaders();
     const res = await fetch('/api/push/test', {
       method: 'POST',
       headers,
-      body: JSON.stringify({ url: typeof window !== 'undefined' ? window.location.pathname : '/' }),
+      keepalive: delaySeconds === 0,
+      body: JSON.stringify({ url: typeof window !== 'undefined' ? window.location.pathname : '/', delaySeconds }),
     });
     const json = await res.json().catch(() => ({}));
     if (!res.ok) return { ok: false, message: json?.error || 'Falha no teste' };

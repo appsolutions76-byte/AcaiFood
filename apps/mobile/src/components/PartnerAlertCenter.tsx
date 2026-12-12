@@ -72,12 +72,13 @@ export function PartnerAlertCenter() {
     else if (r.error) setMsg({ ok: false, text: r.error });
   };
 
+  // O servidor espera 10 s antes de mandar: dá tempo de fechar/minimizar o app e ver o aviso chegar
   const test = async () => {
     setBusy(true);
-    setMsg(null);
-    const r = await sendTestPush();
+    setMsg({ ok: true, text: 'Agora feche ou minimize o app: o aviso de teste chega em uns 10 segundos.' });
+    const r = await sendTestPush(10);
     setBusy(false);
-    setMsg({ ok: r.ok, text: r.message });
+    setMsg({ ok: r.ok, text: r.ok ? 'Aviso de teste enviado.' : r.message });
   };
 
   return (
@@ -109,7 +110,7 @@ export function PartnerAlertCenter() {
               onClick={test}
               className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full border border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:border-purple-400 cursor-pointer active:scale-95 disabled:opacity-60"
             >
-              {busy ? 'Enviando…' : 'Testar aviso'}
+              {busy ? 'Aguardando 10 s…' : 'Testar aviso (com app fechado)'}
             </button>
           </>
         )}
