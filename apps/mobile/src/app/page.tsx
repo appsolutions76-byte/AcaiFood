@@ -92,6 +92,7 @@ export default function StorefrontPage() {
   
   const [mapModal, setMapModal] = useState<{
     open: boolean;
+    orderId?: string | null;
     origem: MapPoint | null;
     destino: MapPoint | null;
     motorista?: MapPoint | null;
@@ -206,11 +207,12 @@ export default function StorefrontPage() {
   useEffect(() => {
     if (!activeTargetStoreId) return;
     const loja = store.users?.[activeTargetStoreId];
-    if (!loja?.lat || !loja?.lng) return;
+    if (!loja || !isValidCoord(loja.lat, loja.lng) || isDefaultFallbackCoord(loja.lat, loja.lng)) return;
     const useSessionGps = (addressMode === 'gps' || !hasConfirmedHomeGps) && gpsLocation;
-    const userLat = (useSessionGps ? gpsLocation?.lat : undefined) ?? (hasConfirmedHomeGps ? currentUser?.lat : undefined) ?? gpsLocation?.lat ?? currentUser?.lat ?? (loja.lat + 0.015);
-    const userLng = (useSessionGps ? gpsLocation?.lng : undefined) ?? (hasConfirmedHomeGps ? currentUser?.lng : undefined) ?? gpsLocation?.lng ?? currentUser?.lng ?? (loja.lng + 0.015);
-    getRouteDistanceKm(loja.lat, loja.lng, userLat, userLng).then(() => {
+    const userLat = (useSessionGps ? gpsLocation?.lat : undefined) ?? (hasConfirmedHomeGps ? currentUser?.lat : undefined);
+    const userLng = (useSessionGps ? gpsLocation?.lng : undefined) ?? (hasConfirmedHomeGps ? currentUser?.lng : undefined);
+    if (!isValidCoord(userLat, userLng) || isDefaultFallbackCoord(userLat, userLng)) return;
+    getRouteDistanceKm(loja.lat!, loja.lng!, userLat!, userLng!).then(() => {
       setRouteDistTick(t => t + 1);
     });
   }, [activeTargetStoreId, addressMode, hasConfirmedHomeGps, currentUser?.lat, currentUser?.lng, gpsLocation?.lat, gpsLocation?.lng]);
@@ -486,10 +488,18 @@ export default function StorefrontPage() {
     const isSupplier = loja?.role === 'fornecedor';
     const orderType = isSupplier ? 'B2B' : 'B2C';
     const useSessionGps = (addressMode === 'gps' || !hasConfirmedHomeGps) && gpsLocation;
-    const userLat = (useSessionGps ? gpsLocation?.lat : undefined) ?? (hasConfirmedHomeGps ? currentUser?.lat : undefined) ?? gpsLocation?.lat ?? currentUser?.lat ?? (loja?.lat ? loja.lat + 0.015 : -1.455);
-    const userLng = (useSessionGps ? gpsLocation?.lng : undefined) ?? (hasConfirmedHomeGps ? currentUser?.lng : undefined) ?? gpsLocation?.lng ?? currentUser?.lng ?? (loja?.lng ? loja.lng + 0.015 : -48.490);
-    if (!loja || !loja.lat) return { freteCliente: rates.courier_payment_mode === 'FIXED' ? (rates.courier_fixed_fee || 6) : rates.courier_payment_mode === 'MIN_KM' ? calculateOrderFreight(orderType, 0, rates) : 6, dist: 2.0, subsidy: 0 };
-    const dist = getEstimatedRouteDistanceSync(loja.lat, loja.lng!, userLat, userLng);
+    const userLat = (useSessionGps ? gpsLocation?.lat : undefined) ?? (hasConfirmedHomeGps ? currentUser?.lat : undefined);
+    const userLng = (useSessionGps ? gpsLocation?.lng : undefined) ?? (hasConfirmedHomeGps ? currentUser?.lng : undefined);
+    const hasLojaCoord = Boolean(loja && isValidCoord(loja.lat, loja.lng) && !isDefaultFallbackCoord(loja.lat, loja.lng));
+    const hasUserCoord = isValidCoord(userLat, userLng) && !isDefaultFallbackCoord(userLat, userLng);
+    if (!loja || !hasLojaCoord || !hasUserCoord) {
+      const defaultDist = 3.0;
+      const freteTotal = calculateOrderFreight(orderType, defaultDist, rates);
+      const subsidy = loja?.freteSubsidyPct || 0;
+      const freteCliente = freteTotal * (1 - subsidy / 100);
+      return { freteCliente, dist: defaultDist, subsidy };
+    }
+    const dist = getEstimatedRouteDistanceSync(loja.lat!, loja.lng!, userLat!, userLng!);
     const freteTotal = calculateOrderFreight(orderType, dist, rates);
     const subsidy = loja.freteSubsidyPct || 0;
     const freteCliente = freteTotal * (1 - subsidy / 100);
@@ -1283,15 +1293,33 @@ export default function StorefrontPage() {
                         <div className="flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-end">
                           <button 
                             onClick={() => {
-                              const latOrig = selLoja?.lat || 0;
-                              const lngOrig = selLoja?.lng || 0;
-                              const latDest = currentUser?.lat || (latOrig ? latOrig + 0.0045 : -1.455);
-                              const lngDest = currentUser?.lng || (lngOrig ? lngOrig + 0.0045 : -48.490);
+                              const origValid = isValidCoord(selLoja?.lat, selLoja?.lng) && !isDefaultFallbackCoord(selLoja?.lat, selLoja?.lng);
+                              const useSess = (addressMode === 'gps' || !hasConfirmedHomeGps) && gpsLocation;
+                              const destLat = useSess ? gpsLocation!.lat : (hasConfirmedHomeGps ? currentUser!.lat! : 0);
+                              const destLng = useSess ? gpsLocation!.lng : (hasConfirmedHomeGps ? currentUser!.lng! : 0);
                               setMapModal({
                                 open: true,
-                                origem: { lat: latOrig, lng: lngOrig, name: selLoja.name || 'Retirada' },
-                                destino: { lat: latDest, lng: lngDest, name: currentUser?.name || 'Entrega' },
-                                motorista: null
+                                orderId: null,
+                                origem: {
+                                  lat: origValid ? selLoja.lat! : 0,
+                                  lng: origValid ? selLoja.lng! : 0,
+                                  name: selLoja.name || 'Retirada',
+                                  address: selLoja.endereco,
+                                  bairro: selLoja.bairro,
+                                  cidade: selLoja.cidade,
+                                },
+                                destino: {
+                                  lat: destLat,
+                                  lng: destLng,
+                                  name: useSess ? 'Onde Estou Agora' : (currentUser?.name || 'Entrega'),
+                                  address: useSess ? undefined : currentUser?.endereco,
+                                  bairro: currentUser?.bairro,
+                                  cidade: currentUser?.cidade || selLoja.cidade,
+                                },
+                                origemUserId: selLoja.id,
+                                destinoUserId: useSess ? null : (currentUser?.id || null),
+                                motorista: null,
+                                orderDistanceKm: dist,
                               });
                             }} 
                             className="text-xs font-bold text-blue-600 bg-blue-50 dark:bg-blue-900/30 px-3 py-2 rounded-xl border border-blue-200 dark:border-blue-800 flex items-center gap-1 shadow-2xs"
@@ -3161,6 +3189,7 @@ export default function StorefrontPage() {
       <MapModal 
         isOpen={mapModal.open} 
         onClose={() => setMapModal(prev => ({ ...prev, open: false }))} 
+        orderId={mapModal.orderId}
         origem={mapModal.origem} 
         destino={mapModal.destino} 
         motorista={mapModal.motorista}

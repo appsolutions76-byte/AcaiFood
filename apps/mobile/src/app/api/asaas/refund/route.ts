@@ -176,8 +176,13 @@ export async function POST(request: Request) {
       }
 
       // 1.2 Regras de momento do cancelamento:
-      // Comprador: só em PENDING ou PAID (antes de a loja iniciar o preparo)
-      if (isBuyer && !['PENDING', 'PENDENTE', 'AGUARDANDO_PAGAMENTO', 'AWAITING_PAYMENT', 'PAID'].includes(currentStatus)) {
+      // Comprador: só em PENDING ou PAID (antes de a loja iniciar o preparo),
+      // ou em COLETA no status READY enquanto nenhum caminhoneiro tiver aceitado ainda.
+      const isColetaReadyUnassigned =
+        String(targetOrder.order_type || '').toUpperCase() === 'COLETA' &&
+        currentStatus === 'READY' &&
+        !targetOrder.driver_id;
+      if (isBuyer && !isColetaReadyUnassigned && !['PENDING', 'PENDENTE', 'AGUARDANDO_PAGAMENTO', 'AWAITING_PAYMENT', 'PAID'].includes(currentStatus)) {
         return NextResponse.json(
           { error: 'O pedido já está em preparação ou rota. O cancelamento pelo cliente não é mais permitido diretamente. Contate a loja ou o suporte.' },
           { status: 400 }
@@ -217,7 +222,15 @@ export async function POST(request: Request) {
 
       if (!payRes.ok) {
         const payErr = await payRes.json().catch(() => ({}));
-        console.warn("Aviso ao consultar cobrança no Asaas:", payErr);
+        console.error('[Asaas Refund] Falha ao consultar cobrança no Asaas (abortando para evitar estorno fantasma):', payRes.status, payErr);
+        return NextResponse.json(
+          {
+            success: false,
+            error: 'Não foi possível consultar o status da cobrança no Asaas no momento. Nenhuma alteração foi feita no pedido — tente novamente em instantes.',
+            asaasStatus: payRes.status,
+          },
+          { status: 502 }
+        );
       } else {
         const payObj = await payRes.json();
         if (targetOrder && !isAdmin && payObj?.externalReference && String(payObj.externalReference) !== String(targetOrder.id)) {
@@ -228,15 +241,33 @@ export async function POST(request: Request) {
 
         // CASO A: Cobrança Paga / Recebida -> Executar Estorno Pix
         if (['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH', 'DUNNING_RECEIVED'].includes(asaasChargeStatus)) {
-          // Checar histórico de estornos anteriores da mesma cobrança
+          // R78 (AL-10): trava atômica anti-concorrência para impedir dois estornos simultâneos (e duplo REFUNDFEE_)
+          if (targetOrder?.id) {
+            const { data: lockRow } = await supabase
+              .from('orders')
+              .update({ asaas_refund_status: 'REFUND_IN_PROGRESS' })
+              .eq('id', targetOrder.id)
+              .or('asaas_refund_status.is.null,asaas_refund_status.neq.REFUND_IN_PROGRESS')
+              .select('id');
+            if (!lockRow || lockRow.length === 0) {
+              return NextResponse.json(
+                { success: false, error: 'Já existe um estorno em andamento para este pedido. Aguarde alguns segundos e verifique novamente.' },
+                { status: 409 }
+              );
+            }
+          }
+
+          // Checar histórico de estornos anteriores da mesma cobrança (R78 CR-02: ignora tentativas falhas REFUND_FAILED)
           let totalRefundedSoFar = 0;
           try {
             const { data: existingRefunds } = await supabase
               .from('refund_history')
-              .select('requested_value')
+              .select('requested_value, status')
               .eq('payment_id', asaasPaymentId);
 
-            totalRefundedSoFar = (existingRefunds || []).reduce((acc: number, r: any) => acc + Number(r.requested_value || 0), 0);
+            totalRefundedSoFar = (existingRefunds || [])
+              .filter((r: any) => !['REFUND_FAILED', 'FAILED', 'CANCELLED', 'ERROR'].includes(String(r.status || '').toUpperCase()))
+              .reduce((acc: number, r: any) => acc + Number(r.requested_value || 0), 0);
           } catch (chkErr) {
             console.warn("Aviso ao checar limite em refund_history:", chkErr);
           }
@@ -245,6 +276,11 @@ export async function POST(request: Request) {
           const remainingToRefund = Math.max(0, origValue - totalRefundedSoFar);
           
           if (origValue > 0 && totalRefundedSoFar >= origValue - 0.01) {
+            if (targetOrder?.id) {
+              try {
+                await supabase.from('orders').update({ asaas_refund_status: 'REFUNDED' }).eq('id', targetOrder.id);
+              } catch (_e) {}
+            }
             return NextResponse.json({
               success: true,
               message: `Esta cobrança já foi integralmente estornada no Asaas (Total: R$ ${totalRefundedSoFar.toFixed(2)}).`,
@@ -387,10 +423,15 @@ export async function POST(request: Request) {
           cancelled_by: actorId
         }).eq('id', effectiveOrderId);
 
-        // Reverter splits associados
+        // Reverter splits associados e cancelar repasses pendentes em settlements (R78 AL-05)
         if (finalDbStatus === 'REFUNDED') {
           await supabase.from('splits').update({ status: 'REVERSED' }).eq('order_id', effectiveOrderId);
         }
+        await supabase
+          .from('settlements')
+          .update({ status: 'CANCELLED', last_error: `Pedido ${finalDbStatus} antes do repasse` })
+          .eq('order_id', effectiveOrderId)
+          .in('status', ['PENDING', 'FAILED', 'WAITING_ACCOUNT']);
 
         // Registrar auditoria
         await supabase.from('order_status_history').insert({

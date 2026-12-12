@@ -171,7 +171,7 @@ export async function GET(request: Request) {
                   // Coleta de caroço não tem loja vendedora: paga, já vai para o radar dos caminhões
                   try { await supabase.from('orders').update({ status: 'READY', ready_at: new Date().toISOString() }).eq('id', targetOrderId).eq('order_type', 'COLETA').eq('status', 'PAID'); } catch (_e) {}
                 }
-              } else if (dbOrder && isValueValid) {
+              } else if (dbOrder && isValueValid && !['CANCELLED', 'CANCELADO', 'REFUNDED'].includes(String(dbOrder.status || '').toUpperCase())) {
                 await supabase.from('orders').update({
                   asaas_payment_id: data.id,
                   asaas_charge_status: status
@@ -238,7 +238,7 @@ export async function GET(request: Request) {
               // Coleta de caroço não tem loja vendedora: paga, já vai para o radar dos caminhões
               try { await supabase.from('orders').update({ status: 'READY', ready_at: new Date().toISOString() }).eq('id', orderId).eq('order_type', 'COLETA').eq('status', 'PAID'); } catch (_e) {}
             }
-          } else if (dbOrder && isValueValid) {
+          } else if (dbOrder && isValueValid && !['CANCELLED', 'CANCELADO', 'REFUNDED'].includes(String(dbOrder.status || '').toUpperCase())) {
             await supabase.from('orders').update({
               asaas_payment_id: paidPayment.id,
               asaas_charge_status: paidPayment.status
@@ -392,6 +392,7 @@ export async function POST(request: Request) {
               const autoDesc = 'Estorno automático: Pix recebido após cancelamento do pedido';
               let autoRefundData: any = {};
               const sellerIssuer = (refundCtx as any)?.model === 'SELLER_SPLIT' ? (refundCtx as any)?.issuerPartnerId : null;
+              let autoRefundStatus = 'REFUND_FAILED';
               if (sellerIssuer && cancelledOrder) {
                 // R23: mesma lógica do estorno manual (splitRefunds + cobertura da tarifa)
                 const r = await refundSellerSplitPayment({
@@ -402,6 +403,7 @@ export async function POST(request: Request) {
                   description: autoDesc
                 });
                 autoRefundData = r.ok ? (r.data || {}) : { status: 'REFUND_FAILED', error: r.error };
+                autoRefundStatus = r.ok ? (autoRefundData?.status || 'REFUND_REQUESTED') : 'REFUND_FAILED';
                 if (!r.ok) console.error('[Webhook Asaas] Auto-estorno falhou:', r.error);
               } else {
                 const autoRefundRes = await fetch(`${asaasUrl}/payments/${paymentId}/refund`, {
@@ -410,6 +412,9 @@ export async function POST(request: Request) {
                   body: JSON.stringify({ description: autoDesc })
                 });
                 autoRefundData = await autoRefundRes.json().catch(() => ({}));
+                const rootOk = autoRefundRes.ok && !autoRefundData?.errors;
+                autoRefundStatus = rootOk ? (autoRefundData?.status || 'REFUND_REQUESTED') : 'REFUND_FAILED';
+                if (!rootOk) console.error('[Webhook Asaas] Auto-estorno ROOT falhou:', autoRefundRes.status, autoRefundData);
               }
 
               await supabase.from('refund_history').insert({
@@ -417,7 +422,7 @@ export async function POST(request: Request) {
                 payment_id: paymentId,
                 requested_value: payment?.value || currentOrder?.charged_amount || 0,
                 asaas_refund_id: autoRefundData?.id || null,
-                status: autoRefundData?.status || 'REFUNDED',
+                status: autoRefundStatus,
                 requested_by: null // estorno automático do sistema (coluna é uuid de usuário)
               });
             }

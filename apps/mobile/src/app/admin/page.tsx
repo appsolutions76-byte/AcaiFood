@@ -129,6 +129,7 @@ function AdminDashboardContent() {
 
   const [mapModal, setMapModal] = useState<{
     open: boolean;
+    orderId?: string | null;
     origem: MapPoint | null;
     destino: MapPoint | null;
     motorista?: MapPoint | null;
@@ -4724,6 +4725,7 @@ function AdminDashboardContent() {
       <MapModal 
         isOpen={mapModal.open} 
         onClose={() => setMapModal(prev => ({ ...prev, open: false }))} 
+        orderId={mapModal.orderId}
         origem={mapModal.origem} 
         destino={mapModal.destino} 
         motorista={mapModal.motorista}

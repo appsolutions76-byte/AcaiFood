@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
 import { authorizeRequest, unauthorizedResponse } from '@/lib/apiAuth';
+import { isDefaultFallbackCoord, isValidCoord } from '@/lib/mapNavigation';
 
 export const dynamic = 'force-dynamic';
 
@@ -85,8 +86,12 @@ export async function GET(request: Request) {
         };
       });
 
-    const withLocation = points.filter(p => p.lat !== 0 && p.lng !== 0);
-    const withoutLocation = points.filter(p => p.lat === 0 || p.lng === 0).map(p => ({ id: p.id, kind: p.kind, name: p.name, cidade: p.cidade }));
+    const hasRealLocation = (p: { lat: number; lng: number }) =>
+      isValidCoord(p.lat, p.lng) && !isDefaultFallbackCoord(p.lat, p.lng);
+    const withLocation = points.filter(hasRealLocation);
+    const withoutLocation = points
+      .filter(p => !hasRealLocation(p))
+      .map(p => ({ id: p.id, kind: p.kind, name: p.name, cidade: p.cidade }));
 
     return NextResponse.json({
       success: true,

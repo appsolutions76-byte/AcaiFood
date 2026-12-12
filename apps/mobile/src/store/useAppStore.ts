@@ -99,7 +99,7 @@ export function mapDbProducts(rawProducts: any[]): Product[] {
 export interface StorefrontMeta {
   isOpen?: boolean;
   storePhoto?: string;
-  priceB2C?: { popular?: number; medio?: number; grosso?: number; branco?: number };
+  priceB2C?: { popular?: number; medio?: number; grosso?: number; branco?: number; congelado?: number };
   availabilityB2C?: { popular?: boolean; medio?: boolean; grosso?: boolean; branco?: boolean };
   imagesB2C?: { popular?: string; medio?: string; grosso?: string; branco?: string };
   descriptionsB2C?: { popular?: string; medio?: string; grosso?: string; branco?: string; congelado?: string };
@@ -914,7 +914,8 @@ export const useAppStore = create<AppState>()(
                 popular: sf.price_b2c_popular ?? 20,
                 medio: sf.price_b2c_medio ?? 26,
                 grosso: sf.price_b2c_grosso ?? 35,
-                branco: sfMeta.priceB2C?.branco ?? 38
+                branco: sfMeta.priceB2C?.branco ?? 38,
+                congelado: sfMeta.priceB2C?.congelado ?? 35
             } : undefined,
             availabilityB2C: sfMeta.availabilityB2C || { popular: true, medio: true, grosso: true, branco: true },
             imagesB2C: sfMeta.imagesB2C || {},
@@ -1586,7 +1587,8 @@ export const useAppStore = create<AppState>()(
                             popular: sf?.price_b2c_popular ?? 20,
                             medio: sf?.price_b2c_medio ?? 26,
                             grosso: sf?.price_b2c_grosso ?? 35,
-                            branco: sfMeta.priceB2C?.branco ?? 38
+                            branco: sfMeta.priceB2C?.branco ?? 38,
+                            congelado: sfMeta.priceB2C?.congelado ?? 35
                         },
                         availabilityB2C: sfMeta.availabilityB2C || { popular: true, medio: true, grosso: true, branco: true },
                         imagesB2C: sfMeta.imagesB2C || {},
@@ -1642,7 +1644,8 @@ export const useAppStore = create<AppState>()(
                 popular: sf?.price_b2c_popular ?? 20,
                 medio: sf?.price_b2c_medio ?? 26,
                 grosso: sf?.price_b2c_grosso ?? 35,
-                branco: sfMeta.priceB2C?.branco ?? 38
+                branco: sfMeta.priceB2C?.branco ?? 38,
+                congelado: sfMeta.priceB2C?.congelado ?? 35
               },
               availabilityB2C: sfMeta.availabilityB2C || { popular: true, medio: true, grosso: true, branco: true },
               imagesB2C: sfMeta.imagesB2C || {},
@@ -1770,7 +1773,8 @@ export const useAppStore = create<AppState>()(
                             popular: sf?.price_b2c_popular ?? 20,
                             medio: sf?.price_b2c_medio ?? 26,
                             grosso: sf?.price_b2c_grosso ?? 35,
-                            branco: sfMeta.priceB2C?.branco ?? 38
+                            branco: sfMeta.priceB2C?.branco ?? 38,
+                            congelado: sfMeta.priceB2C?.congelado ?? 35
                         },
                         availabilityB2C: sfMeta.availabilityB2C || { popular: true, medio: true, grosso: true, branco: true },
                         imagesB2C: sfMeta.imagesB2C || {},

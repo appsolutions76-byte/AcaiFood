@@ -237,41 +237,78 @@ export async function getPartnerAvailableBalance(partnerId: string, role: string
       if (sfIds.length > 0) {
         const notPaidOrClosed = ['PENDING', 'pendente', 'aguardando_pagamento', 'AWAITING_PAYMENT', 'CANCELLED', 'CANCELADO', 'REFUNDED', 'RECUSADO'];
         const deliveredStatuses = ['RECEIVED', 'received', 'entregue', 'arquivado', 'concluido', 'CONCLUIDO', 'ARQUIVADO', 'COMPLETED', 'completed'];
-        const { data: splitOrders } = await adminSupabase
-          .from('orders')
-          .select('id, status, driver_id, self_delivery, driver_payout_amount, pricing_snapshot')
-          .in('seller_storefront_id', sfIds)
-          .eq('pricing_snapshot->>paymentModel', 'SELLER_SPLIT')
-          .not('status', 'in', `(${notPaidOrClosed.map(x => `"${x}"`).join(',')})`)
-          .limit(500);
+        const excludedForActive = [...notPaidOrClosed, ...deliveredStatuses];
 
-        // Corrida só deixa de ser reservada quando o repasse da moto está DONE em settlements
-        // (a flag payout_driver_done é marcada pelo gatilho do banco antes da transferência).
-        const deliveredIds = (splitOrders || [])
-          .filter((o: any) => deliveredStatuses.includes(String(o.status || '').trim()) && o.driver_id && !o.self_delivery)
-          .map((o: any) => o.id);
-        const rideDone = new Set<string>();
-        if (deliveredIds.length > 0) {
-          const { data: rideRows } = await adminSupabase
-            .from('settlements')
-            .select('order_id, status')
-            .in('order_id', deliveredIds)
-            .eq('role', 'driver')
-            .eq('status', 'DONE');
-          for (const r of rideRows || []) rideDone.add(r.order_id);
+        // R78 (CR-03): separa pedidos EM ANDAMENTO de pedidos ENTREGUES com frete ainda não liquidado,
+        // eliminando o corte de 500 pedidos históricos acumulados que zerava reservedBalance em lojas grandes.
+        // 1) Pedidos SELLER_SPLIT pagos e ainda em andamento (reserva 100% do sellerSplitNet):
+        const activeOrders: any[] = [];
+        for (let from = 0; ; from += 500) {
+          const { data: batch } = await adminSupabase
+            .from('orders')
+            .select('id, pricing_snapshot')
+            .in('seller_storefront_id', sfIds)
+            .eq('pricing_snapshot->>paymentModel', 'SELLER_SPLIT')
+            .not('status', 'in', `(${excludedForActive.map(x => `"${x}"`).join(',')})`)
+            .order('created_at', { ascending: false })
+            .range(from, from + 499);
+          if (!batch || batch.length === 0) break;
+          activeOrders.push(...batch);
+          if (batch.length < 500) break;
         }
 
-        for (const o of splitOrders || []) {
-          const st = String(o.status || '').trim();
-          if (deliveredStatuses.includes(st)) {
-            if (o.driver_id && !o.self_delivery && !rideDone.has(o.id)) reservedBalance += Math.max(0, Number(o.driver_payout_amount || 0));
-          } else {
-            const snap: any = o.pricing_snapshot || {};
-            const net = snap.sellerSplitNet !== null && snap.sellerSplitNet !== undefined
-              ? Number(snap.sellerSplitNet)
-              : sellerNetFromPricing(snap);
-            reservedBalance += Math.max(0, net);
+        for (const o of activeOrders) {
+          const snap: any = o.pricing_snapshot || {};
+          const net = snap.sellerSplitNet !== null && snap.sellerSplitNet !== undefined
+            ? Number(snap.sellerSplitNet)
+            : sellerNetFromPricing(snap);
+          reservedBalance += Math.max(0, net);
+        }
+
+        // 2) Corridas de entregador ainda não liquidadas (settlements driver != DONE/CANCELLED):
+        const reservedDriverOrderIds = new Set<string>();
+        const { data: openDriverSettlements } = await adminSupabase
+          .from('settlements')
+          .select('order_id, amount')
+          .eq('role', 'driver')
+          .in('status', ['PENDING', 'PROCESSING', 'FAILED', 'WAITING_ACCOUNT']);
+
+        const openOrderIds = Array.from(new Set((openDriverSettlements || []).map((r: any) => String(r.order_id || '')).filter(Boolean)));
+        if (openOrderIds.length > 0) {
+          const sellerOrderIdSet = new Set<string>();
+          for (let i = 0; i < openOrderIds.length; i += 200) {
+            const { data: matchedOrders } = await adminSupabase
+              .from('orders')
+              .select('id, driver_payout_amount')
+              .in('id', openOrderIds.slice(i, i + 200))
+              .in('seller_storefront_id', sfIds)
+              .eq('pricing_snapshot->>paymentModel', 'SELLER_SPLIT')
+              .in('status', deliveredStatuses);
+            for (const mo of matchedOrders || []) {
+              sellerOrderIdSet.add(String(mo.id));
+              reservedDriverOrderIds.add(String(mo.id));
+              reservedBalance += Math.max(0, Number(mo.driver_payout_amount || 0));
+            }
           }
+          void sellerOrderIdSet;
+        }
+
+        // 3) Rede de segurança: pedidos entregues recentes cuja linha de settlement ainda não foi criada (payout_driver_done = false/null)
+        const { data: unqueuedDelivered } = await adminSupabase
+          .from('orders')
+          .select('id, self_delivery, driver_payout_amount')
+          .in('seller_storefront_id', sfIds)
+          .eq('pricing_snapshot->>paymentModel', 'SELLER_SPLIT')
+          .in('status', deliveredStatuses)
+          .not('driver_id', 'is', null)
+          .or('payout_driver_done.is.null,payout_driver_done.eq.false')
+          .order('created_at', { ascending: false })
+          .limit(500);
+
+        for (const o of unqueuedDelivered || []) {
+          if (o.self_delivery) continue;
+          if (reservedDriverOrderIds.has(String(o.id))) continue;
+          reservedBalance += Math.max(0, Number(o.driver_payout_amount || 0));
         }
       }
     } catch (resErr) {

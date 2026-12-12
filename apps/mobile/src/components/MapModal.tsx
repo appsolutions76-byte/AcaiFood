@@ -19,6 +19,7 @@ export interface MapPoint {
 interface MapModalProps {
   isOpen: boolean;
   onClose: () => void;
+  orderId?: string | null;
   origem: MapPoint | null;
   destino: MapPoint | null;
   motorista?: MapPoint | null;
@@ -37,6 +38,7 @@ const escapeHtml = (s: string) =>
 export function MapModal({
   isOpen,
   onClose,
+  orderId,
   origem,
   destino,
   motorista,
@@ -66,20 +68,33 @@ export function MapModal({
       return;
     }
     const ids = Array.from(
-      new Set([origemUserId, destinoUserId, motoristaUserId].filter((id): id is string => Boolean(id && id.length > 8)))
+      new Set([origemUserId, !orderId ? destinoUserId : null, motoristaUserId].filter((id): id is string => Boolean(id && id.length > 8)))
     );
-    if (ids.length === 0) return;
+    const hasOrderSync = Boolean(orderId && !isRadarPreview);
+    if (ids.length === 0 && !hasOrderSync) return;
 
     let cancelled = false;
     const syncFreshCoords = async () => {
       if (typeof document !== "undefined" && document.hidden) return;
       try {
-        const { data } = await supabase
-          .from("users")
-          .select("id, latitude, longitude, endereco, address, bairro, cidade")
-          .in("id", ids);
-        if (cancelled || !Array.isArray(data) || data.length === 0) return;
+        const [usersRes, orderRes] = await Promise.all([
+          ids.length > 0
+            ? supabase
+                .from("users")
+                .select("id, latitude, longitude, endereco, address, bairro, cidade")
+                .in("id", ids)
+            : Promise.resolve({ data: [] as any[] }),
+          hasOrderSync && orderId
+            ? supabase
+                .from("orders")
+                .select("delivery_lat, delivery_lng, delivery_address")
+                .eq("id", orderId)
+                .maybeSingle()
+            : Promise.resolve({ data: null as any }),
+        ]);
+        if (cancelled) return;
 
+        const data = Array.isArray(usersRes?.data) ? usersRes.data : [];
         const byId = new Map<string, any>();
         data.forEach((u: any) => byId.set(String(u.id), u));
         const storeApi = useAppStore.getState();
@@ -101,13 +116,21 @@ export function MapModal({
           }
         }
 
-        if (destinoUserId && !isRadarPreview && byId.has(destinoUserId) && destino) {
+        // R78 (CR-06): para pedidos (orderId presente), o destino espelha EXCLUSIVAMENTE orders.delivery_lat/lng,
+        // nunca sobrescrevendo o ponto do pedido ("Onde Estou Agora" / "Atualizar meu ponto") pelo GPS residencial de users.
+        if (hasOrderSync && orderRes?.data && destino) {
+          const oLat = Number(orderRes.data.delivery_lat || 0);
+          const oLng = Number(orderRes.data.delivery_lng || 0);
+          const oAddr = orderRes.data.delivery_address || destino.address;
+          if (shouldUseCoordOverAddress(oLat, oLng, oAddr, destino.bairro, destino.cidade)) {
+            nextLive.destino = { ...destino, lat: oLat, lng: oLng, address: oAddr };
+          }
+        } else if (!orderId && destinoUserId && !isRadarPreview && byId.has(destinoUserId) && destino) {
           const u = byId.get(destinoUserId);
           const lat = Number(u.latitude || 0);
           const lng = Number(u.longitude || 0);
           const bairro = destino.bairro || u.bairro;
           const cidade = destino.cidade || u.cidade;
-          // Só atualiza coordenada do destino se o destino já possuía GPS (não sobrescreve "Outro Endereço" sem GPS)
           const hadDestCoord = isValidCoord(destino.lat, destino.lng);
           if (hadDestCoord && shouldUseCoordOverAddress(lat, lng, destino.address, bairro, cidade)) {
             storeApi.setLocalUserLocation(destinoUserId, lat, lng);
@@ -139,7 +162,7 @@ export function MapModal({
       cancelled = true;
       clearInterval(timer);
     };
-  }, [isOpen, origemUserId, destinoUserId, motoristaUserId, isRadarPreview, origem, destino, motorista]);
+  }, [isOpen, orderId, origemUserId, destinoUserId, motoristaUserId, isRadarPreview, origem, destino, motorista]);
 
   // Referências persistentes para evitar oscilação do Leaflet
   const markerOrigemRef = useRef<any>(null);
@@ -502,7 +525,7 @@ export function MapModal({
   const isApproxDest = Boolean(p2?.isApprox || isRadarPreview);
 
   return (
-    <div className="fixed inset-0 bg-black/75 backdrop-blur-xs z-[150] flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div className="fixed inset-0 bg-black/75 backdrop-blur-xs z-[300] flex items-end sm:items-center justify-center p-0 sm:p-4">
       <div className="bg-white dark:bg-zinc-950 rounded-t-3xl sm:rounded-2xl shadow-2xl w-full max-w-2xl flex flex-col overflow-hidden max-h-[92vh] animate-in slide-in-from-bottom-full sm:slide-in-from-bottom-0 sm:zoom-in-95 border border-zinc-200 dark:border-zinc-800">
         {/* Header com Legenda da Rota */}
         <div className="bg-gradient-to-r from-purple-800 to-indigo-900 text-white p-4 sm:p-5 flex justify-between items-center shrink-0 shadow-sm">

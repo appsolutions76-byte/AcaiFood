@@ -105,6 +105,7 @@ export default function MotoboyDashboard() {
   
   const [mapModal, setMapModal] = useState<{
     open: boolean;
+    orderId?: string | null;
     origem: MapPoint | null;
     destino: MapPoint | null;
     motorista?: MapPoint | null;
@@ -991,6 +992,7 @@ export default function MotoboyDashboard() {
       <MapModal 
         isOpen={mapModal.open} 
         onClose={() => setMapModal(prev => ({ ...prev, open: false }))} 
+        orderId={mapModal.orderId}
         origem={mapModal.origem} 
         destino={mapModal.destino} 
         motorista={mapModal.motorista}

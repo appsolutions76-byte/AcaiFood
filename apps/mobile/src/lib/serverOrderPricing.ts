@@ -18,12 +18,13 @@ export interface ServerPricingResult {
   resolvedDeliveryLng?: number | null;
 }
 
-const B2C_DEFAULTS: Record<string, number> = { popular: 20, medio: 26, grosso: 35, branco: 38 };
+const B2C_DEFAULTS: Record<string, number> = { popular: 20, medio: 26, grosso: 35, branco: 38, congelado: 35 };
 const B2C_NAMES: Record<string, string> = {
   popular: 'Açaí Popular (1L)',
   medio: 'Açaí Medio (1L)',
   grosso: 'Açaí Grosso (1L)',
-  branco: 'Açaí Branco Especial (1L)'
+  branco: 'Açaí Branco Especial (1L)',
+  congelado: 'Açaí Congelado para Viagem (1L)'
 };
 
 import { haversineKm, getRouteDistanceKm } from "@/lib/routeDistance";
@@ -110,7 +111,7 @@ export async function priceOrderOnServer(params: {
   const meta = parseMeta(sf.logo_url);
   const customIds = items
     .map((it: any) => String(it?.id || it?.product_id || ''))
-    .filter(id => id && !['popular', 'medio', 'grosso', 'branco', 'lata'].includes(id));
+    .filter(id => id && !['popular', 'medio', 'grosso', 'branco', 'congelado', 'lata', 'base'].includes(id));
 
   let customProducts: Record<string, any> = {};
   if (customIds.length > 0) {
@@ -136,10 +137,11 @@ export async function priceOrderOnServer(params: {
       if (meta?.availabilityB2C && meta.availabilityB2C[id] === false) {
         return { ok: false, error: 'Um item do carrinho está esgotado nesta loja', productsSubtotal: 0, distanceKm, items: [] };
       }
-      const col = id === 'branco' ? null : sf[`price_b2c_${id}`];
-      unit = Number(col ?? (id === 'branco' ? meta?.priceB2C?.branco : null) ?? B2C_DEFAULTS[id]);
+      const isMetaOnly = id === 'branco' || id === 'congelado';
+      const col = isMetaOnly ? null : sf[`price_b2c_${id}`];
+      unit = Number(col ?? (isMetaOnly ? meta?.priceB2C?.[id] : null) ?? B2C_DEFAULTS[id]);
       name = B2C_NAMES[id];
-    } else if (type === 'B2B' && id === 'lata') {
+    } else if (type === 'B2B' && (id === 'lata' || id === 'base')) {
       if (meta?.availabilityB2B && meta.availabilityB2B.lata === false) {
         return { ok: false, error: 'Item esgotado neste fornecedor', productsSubtotal: 0, distanceKm, items: [] };
       }
@@ -155,7 +157,7 @@ export async function priceOrderOnServer(params: {
     if (!Number.isFinite(unit) || unit <= 0) {
       return { ok: false, error: 'Produto sem preço válido', productsSubtotal: 0, distanceKm, items: [] };
     }
-    priced.push({ product_id: B2C_DEFAULTS[id] !== undefined || id === 'lata' ? null : id, product_name: name, quantity: qty, unit_price: unit });
+    priced.push({ product_id: B2C_DEFAULTS[id] !== undefined || id === 'lata' || id === 'base' ? null : id, product_name: name, quantity: qty, unit_price: unit });
   }
 
   const productsSubtotal = Number(priced.reduce((acc, p) => acc + p.unit_price * p.quantity, 0).toFixed(2));

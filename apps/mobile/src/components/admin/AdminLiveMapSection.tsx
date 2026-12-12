@@ -73,7 +73,16 @@ function useLeaflet() {
       script.onload = () => setReady(true);
       document.body.appendChild(script);
     } else {
-      timer = setInterval(() => { if ((window as any).L) { setReady(true); clearInterval(timer); } }, 150);
+      let tries = 0;
+      timer = setInterval(() => {
+        tries += 1;
+        if ((window as any).L) {
+          setReady(true);
+          clearInterval(timer);
+        } else if (tries >= 80) {
+          clearInterval(timer);
+        }
+      }, 150);
     }
     return () => { if (timer) clearInterval(timer); };
   }, []);
@@ -126,14 +135,30 @@ export function AdminLiveMapSection() {
     return () => clearInterval(t);
   }, [load]);
 
-  const cities = useMemo(() => Array.from(new Set(points.map(p => p.cidade).filter(Boolean))).sort(), [points]);
+  const normCityKey = (c?: string | null) =>
+    String(c || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .trim()
+      .toLowerCase();
+
+  const cities = useMemo(() => {
+    const byKey = new Map<string, string>();
+    points.forEach(p => {
+      const k = normCityKey(p.cidade);
+      if (k && !byKey.has(k)) byKey.set(k, p.cidade.trim());
+    });
+    return Array.from(byKey.values()).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  }, [points]);
+
+  const cityFilterKey = city === 'all' ? 'all' : normCityKey(city);
 
   const visible = useMemo(() => points.filter(p =>
-    kinds[p.kind] && (!onlyOnline || p.online || p.busy) && (city === 'all' || p.cidade === city)
-  ), [points, kinds, onlyOnline, city]);
+    kinds[p.kind] && (!onlyOnline || p.online || p.busy) && (cityFilterKey === 'all' || normCityKey(p.cidade) === cityFilterKey)
+  ), [points, kinds, onlyOnline, cityFilterKey]);
 
   const counters = useMemo(() => {
-    const inCity = points.filter(p => city === 'all' || p.cidade === city);
+    const inCity = points.filter(p => cityFilterKey === 'all' || normCityKey(p.cidade) === cityFilterKey);
     return {
       lojasAbertas: inCity.filter(p => p.kind === 'batedeira' && p.online).length,
       lojasTotal: inCity.filter(p => p.kind === 'batedeira').length,
@@ -143,7 +168,12 @@ export function AdminLiveMapSection() {
       fornecedores: inCity.filter(p => p.kind === 'fornecedor').length,
       caminhoesOnline: inCity.filter(p => p.kind === 'caminhao' && (p.online || p.busy)).length,
     };
-  }, [points, city]);
+  }, [points, cityFilterKey]);
+
+  // Reajusta o enquadramento do mapa ao trocar o filtro de cidade
+  useEffect(() => {
+    fittedRef.current = false;
+  }, [cityFilterKey]);
 
   // Cria o mapa uma vez
   useEffect(() => {

@@ -54,6 +54,7 @@ export default function FornecedorDashboard() {
   
   const [mapModal, setMapModal] = useState<{
     open: boolean;
+    orderId?: string | null;
     origem: MapPoint | null;
     destino: MapPoint | null;
     motorista?: MapPoint | null;
@@ -334,31 +335,35 @@ export default function FornecedorDashboard() {
   const handleUpdateGPS = async () => {
     if (isUpdatingGPS) return;
     if (!currentUser) return;
-    if (!confirm("Deseja atualizar a localização GPS do seu estabelecimento para a sua posição atual do celular agora?\n\n(Recomendado fazer isso quando você estiver fisicamente na loja)")) return;
+    if (!confirm("Deseja atualizar a localização GPS fixa do seu ponto de retirada para a sua posição atual do celular agora?\n\n⚠️ Use esta opção APENAS quando estiver fisicamente no estabelecimento.")) return;
     
     setIsUpdatingGPS(true);
     try {
       const position = await new Promise<GeolocationPosition>((resolve, reject) => {
-        navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 8000, enableHighAccuracy: true });
+        navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 12000, enableHighAccuracy: true, maximumAge: 0 });
       });
       const lat = position.coords.latitude;
       const lng = position.coords.longitude;
+      const acc = Number.isFinite(position.coords.accuracy) ? Math.round(position.coords.accuracy) : null;
+      if (acc && acc > 150) {
+        const proceedWeak = confirm(`⚠️ O sinal GPS está com baixa precisão (±${acc}m).\nRecomendamos ir perto da entrada e usar o cartão "Localização do Ponto de Retirada" no painel.\n\nDeseja salvar mesmo assim?`);
+        if (!proceedWeak) return;
+      }
 
-      // Chama API diretamente (sem filtro de deslocamento do store)
-      const sessionRes = await supabase.auth.getSession();
-      const token = sessionRes.data?.session?.access_token;
+      const { getAuthHeaders } = await import('@/lib/supabase');
+      const headers = await getAuthHeaders();
       const res = await fetch('/api/user/location', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        headers,
         body: JSON.stringify({ latitude: lat, longitude: lng })
       });
       if (!res.ok) throw new Error('API error');
       const s = useAppStore.getState();
       // R76: atualiza imediatamente no estado local sem esperar refetch
       s.setLocalUserLocation(currentUser.id, lat, lng);
-      alert("✅ GPS do estabelecimento atualizado com sucesso para as novas coordenadas!");
+      alert(`✅ GPS do ponto de retirada atualizado com sucesso${acc ? ` (precisão ±${acc}m)` : ''}!`);
       s.fetchAllUsers(true);
-    } catch (err) {
+    } catch (_err) {
       alert("Não foi possível capturar sua geolocalização. Certifique-se de que o GPS do aparelho está ativado e as permissões foram concedidas.");
     } finally {
       setIsUpdatingGPS(false);
@@ -544,7 +549,9 @@ export default function FornecedorDashboard() {
                       e.stopPropagation();
                       e.preventDefault();
                       try {
-                        const res = await fetch(`/api/asaas/status?orderId=${o.id}`);
+                        const { getAuthHeaders } = await import('@/lib/supabase');
+                        const headers = await getAuthHeaders();
+                        const res = await fetch(`/api/asaas/status?orderId=${o.id}`, { headers });
                         if (res.ok) {
                           const data = await res.json();
                           if (data.isPaid) {
@@ -553,6 +560,9 @@ export default function FornecedorDashboard() {
                           } else {
                             alert("O pagamento ainda consta como pendente no Asaas.");
                           }
+                        } else {
+                          const errData = await res.json().catch(() => ({}));
+                          alert(errData?.error || "Não foi possível consultar o Pix no Asaas. Tente novamente.");
                         }
                       } catch (_err) {
                         alert("Erro ao consultar status no Asaas.");
@@ -1566,6 +1576,7 @@ export default function FornecedorDashboard() {
       <MapModal 
         isOpen={mapModal.open} 
         onClose={() => setMapModal(prev => ({ ...prev, open: false }))} 
+        orderId={mapModal.orderId}
         origem={mapModal.origem} 
         destino={mapModal.destino} 
         motorista={mapModal.motorista}

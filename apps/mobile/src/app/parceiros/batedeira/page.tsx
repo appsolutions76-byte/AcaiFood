@@ -32,7 +32,7 @@ import { getOrderShortCode } from "@/lib/orderCode";
 import { OrderRatingCard } from "@/components/ratings/OrderRatingCard";
 import { OrderTimelineBadges } from "@/components/OrderTimelineBadges";
 import type { MapPoint } from "@/components/MapModal";
-import { resolveOrderMapModalData } from "@/lib/mapNavigation";
+import { resolveOrderMapModalData, isValidCoord, isDefaultFallbackCoord } from "@/lib/mapNavigation";
 import { PartnerWithdrawalSection } from "@/components/PartnerWithdrawalSection";
 import { PartnerDashboardLayout } from "@/components/PartnerDashboardLayout";
 import { supabase } from "@/lib/supabase";
@@ -135,6 +135,7 @@ export default function BatedeiraDashboard() {
   
   const [mapModal, setMapModal] = useState<{
     open: boolean;
+    orderId?: string | null;
     origem: MapPoint | null;
     destino: MapPoint | null;
     motorista?: MapPoint | null;
@@ -533,31 +534,35 @@ export default function BatedeiraDashboard() {
   const handleUpdateGPS = async () => {
     if (isUpdatingGPS) return;
     if (!currentUser) return;
-    if (!confirm("Deseja atualizar a localização GPS do seu estabelecimento para a sua posição atual do celular agora?\n\n(Recomendado fazer isso quando você estiver fisicamente na loja)")) return;
+    if (!confirm("Deseja atualizar a localização GPS fixa do seu estabelecimento para a sua posição atual do celular agora?\n\n⚠️ Use esta opção APENAS quando estiver fisicamente dentro da loja.")) return;
     
     setIsUpdatingGPS(true);
     try {
       const position = await new Promise<GeolocationPosition>((resolve, reject) => {
-        navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 8000, enableHighAccuracy: true });
+        navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 12000, enableHighAccuracy: true, maximumAge: 0 });
       });
       const lat = position.coords.latitude;
       const lng = position.coords.longitude;
+      const acc = Number.isFinite(position.coords.accuracy) ? Math.round(position.coords.accuracy) : null;
+      if (acc && acc > 150) {
+        const proceedWeak = confirm(`⚠️ O sinal GPS está com baixa precisão (±${acc}m).\nPara evitar erro no Google Maps, recomendamos ir perto da entrada da loja e usar o cartão "Localização da Loja" no painel.\n\nDeseja salvar mesmo assim?`);
+        if (!proceedWeak) return;
+      }
 
-      // Chama API diretamente (sem filtro de deslocamento do store)
-      const sessionRes = await supabase.auth.getSession();
-      const token = sessionRes.data?.session?.access_token;
+      const { getAuthHeaders } = await import('@/lib/supabase');
+      const headers = await getAuthHeaders();
       const res = await fetch('/api/user/location', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        headers,
         body: JSON.stringify({ latitude: lat, longitude: lng })
       });
       if (!res.ok) throw new Error('API error');
       const s = useAppStore.getState();
       // R76: atualiza imediatamente no estado local sem esperar refetch
       s.setLocalUserLocation(currentUser.id, lat, lng);
-      alert("✅ GPS do estabelecimento atualizado com sucesso para as novas coordenadas!");
+      alert(`✅ GPS do estabelecimento atualizado com sucesso${acc ? ` (precisão ±${acc}m)` : ''}!`);
       s.fetchAllUsers(true);
-    } catch (err) {
+    } catch (_err) {
       alert("Não foi possível capturar sua geolocalização. Certifique-se de que o GPS do aparelho está ativado e as permissões foram concedidas.");
     } finally {
       setIsUpdatingGPS(false);
@@ -753,13 +758,31 @@ export default function BatedeiraDashboard() {
             type="button"
             onClick={() => {
               const ecopontoUser = store.users['ecoponto'];
-              const latEcoponto = ecopontoUser?.lat || -1.4558;
-              const lngEcoponto = ecopontoUser?.lng || -48.4908;
+              const origOk = isValidCoord(currentUser?.lat, currentUser?.lng) && !isDefaultFallbackCoord(currentUser?.lat, currentUser?.lng);
+              const ecoOk = isValidCoord(ecopontoUser?.lat, ecopontoUser?.lng) && !isDefaultFallbackCoord(ecopontoUser?.lat, ecopontoUser?.lng);
               setMapModal({
                 open: true,
-                origem: { lat: currentUser?.lat || 0, lng: currentUser?.lng || 0, name: currentUser?.name || 'Sua Loja' },
-                destino: { lat: latEcoponto, lng: lngEcoponto, name: ecopontoUser?.name || 'Ecoponto' },
-                motorista: null
+                orderId: null,
+                origem: {
+                  lat: origOk ? currentUser!.lat! : 0,
+                  lng: origOk ? currentUser!.lng! : 0,
+                  name: currentUser?.name || 'Sua Loja',
+                  address: currentUser?.endereco,
+                  bairro: currentUser?.bairro,
+                  cidade: currentUser?.cidade,
+                },
+                destino: {
+                  lat: ecoOk ? ecopontoUser!.lat! : 0,
+                  lng: ecoOk ? ecopontoUser!.lng! : 0,
+                  name: ecopontoUser?.name || 'Ecoponto Municipal',
+                  address: ecopontoUser?.endereco || 'Ecoponto Municipal',
+                  bairro: ecopontoUser?.bairro || 'Ecoponto',
+                  cidade: ecopontoUser?.cidade || currentUser?.cidade,
+                },
+                origemUserId: currentUser?.id || null,
+                destinoUserId: null,
+                motorista: null,
+                orderDistanceKm: distColeta,
               });
             }} 
             className="text-xs font-bold text-blue-600 bg-blue-50 dark:bg-blue-900/30 hover:bg-blue-100 dark:hover:bg-blue-900/50 px-2.5 py-1.5 rounded-lg border border-blue-200 dark:border-blue-800 flex items-center gap-1 transition cursor-pointer"
@@ -1058,7 +1081,9 @@ export default function BatedeiraDashboard() {
                     <button 
                       onClick={async () => {
                         try {
-                          const res = await fetch(`/api/asaas/status?orderId=${o.id}`);
+                          const { getAuthHeaders } = await import('@/lib/supabase');
+                          const headers = await getAuthHeaders();
+                          const res = await fetch(`/api/asaas/status?orderId=${o.id}`, { headers });
                           if (res.ok) {
                             const data = await res.json();
                             if (data.isPaid) {
@@ -1067,6 +1092,9 @@ export default function BatedeiraDashboard() {
                             } else {
                               alert("O pagamento ainda consta como pendente no Asaas.");
                             }
+                          } else {
+                            const errData = await res.json().catch(() => ({}));
+                            alert(errData?.error || "Não foi possível consultar o Pix no Asaas. Tente novamente.");
                           }
                         } catch (_err) {
                           alert("Erro ao consultar status no Asaas.");
@@ -2380,11 +2408,31 @@ export default function BatedeiraDashboard() {
                     <div className="flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-end">
                       <button 
                         onClick={() => {
+                          const fornOk = isValidCoord(selForn?.lat, selForn?.lng) && !isDefaultFallbackCoord(selForn?.lat, selForn?.lng);
+                          const lojaOk = isValidCoord(currentUser?.lat, currentUser?.lng) && !isDefaultFallbackCoord(currentUser?.lat, currentUser?.lng);
                           setMapModal({
                             open: true,
-                            origem: { lat: selForn?.lat || 0, lng: selForn?.lng || 0, name: selForn.name || 'Fornecedor' },
-                            destino: { lat: currentUser?.lat || 0, lng: currentUser?.lng || 0, name: currentUser.name || 'Sua Loja' },
-                            motorista: null
+                            orderId: null,
+                            origem: {
+                              lat: fornOk ? selForn.lat! : 0,
+                              lng: fornOk ? selForn.lng! : 0,
+                              name: selForn.name || 'Fornecedor',
+                              address: selForn.endereco,
+                              bairro: selForn.bairro,
+                              cidade: selForn.cidade,
+                            },
+                            destino: {
+                              lat: lojaOk ? currentUser.lat! : 0,
+                              lng: lojaOk ? currentUser.lng! : 0,
+                              name: currentUser.name || 'Sua Loja',
+                              address: currentUser.endereco,
+                              bairro: currentUser.bairro,
+                              cidade: currentUser.cidade,
+                            },
+                            origemUserId: selForn.id,
+                            destinoUserId: currentUser.id,
+                            motorista: null,
+                            orderDistanceKm: dist,
                           });
                         }} 
                         className="text-xs font-bold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/30 hover:bg-blue-100 dark:hover:bg-blue-900/50 px-3 py-2 rounded-xl transition border border-blue-200 dark:border-blue-800 flex items-center gap-1 shadow-xs"
@@ -2439,7 +2487,7 @@ export default function BatedeiraDashboard() {
 
                       const b2bItems = [
                         {
-                          id: 'base',
+                          id: 'lata',
                           name: 'Paneiro / Lata de Açaí Fruto',
                           desc: 'Frutos in natura em caroço',
                           price: priceLata,
@@ -2688,11 +2736,31 @@ export default function BatedeiraDashboard() {
 
                               <button 
                                 onClick={() => {
+                                  const fornOk = isValidCoord(forn?.lat, forn?.lng) && !isDefaultFallbackCoord(forn?.lat, forn?.lng);
+                                  const lojaOk = isValidCoord(currentUser?.lat, currentUser?.lng) && !isDefaultFallbackCoord(currentUser?.lat, currentUser?.lng);
                                   setMapModal({
                                     open: true,
-                                    origem: { lat: forn?.lat || 0, lng: forn?.lng || 0, name: forn.name || 'Fornecedor' },
-                                    destino: { lat: currentUser?.lat || 0, lng: currentUser?.lng || 0, name: currentUser.name || 'Sua Loja' },
-                                    motorista: null
+                                    orderId: null,
+                                    origem: {
+                                      lat: fornOk ? forn.lat! : 0,
+                                      lng: fornOk ? forn.lng! : 0,
+                                      name: forn.name || 'Fornecedor',
+                                      address: forn.endereco,
+                                      bairro: forn.bairro,
+                                      cidade: forn.cidade,
+                                    },
+                                    destino: {
+                                      lat: lojaOk ? currentUser.lat! : 0,
+                                      lng: lojaOk ? currentUser.lng! : 0,
+                                      name: currentUser.name || 'Sua Loja',
+                                      address: currentUser.endereco,
+                                      bairro: currentUser.bairro,
+                                      cidade: currentUser.cidade,
+                                    },
+                                    origemUserId: forn.id,
+                                    destinoUserId: currentUser.id,
+                                    motorista: null,
+                                    orderDistanceKm: dist,
                                   });
                                 }} 
                                 className="text-[11px] font-bold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/30 hover:bg-blue-100 dark:hover:bg-blue-900/50 px-2 py-1 rounded-xl shrink-0 transition flex items-center gap-1 border border-blue-200/80 dark:border-blue-800/80 shadow-xs"
@@ -2903,6 +2971,7 @@ export default function BatedeiraDashboard() {
       <MapModal 
         isOpen={mapModal.open} 
         onClose={() => setMapModal(prev => ({ ...prev, open: false }))} 
+        orderId={mapModal.orderId}
         origem={mapModal.origem} 
         destino={mapModal.destino} 
         motorista={mapModal.motorista}
@@ -3004,6 +3073,26 @@ export default function BatedeiraDashboard() {
                   value={acaiDescriptions.branco || ''}
                   onChange={e => setAcaiDescriptions({...acaiDescriptions, branco: e.target.value})}
                   placeholder="Ex: Açaí raro de polpa clara e suave, iguaria amazônica..."
+                  className="w-full border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 rounded-lg p-2 text-xs outline-none focus:border-purple-500"
+                />
+              </div>
+
+              {/* Açaí Congelado para Viagem */}
+              <div className="p-3 bg-zinc-50 dark:bg-zinc-950/60 rounded-xl border border-zinc-200 dark:border-zinc-800 space-y-2">
+                <div className="flex justify-between items-center">
+                  <label className="text-xs uppercase text-sky-700 dark:text-sky-300 font-extrabold flex items-center gap-1">
+                    <span>❄️</span> Açaí Congelado p/ Viagem (1L)
+                  </label>
+                  <div className="relative w-28">
+                    <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400 font-bold text-xs">R$</span>
+                    <input type="number" step="0.1" value={prices.congelado ?? 35} onChange={e => setPrices({...prices, congelado: Number(e.target.value)})} className="w-full border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 rounded-lg py-1.5 pl-8 pr-2 outline-none focus:ring-2 focus:ring-purple-500 font-black text-sm text-right"/>
+                  </div>
+                </div>
+                <input
+                  type="text"
+                  value={acaiDescriptions.congelado || ''}
+                  onChange={e => setAcaiDescriptions({...acaiDescriptions, congelado: e.target.value})}
+                  placeholder="Ex: Açaí puro congelado e lacrado para viagem..."
                   className="w-full border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 rounded-lg p-2 text-xs outline-none focus:border-purple-500"
                 />
               </div>

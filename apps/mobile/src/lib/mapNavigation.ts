@@ -14,6 +14,7 @@ export interface ResolvedMapPoint {
 }
 
 export interface ResolvedOrderMapData {
+  orderId?: string | null;
   origem: ResolvedMapPoint | null;
   destino: ResolvedMapPoint | null;
   motorista: ResolvedMapPoint | null;
@@ -380,6 +381,7 @@ export function resolveOrderMapModalData(
   const destinoUserId = isColeta ? null : (isRadar ? null : (destinoUser?.id || order?.clienteId || order?.buyerId || order?.destinoId || null));
 
   return {
+    orderId: order?.id ? String(order.id) : null,
     origem,
     destino,
     motorista,
