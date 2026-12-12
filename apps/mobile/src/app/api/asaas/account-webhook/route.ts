@@ -36,21 +36,26 @@ export async function POST(request: Request) {
     }
 
     const supabase = getSupabaseAdmin();
-    const { data: user } = await supabase
+    // R79 (AL-04): suporta subcontas compartilhadas (R47 — mesmo CPF/CNPJ com múltiplos perfis vinculados)
+    const { data: matchedUsers } = await supabase
       .from('users')
       .select('id')
-      .eq('asaas_account_id', accountId)
-      .maybeSingle();
+      .eq('asaas_account_id', accountId);
 
-    if (!user) {
+    const userIds = (matchedUsers || []).map((u: any) => String(u.id)).filter(Boolean);
+    if (userIds.length === 0) {
       console.warn(`[Asaas Account Webhook] ${event}: subconta sem usuário vinculado`);
       return NextResponse.json({ success: true, message: 'Conta de usuário não encontrada' });
     }
 
-    const result = await saveAccountStatus(user.id, detail, `webhook:${event}`);
-    console.log(`[Asaas Account Webhook] ${event} → status ${result.status || 'inalterado'}`);
+    let lastStatus: string | null = null;
+    for (const uid of userIds) {
+      const result = await saveAccountStatus(uid, detail, `webhook:${event}`);
+      if (result.status) lastStatus = result.status;
+    }
+    console.log(`[Asaas Account Webhook] ${event} → status ${lastStatus || 'inalterado'} (${userIds.length} conta(s))`);
 
-    return NextResponse.json({ success: true, status: result.status || 'UNCHANGED' });
+    return NextResponse.json({ success: true, status: lastStatus || 'UNCHANGED', updatedCount: userIds.length });
 
   } catch (error: any) {
     console.error('[Asaas Account Webhook] Erro ao processar evento:', error?.message);

@@ -36,6 +36,26 @@ export async function PATCH(request: Request, { params }: Props) {
       }
     }
 
+    // R79 (MD-05): valida faixa 0 < share_pct <= 1 e soma dos sócios ativos <= 100%
+    if (share_pct !== undefined) {
+      const pctNum = Number(share_pct);
+      if (!Number.isFinite(pctNum) || pctNum <= 0 || pctNum > 1) {
+        return NextResponse.json({ error: 'Percentual de participação deve estar entre 0,01% (0.0001) e 100% (1.0).' }, { status: 400 });
+      }
+      const { data: others } = await supabase
+        .from('profit_sharing_partners')
+        .select('share_pct')
+        .eq('active', true)
+        .neq('id', id);
+      const othersSum = (others || []).reduce((acc: number, p: any) => acc + Number(p.share_pct || 0), 0);
+      if (othersSum + pctNum > 1.0001) {
+        return NextResponse.json(
+          { error: `A soma das participações dos sócios ativos excederia 100% (atual dos demais: ${(othersSum * 100).toFixed(2)}%).` },
+          { status: 400 }
+        );
+      }
+    }
+
     const updatePayload: any = {};
     if (name !== undefined) updatePayload.name = name.trim();
     if (pix_key !== undefined) updatePayload.pix_key = pix_key.trim();

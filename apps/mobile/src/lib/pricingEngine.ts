@@ -270,18 +270,19 @@ export async function calculateOrderPricing(
     }
   }
 
-  // Divisão do frete entre subsídio da loja e cliente
-  const storeDeliveryFee = Number((deliveryTotal * (subsidyPct / 100)).toFixed(2));
+  // Divisão do frete entre subsídio da loja e cliente (R79 MD-04: clamp 0..100%)
+  const clampedSubsidyPct = Math.min(100, Math.max(0, Number(subsidyPct || 0)));
+  const storeDeliveryFee = Number((deliveryTotal * (clampedSubsidyPct / 100)).toFixed(2));
   const clientDeliveryFee = Math.max(0, Number((deliveryTotal - storeDeliveryFee).toFixed(2)));
 
-  // Taxa de venda e repasse do vendedor (descontando fatia do Asaas se aplicável)
+  // Taxa de venda e repasse do vendedor (R79 MD-04: conservação exata sem desvio de R$ 0,01)
   const platformSalesFee = Number((productsSubtotal * (platSalesFeePct / 100)).toFixed(2));
-  const rawSellerVal = productsSubtotal * (1 - platSalesFeePct / 100) - storeDeliveryFee - asaasFeeSeller;
+  const rawSellerVal = productsSubtotal - platformSalesFee - storeDeliveryFee - asaasFeeSeller;
   const netSellerPayout = Number(Math.max(0, rawSellerVal).toFixed(2));
 
-  // Taxa de entrega e repasse do motorista (descontando fatia do Asaas se aplicável)
+  // Taxa de entrega e repasse do motorista (R79 MD-04: conservação exata sem desvio de R$ 0,01)
   const platformDeliveryFee = Number((deliveryTotal * (platDeliveryFeePct / 100)).toFixed(2));
-  const rawDriverVal = deliveryTotal * (1 - platDeliveryFeePct / 100) - asaasFeeDriver;
+  const rawDriverVal = deliveryTotal - platformDeliveryFee - asaasFeeDriver;
   const netDriverPayout = Number(Math.max(0, rawDriverVal).toFixed(2));
 
   // Total final cobrado do comprador

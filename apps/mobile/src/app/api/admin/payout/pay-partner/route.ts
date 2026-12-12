@@ -5,6 +5,7 @@ import { getPartnerAvailableBalance } from '@/lib/partnerBalance';
 import { processWithdrawalApproval } from '@/lib/withdrawalApproval';
 import { settlePendingOrdersForPartner } from '@/lib/orderSettlements';
 import { logAdminAction } from '@/lib/adminAudit';
+import { getAccountGroup } from '@/lib/accountGroup';
 
 export const dynamic = 'force-dynamic';
 
@@ -82,11 +83,13 @@ export async function POST(request: Request) {
       }, { status: 400 });
     }
 
-    // 2. Não abrir um segundo saque se já existir um em andamento
+    // 2. R79 (AL-09): checa saques abertos em TODO o grupo de contas vinculadas (mesmo CPF/CNPJ — R47)
+    const accountGroup = await getAccountGroup(partnerId);
+    const groupPartnerIds = accountGroup.memberIds.length > 0 ? accountGroup.memberIds : [partnerId];
     const { data: openRows, error: openErr } = await supabase
       .from('withdrawal_requests')
       .select('id, status')
-      .eq('partner_id', partnerId)
+      .in('partner_id', groupPartnerIds)
       .in('status', ['PENDENTE', 'APROVADO', 'PROCESSING'])
       .limit(1);
 
@@ -96,7 +99,7 @@ export async function POST(request: Request) {
     }
     if (openRows && openRows.length > 0) {
       return NextResponse.json({
-        error: `Este parceiro já tem um saque em andamento (${openRows[0].status}). Conclua-o na aba de Saques antes de pagar de novo.`,
+        error: `Este parceiro (ou conta vinculada) já tem um saque em andamento (${openRows[0].status}). Conclua-o na aba de Saques antes de pagar de novo.`,
         code: 'OPEN_WITHDRAWAL_EXISTS',
         withdrawalId: openRows[0].id
       }, { status: 409 });
@@ -113,11 +116,12 @@ export async function POST(request: Request) {
     // O saque usa só o saldo da subconta; os pedidos são controlados pelos repasses (settlements)
     const eligibleOrders: string[] = [];
 
-    // 4. Solicitação de saque
+    // 4. Solicitação de saque (com account_group_id gravado para trava única R47)
     const { data: withdrawal, error: createErr } = await supabase
       .from('withdrawal_requests')
       .insert({
         partner_id: partnerId,
+        account_group_id: accountGroup.ownerId,
         role: payoutRole,
         requested_amount: amountToPay,
         order_ids: eligibleOrders,

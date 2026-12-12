@@ -1,7 +1,7 @@
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
 import { validateAndFormatPixKey } from '@/lib/asaasTransferHelpers';
 import { logAdminAction } from '@/lib/adminAudit';
-import { getAsaasBaseUrl } from '@/lib/asaasConfig';
+import { getAsaasApiKey, getAsaasBaseUrl } from '@/lib/asaasConfig';
 import { settlePendingOrdersForPartner } from '@/lib/orderSettlements';
 import { getPartnerAvailableBalance } from '@/lib/partnerBalance';
 import { getAccountGroup } from '@/lib/accountGroup';
@@ -272,9 +272,14 @@ export async function reconcileWithdrawal(requestId: string): Promise<ProcessApp
     return { success: row.status === 'PAGO', status: row.status, transferId: row.asaas_transfer_id || undefined };
   }
 
-  const subKey = await getSubaccountKey(row.partner_id);
+  const isAffiliateWithdrawal = String(row.role || '').toLowerCase() === 'afiliado';
+  const subKey = isAffiliateWithdrawal ? await getAsaasApiKey() : await getSubaccountKey(row.partner_id);
   if (!subKey) {
-    return { success: false, status: 'PROCESSING', error: 'Sem chave da subconta para confirmar o Pix' };
+    return {
+      success: false,
+      status: 'PROCESSING',
+      error: isAffiliateWithdrawal ? 'Chave da conta Master indisponível para confirmar o Pix' : 'Sem chave da subconta para confirmar o Pix'
+    };
   }
   const subBaseUrl = getAsaasBaseUrl(subKey);
 
@@ -375,6 +380,157 @@ export async function processWithdrawalApproval(
   if (!partnerUser) {
     await failRequest(requestId, 'Usuário parceiro não encontrado no banco de dados.', actorId);
     return { success: false, status: 'FALHOU', error: 'Parceiro não encontrado.' };
+  }
+
+  // R79 (AL-09): bloqueia saque se conta foi suspensa/bloqueada após solicitar o saque
+  const partnerModStatus = String(partnerUser.status || '').toLowerCase();
+  if (['blocked', 'bloqueado', 'suspended', 'suspenso'].includes(partnerModStatus)) {
+    const failMsg = 'Conta do parceiro está bloqueada ou suspensa. Saque interrompido.';
+    await failRequest(requestId, failMsg, actorId);
+    return { success: false, status: 'FALHOU', error: failMsg };
+  }
+
+  const isAffiliateRequest = String(requestRow.role || '').toLowerCase() === 'afiliado';
+
+  // R79 (CR-04): Saque de AFILIADO sai da Conta Master usando a chave Pix do afiliado (pix_key_used / partner_affiliates.pix_key),
+  // NUNCA da subconta operacional de loja/motoboy!
+  if (isAffiliateRequest) {
+    const { data: affRow } = await adminSupabase
+      .from('partner_affiliates')
+      .select('id, status, total_earned, total_withdrawn, pix_key, pix_key_type')
+      .eq('user_id', requestRow.partner_id)
+      .maybeSingle();
+
+    if (!affRow || affRow.status !== 'active') {
+      const failMsg = 'Conta de afiliado não encontrada ou inativa.';
+      await failRequest(requestId, failMsg, actorId);
+      return { success: false, status: 'FALHOU', error: failMsg };
+    }
+
+    const masterApiKey = await getAsaasApiKey();
+    if (!masterApiKey) {
+      const failMsg = 'ASAAS_API_KEY da Conta Master indisponível para pagar saque de afiliado.';
+      await failRequest(requestId, failMsg, actorId);
+      return { success: false, status: 'FALHOU', error: failMsg };
+    }
+    const masterBaseUrl = getAsaasBaseUrl(masterApiKey);
+
+    // Idempotência na Conta Master
+    const priorAff = await findTransferByExternalRef(masterBaseUrl, masterApiKey, externalRef, requestRow.created_at);
+    if (!priorAff.ok) {
+      const failMsg = `Não foi possível verificar Pix anteriores na Conta Master (${priorAff.error}). Tente novamente.`;
+      await failRequest(requestId, failMsg, actorId);
+      return { success: false, status: 'FALHOU', error: failMsg };
+    }
+    if (priorAff.transfer) {
+      return applyPixState(requestRow, priorAff.transfer, actorId);
+    }
+
+    const availableAffiliate = Number(Math.max(0, Number(affRow.total_earned || 0) - Number(affRow.total_withdrawn || 0)).toFixed(2));
+    if (availableAffiliate <= 0) {
+      const failMsg = 'Afiliado sem saldo pendente de comissões disponível para saque.';
+      await failRequest(requestId, failMsg, actorId);
+      return { success: false, status: 'FALHOU', error: failMsg };
+    }
+
+    let masterBalance: number | null = null;
+    try {
+      const balRes = await fetch(`${masterBaseUrl}/finance/balance`, {
+        headers: { access_token: masterApiKey },
+        cache: 'no-store'
+      });
+      if (balRes.ok) {
+        const balData = await balRes.json();
+        if (typeof balData?.balance === 'number') masterBalance = Number(balData.balance);
+      }
+    } catch (_e) {}
+
+    if (masterBalance === null) {
+      const failMsg = 'Não foi possível consultar o saldo da Conta Master no Asaas. Tente novamente.';
+      await failRequest(requestId, failMsg, actorId);
+      return { success: false, status: 'FALHOU', error: failMsg };
+    }
+
+    const reqAmt = Number(requestRow.requested_amount || 0);
+    const grossAff = Number(Math.min(reqAmt > 0 ? reqAmt : availableAffiliate, availableAffiliate).toFixed(2));
+    if (grossAff <= 0 || masterBalance < grossAff) {
+      const failMsg = `Saldo da Conta Master (R$ ${masterBalance.toFixed(2)}) insuficiente para pagar comissão do afiliado (R$ ${grossAff.toFixed(2)}).`;
+      await failRequest(requestId, failMsg, actorId);
+      return { success: false, status: 'FALHOU', error: failMsg };
+    }
+
+    const rawAffKey = String(requestRow.pix_key_used || affRow.pix_key || partnerUser.pix_key || partnerUser.cpf_cnpj || '').trim();
+    const validatedAff = validateAndFormatPixKey(rawAffKey, affRow.pix_key_type || partnerUser.pix_key_type);
+    if (!validatedAff.valid || !validatedAff.formattedKey) {
+      const failMsg = `Chave Pix inválida no cadastro do afiliado: ${validatedAff.error || 'Não formatada'}`;
+      await failRequest(requestId, failMsg, actorId);
+      return { success: false, status: 'FALHOU', error: failMsg };
+    }
+
+    const partnerDocAff = String(partnerUser.cpf_cnpj || partnerUser.cpfCnpj || '').replace(/\D/g, '');
+    if (validatedAff.type === 'CPF' || validatedAff.type === 'CNPJ') {
+      if (partnerDocAff && validatedAff.formattedKey !== partnerDocAff) {
+        const failMsg = 'A chave Pix CPF/CNPJ do afiliado diverge do documento cadastrado.';
+        await failRequest(requestId, failMsg, actorId);
+        return { success: false, status: 'FALHOU', error: failMsg };
+      }
+    } else if (String(process.env.PIX_ALLOW_NON_DOCUMENT_KEYS || '').toLowerCase() !== 'true') {
+      const failMsg = 'O saque de afiliado requer chave Pix CPF/CNPJ de mesma titularidade.';
+      await failRequest(requestId, failMsg, actorId);
+      return { success: false, status: 'FALHOU', error: failMsg };
+    }
+
+    await adminSupabase
+      .from('withdrawal_requests')
+      .update({ requested_amount: grossAff, pix_key_used: validatedAff.formattedKey })
+      .eq('id', requestId);
+
+    let affPixRes: Response;
+    let affPixData: any = null;
+    try {
+      affPixRes = await fetch(`${masterBaseUrl}/transfers`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', access_token: masterApiKey },
+        body: JSON.stringify({
+          value: grossAff,
+          operationType: 'PIX',
+          pixAddressKey: validatedAff.formattedKey,
+          pixAddressKeyType: validatedAff.type,
+          description: `Comissão Afiliado AçaíFood #${requestId.substring(0, 8)}`,
+          externalReference: externalRef
+        })
+      });
+      affPixData = await affPixRes.json().catch(() => null);
+    } catch (netErr: any) {
+      const errMsg = netErr?.message || 'Erro de conexão com o Asaas (Conta Master)';
+      await adminSupabase
+        .from('withdrawal_requests')
+        .update({ status: 'PROCESSING', failure_reason: `A confirmar no Asaas: ${errMsg}` })
+        .eq('id', requestId);
+      return { success: false, status: 'PROCESSING', error: `${errMsg}. O saque fica em processamento até o Asaas confirmar.` };
+    }
+
+    if (!affPixRes.ok || !affPixData?.id) {
+      const errMsg = describeAsaasError(affPixData, affPixRes.status);
+      await failRequest(requestId, `Erro Asaas Master (Afiliado): ${errMsg}`, actorId);
+      return { success: false, status: 'FALHOU', error: `Falha na Conta Master Asaas: ${errMsg}` };
+    }
+
+    const affState = await applyPixState(requestRow, affPixData, actorId);
+    return {
+      ...affState,
+      amount: grossAff,
+      netAmount: grossAff,
+      pixFee: 0,
+      pixKeyUsed: validatedAff.formattedKey
+    };
+  }
+
+  // R79 (AL-09): parceiro comum precisa continuar com subconta Asaas APPROVED na hora do pagamento
+  if (String(partnerUser.asaas_account_status || '').toUpperCase() !== 'APPROVED') {
+    const failMsg = `Subconta Asaas do parceiro não está aprovada (status atual: ${partnerUser.asaas_account_status || 'PENDENTE'}).`;
+    await failRequest(requestId, failMsg, actorId);
+    return { success: false, status: 'FALHOU', error: failMsg };
   }
 
   // 2.1 R47: conta vinculada a outra subconta só saca com autorização da conta principal

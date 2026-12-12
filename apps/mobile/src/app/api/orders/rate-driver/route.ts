@@ -26,7 +26,7 @@ export async function POST(request: Request) {
 
     const adminSupabase = getSupabaseAdmin();
     const callerId = auth.user?.id || auth.profile?.id;
-    const isAdmin = auth.source === 'internal_secret' || auth.source === 'cron_secret' || String(auth.profile?.role || '').toLowerCase() === 'admin' || auth.profile?.is_admin === true;
+    const isAdmin = auth.source === 'internal_secret' || String(auth.profile?.role || '').toLowerCase() === 'admin' || auth.profile?.is_admin === true;
 
     // Buscar pedido
     const { data: order, error: fetchErr } = await adminSupabase

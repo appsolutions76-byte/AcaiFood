@@ -117,7 +117,7 @@ export async function POST(request: Request) {
     }
 
     // 2. Determinar o comprador estritamente a partir do JWT autenticado
-    const validBuyerId = (auth.source === 'internal_secret' || auth.source === 'cron_secret')
+    const validBuyerId = auth.source === 'internal_secret'
       ? (body.buyerId || auth.user?.id)
       : auth.user?.id;
 
@@ -216,17 +216,19 @@ export async function POST(request: Request) {
 
       // Calcular precificação e regras de frete (Fixo vs KM) antes de persistir no banco
       const { calculateOrderPricing } = await import('@/lib/pricingEngine');
+      // R79 (MD-06): para B2C/B2B usa a cidade da LOJA/origem primeiro (consistente com admin/settlements);
+      // para COLETA ou sem loja, usa a cidade do comprador.
       let orderCity: string | null = null;
-      if (validBuyerId) {
-        const { data: uBuyer } = await supabase.from('users').select('cidade').eq('id', validBuyerId).maybeSingle();
-        if (uBuyer?.cidade) orderCity = uBuyer.cidade;
-      }
-      if (!orderCity && sellerStorefrontId) {
+      if (sellerStorefrontId) {
         const { data: sf } = await supabase.from('storefronts').select('partner_id').eq('id', sellerStorefrontId).maybeSingle();
         if (sf?.partner_id) {
           const { data: uPartner } = await supabase.from('users').select('cidade').eq('id', sf.partner_id).maybeSingle();
           if (uPartner?.cidade) orderCity = uPartner.cidade;
         }
+      }
+      if (!orderCity && validBuyerId) {
+        const { data: uBuyer } = await supabase.from('users').select('cidade').eq('id', validBuyerId).maybeSingle();
+        if (uBuyer?.cidade) orderCity = uBuyer.cidade;
       }
 
       const prePricing = await calculateOrderPricing({
@@ -487,8 +489,20 @@ export async function POST(request: Request) {
       if (existingPayRes.ok) {
         const existingPayData = await existingPayRes.json();
         if (existingPayData && existingPayData.data && existingPayData.data.length > 0) {
-          const existingPayment = existingPayData.data[0];
-          if (existingPayment.status !== 'CANCELLED' && existingPayment.status !== 'REFUNDED') {
+          const existingPayment = existingPayData.data.find(
+            (p: any) => !['CANCELLED', 'REFUNDED', 'DELETED', 'OVERDUE'].includes(String(p?.status || '').toUpperCase())
+          );
+          if (existingPayment) {
+            // R79 (AL-07): garante persistência de asaas_payment_id e pricing_snapshot (paymentModel/issuerPartnerId)
+            // mesmo se a primeira tentativa salvou a cobrança no Asaas mas deu timeout ao gravar no Supabase.
+            try {
+              await supabase.from('orders').update({
+                asaas_payment_id: existingPayment.id,
+                asaas_charge_status: existingPayment.status,
+                pricing_snapshot: pricingSnapshot
+              }).eq('id', order.id);
+            } catch (_persistErr) {}
+
             const qrRes = await fetch(`${ASAAS_URL}/payments/${existingPayment.id}/pixQrCode`, {
               headers: { 'access_token': ASAAS_API_KEY }
             });

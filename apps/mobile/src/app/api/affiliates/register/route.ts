@@ -124,7 +124,8 @@ export async function POST(request: Request) {
     const existingNotes = String(affiliate.notes || '');
     const updatedNotes = existingNotes ? `${existingNotes} | ${termStamp}` : termStamp;
 
-    const { error: affUpdateErr } = await supabase
+    // R79 (MD-05): consumo atômico do invite_token com .select('id') para impedir duas contas concorrentes no mesmo convite
+    const { data: claimedAff, error: affUpdateErr } = await supabase
       .from('partner_affiliates')
       .update({
         user_id: authUserId,
@@ -135,11 +136,17 @@ export async function POST(request: Request) {
         notes: updatedNotes,
       })
       .eq('id', affiliate.id)
-      .eq('invite_token', token.trim());
+      .eq('invite_token', token.trim())
+      .select('id');
 
-    if (affUpdateErr) {
-      console.error('[Affiliate Register] Erro ao vincular parceiro afiliado:', affUpdateErr);
-      return NextResponse.json({ error: `Erro ao vincular parceiro: ${affUpdateErr.message}` }, { status: 500 });
+    if (affUpdateErr || !claimedAff || claimedAff.length === 0) {
+      console.error('[Affiliate Register] Erro ou convite já consumido concorrentemente:', affUpdateErr);
+      try { await supabase.auth.admin.deleteUser(authUserId); } catch (_cleanupErr) {}
+      try { await supabase.from('users').delete().eq('id', authUserId); } catch (_cleanupErr2) {}
+      return NextResponse.json(
+        { error: affUpdateErr ? `Erro ao vincular parceiro: ${affUpdateErr.message}` : 'Este convite já foi utilizado por outro cadastro.' },
+        { status: affUpdateErr ? 500 : 409 }
+      );
     }
 
     // 5. Best-effort em terms_acceptances

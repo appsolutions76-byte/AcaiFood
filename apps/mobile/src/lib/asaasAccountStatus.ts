@@ -103,7 +103,8 @@ export async function saveAccountStatus(
         .maybeSingle();
 
       const role = String(u?.role || '').toLowerCase();
-      if (['loja', 'motorista', 'fornecedor', 'partner'].includes(role) && (u?.is_online || u?.status === 'active')) {
+      const partnerRoles = ['loja', 'motorista', 'fornecedor', 'partner', 'courier', 'supplier', 'batedeira', 'motoboy', 'caminhao', 'driver'];
+      if (partnerRoles.includes(role) && (u?.is_online || u?.status === 'active')) {
         await supabase
           .from('users')
           .update({ is_online: false, status: 'paused' })

@@ -120,7 +120,7 @@ export async function GET(request: Request) {
     // Obter dados do usuário para papel e cidade
     const { data: user } = await supabase
       .from('users')
-      .select('id, name, role, cidade, cpf_cnpj, asaas_wallet_id, asaas_account_id, status')
+      .select('id, name, role, cidade, cpf_cnpj, asaas_wallet_id, asaas_account_id, asaas_account_status, activation_paid_at, status')
       .eq('id', userId)
       .maybeSingle();
 
@@ -142,8 +142,8 @@ export async function GET(request: Request) {
 
     let userActivationStatus: any = null;
     if (user) {
-      // R66: grátis = vaga gravada OU ainda há vaga na categoria/cidade (quota.isFree)
-      let isPaid = Boolean(user.asaas_wallet_id || user.asaas_account_id || quota.isFree);
+      // R66 + R79 (MD-06): grátis = vaga gravada/disponível OU ativação já paga anteriormente (activation_paid_at)
+      let isPaid = Boolean(user.asaas_wallet_id || user.asaas_account_id || user.activation_paid_at || quota.isFree);
 
       const ASAAS_API_KEY = await getAsaasApiKey();
       const ASAAS_URL = getAsaasBaseUrl(ASAAS_API_KEY);
@@ -179,9 +179,13 @@ export async function GET(request: Request) {
             });
             if (hasValidPaid) {
               isPaid = true;
+              // R79 (AL-02): respeita trava R62 — só ativa users.status se a subconta Asaas já estiver APPROVED
+              const isApprovedAccount = String(user.asaas_account_status || '').toUpperCase() === 'APPROVED';
+              const updatePayload: Record<string, any> = { activation_paid_at: new Date().toISOString() };
+              if (isApprovedAccount) updatePayload.status = 'active';
               await supabase
                 .from('users')
-                .update({ status: 'active', activation_paid_at: new Date().toISOString() })
+                .update(updatePayload)
                 .eq('id', userId);
             }
           }
@@ -387,7 +391,7 @@ export async function POST(request: Request) {
 
     const { data: user } = await supabase
       .from('users')
-      .select('id, name, email, cpf_cnpj, phone, telefone, role, cidade, status, asaas_wallet_id, asaas_account_id')
+      .select('id, name, email, cpf_cnpj, phone, telefone, role, cidade, status, asaas_wallet_id, asaas_account_id, asaas_account_status, activation_paid_at')
       .eq('id', userId)
       .maybeSingle();
 
@@ -432,10 +436,13 @@ export async function POST(request: Request) {
             .is('founder_slot_granted_at', null);
         } catch (_grantErr) {}
       }
-      await supabase
-        .from('users')
-        .update({ status: 'active' })
-        .eq('id', userId);
+      // R79 (AL-02): nunca burla trava R62 — só marca status = 'active' se subconta Asaas já estiver APPROVED
+      if (String(user?.asaas_account_status || '').toUpperCase() === 'APPROVED') {
+        await supabase
+          .from('users')
+          .update({ status: 'active' })
+          .eq('id', userId);
+      }
 
       return NextResponse.json({
         success: true,

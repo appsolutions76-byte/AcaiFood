@@ -43,7 +43,8 @@ export async function POST(
 
     const nowIso = new Date().toISOString();
 
-    const { error: updErr } = await adminSupabase
+    // R79 (MD-04): guarda atômica no UPDATE para impedir TOCTOU com approve/sweep (nunca sobrescreve PROCESSING/PAGO)
+    const { data: updatedRows, error: updErr } = await adminSupabase
       .from('withdrawal_requests')
       .update({
         status: 'REJEITADO',
@@ -51,11 +52,19 @@ export async function POST(
         reviewed_by: admin.id,
         reviewed_at: nowIso
       })
-      .eq('id', id);
+      .eq('id', id)
+      .in('status', ['PENDENTE', 'FALHOU', 'APROVADO'])
+      .select('id');
 
     if (updErr) {
       console.error('Erro ao rejeitar solicitação:', updErr);
       return NextResponse.json({ error: 'Erro ao atualizar o banco de dados.' }, { status: 500 });
+    }
+    if (!updatedRows || updatedRows.length === 0) {
+      return NextResponse.json(
+        { error: 'O saque mudou de status (ex.: já está em PROCESSING ou PAGO) e não pode mais ser rejeitado.' },
+        { status: 409 }
+      );
     }
 
     await logAdminAction({

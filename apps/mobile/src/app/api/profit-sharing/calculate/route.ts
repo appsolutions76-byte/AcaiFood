@@ -38,20 +38,29 @@ export async function POST(request: Request) {
     endDateObj.setUTCDate(endDateObj.getUTCDate() + 1);
     const endIso = endDateObj.toISOString();
 
-    // 2. Calcular taxas reais da plataforma e tarifa Asaas dos pedidos concluídos no período (fonte oficial: orderFinance)
-    const { data: orders, error: ordErr } = await supabase
-      .from('orders')
-      .select(ORDER_FINANCE_FIELDS)
-      .in('status', ['RECEIVED', 'COMPLETED'])
-      .or(`and(received_at.gte.${startIso},received_at.lt.${endIso}),and(received_at.is.null,created_at.gte.${startIso},created_at.lt.${endIso})`);
+    // 2. Calcular taxas reais da plataforma e tarifa Asaas dos pedidos concluídos no período (R79 MD-05: paginado para >1000 pedidos)
+    const deliveredStatuses = ['RECEIVED', 'COMPLETED', 'DELIVERED', 'entregue', 'concluido', 'CONCLUIDO', 'ARQUIVADO', 'arquivado'];
+    const orders: any[] = [];
+    for (let from = 0; ; from += 1000) {
+      const { data: batch, error: ordErr } = await supabase
+        .from('orders')
+        .select(ORDER_FINANCE_FIELDS)
+        .in('status', deliveredStatuses)
+        .or(`and(received_at.gte.${startIso},received_at.lt.${endIso}),and(received_at.is.null,created_at.gte.${startIso},created_at.lt.${endIso})`)
+        .order('created_at', { ascending: true })
+        .range(from, from + 999);
 
-    if (ordErr) {
-      return NextResponse.json({ error: `Erro ao consultar pedidos: ${ordErr.message}` }, { status: 500 });
+      if (ordErr) {
+        return NextResponse.json({ error: `Erro ao consultar pedidos: ${ordErr.message}` }, { status: 500 });
+      }
+      if (!batch || batch.length === 0) break;
+      orders.push(...batch);
+      if (batch.length < 1000) break;
     }
 
     let rawPlatformFees = 0;
     let rawAsaasFees = 0;
-    for (const o of orders || []) {
+    for (const o of orders) {
       const f = orderFinance(o);
       rawPlatformFees += f.comissaoVenda + f.comissaoFrete;
       rawAsaasFees += f.asaasPlataforma;
@@ -61,20 +70,24 @@ export async function POST(request: Request) {
     const activationFees = 0;
     const grossRevenue = r2(platformFees + activationFees);
 
-    // 3. Custos com afiliados no período (affiliate_commission_ledger)
+    // 3. Custos com afiliados no período (R79 MD-05: paginado)
     let affiliateCosts = 0;
     try {
-      const { data: ledger } = await supabase
-        .from('affiliate_commission_ledger')
-        .select('affiliate_amount')
-        .gte('credited_at', startIso)
-        .lt('credited_at', endIso);
+      let rawAff = 0;
+      for (let from = 0; ; from += 1000) {
+        const { data: ledger } = await supabase
+          .from('affiliate_commission_ledger')
+          .select('affiliate_amount')
+          .gte('credited_at', startIso)
+          .lt('credited_at', endIso)
+          .order('credited_at', { ascending: true })
+          .range(from, from + 999);
 
-      if (ledger) {
-        affiliateCosts = r2(
-          ledger.reduce((sum, l: any) => sum + Number(l.affiliate_amount || 0), 0)
-        );
+        if (!ledger || ledger.length === 0) break;
+        for (const l of ledger) rawAff += Number((l as any).affiliate_amount || 0);
+        if (ledger.length < 1000) break;
       }
+      affiliateCosts = r2(rawAff);
     } catch (_e) {
       affiliateCosts = 0;
     }

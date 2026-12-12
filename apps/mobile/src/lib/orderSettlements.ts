@@ -153,6 +153,29 @@ export async function executeSettlementTransfer(settlementId: string, ctxIn?: As
   const amount = Number(row.amount || 0);
   const attempts = Number(row.attempts || 0);
 
+  // R79 (AL-05 & AL-06): nunca transferir para pedido cancelado/estornado ou conciliado manualmente fora do Asaas
+  const { data: orderGuard } = await supabase
+    .from('orders')
+    .select('status, payment_reconciled_manually')
+    .eq('id', row.order_id)
+    .maybeSingle();
+
+  const orderStatusUpper = String(orderGuard?.status || '').toUpperCase();
+  if (['CANCELLED', 'CANCELADO', 'REFUNDED'].includes(orderStatusUpper)) {
+    await supabase
+      .from('settlements')
+      .update({ status: 'CANCELLED', last_error: `Pedido ${orderStatusUpper} — repasse cancelado`, updated_at: new Date().toISOString() })
+      .eq('id', settlementId);
+    return { settlementId, status: 'SKIPPED', error: `Pedido ${orderStatusUpper}` };
+  }
+  if (orderGuard?.payment_reconciled_manually === true) {
+    await supabase
+      .from('settlements')
+      .update({ status: 'CANCELLED', last_error: 'Pagamento conciliado manualmente fora do Asaas — repasse deve ser manual', updated_at: new Date().toISOString() })
+      .eq('id', settlementId);
+    return { settlementId, status: 'SKIPPED', error: 'Pedido conciliado manualmente fora do Asaas' };
+  }
+
   // Modelo novo: a loja recebeu venda + frete no próprio pagamento. A linha "seller" criada pelo
   // gatilho do banco não é um repasse: fecha sem transferir (evita transferência da loja para ela mesma).
   if (role === 'seller' && (await isSellerSplitOrder(row.order_id))) {
@@ -437,7 +460,7 @@ export async function settleOrderPayouts(orderId: string): Promise<SettleOrderRe
 
     const { data: order, error: oErr } = await supabase
       .from('orders')
-      .select('id, status, seller_storefront_id, driver_id, self_delivery, seller_payout_amount, driver_payout_amount, pricing_snapshot, payout_seller_done, payout_driver_done')
+      .select('id, status, payment_reconciled_manually, seller_storefront_id, driver_id, self_delivery, seller_payout_amount, driver_payout_amount, pricing_snapshot, payout_seller_done, payout_driver_done')
       .eq('id', orderId)
       .maybeSingle();
 
@@ -445,6 +468,11 @@ export async function settleOrderPayouts(orderId: string): Promise<SettleOrderRe
 
     if (!DELIVERED_STATUSES.includes(String(order.status || '').trim())) {
       return result; // Ainda não entregue: repasse só após o PIN de entrega
+    }
+
+    // R79 (AL-06): pagamento conciliado manualmente fora do Asaas não gera transferência automática no Asaas
+    if ((order as any).payment_reconciled_manually === true) {
+      return result;
     }
 
     // Modelo novo: a loja já recebeu venda + frete na própria subconta no pagamento.
@@ -605,14 +633,24 @@ export async function syncAndProcessPendingSettlements(): Promise<{ processed: n
 
   const { data: queued } = await supabase
     .from('settlements')
-    .select('id')
+    .select('id, order_id')
     .in('status', ['PENDING', 'FAILED', 'WAITING_ACCOUNT'])
     .lt('attempts', MAX_ATTEMPTS)
     .order('created_at', { ascending: true })
     .limit(50);
 
+  const cronSettledOrderIds = new Set<string>();
   for (const s of queued || []) {
-    results.push(await executeSettlementTransfer(s.id, ctx));
+    const r = await executeSettlementTransfer(s.id, ctx);
+    results.push(r);
+    if (r.status === 'DONE' && s.order_id) cronSettledOrderIds.add(String(s.order_id));
+  }
+
+  // R79 (AL-08): garante crédito de comissão de afiliados (idempotente) também para pedidos liquidados pelo cron
+  for (const oid of cronSettledOrderIds) {
+    try {
+      await creditAffiliateCommission(oid, supabase);
+    } catch (_affErr) {}
   }
 
   const { data: processing } = await supabase

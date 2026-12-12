@@ -68,12 +68,21 @@ export async function POST(request: Request) {
     const nowIso = new Date().toISOString();
     const today = nowIso.slice(0, 10);
 
+    // R79 (MD-05): valida faixa 0..1 de commission_pct (evita digitar 1.5 achando que é 1,5% e pagar 150%)
+    const parsedCommissionPct = Number(commission_pct) || 0;
+    if (!Number.isFinite(parsedCommissionPct) || parsedCommissionPct < 0 || parsedCommissionPct > 1) {
+      return NextResponse.json(
+        { error: 'commission_pct deve estar entre 0 e 1 (ex.: 0.015 para 1,5%).' },
+        { status: 400 }
+      );
+    }
+
     const updatePayload: any = {
       status: 'active',
-      bonus_per_store: Number(bonus_per_store) || 0,
-      bonus_per_client: Number(bonus_per_client) || 0,
-      commission_pct: Number(commission_pct) || 0,
-      commission_months: Number(commission_months) || 6,
+      bonus_per_store: Math.max(0, Number(bonus_per_store) || 0),
+      bonus_per_client: Math.max(0, Number(bonus_per_client) || 0),
+      commission_pct: parsedCommissionPct,
+      commission_months: Math.max(1, Number(commission_months) || 6),
       commission_start: today,
       withdrawal_mode: withdrawal_mode === 'auto' ? 'auto' : 'manual',
       activated_at: nowIso,

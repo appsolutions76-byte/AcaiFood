@@ -50,9 +50,16 @@ export async function checkSubaccountCostGate(params: {
   // 1. Tenta reservar uma vaga gratuita (atômico no banco)
   const { data: reservedOk, error: reserveErr } = await supabase.rpc('reserve_founder_slot', { p_user_id: userId });
   if (reserveErr) {
-    // Banco ainda sem a migration R66: não bloqueia o cadastro
-    console.warn('[SubaccountCostGate] reserve_founder_slot indisponível:', reserveErr.message);
-    return { allowed: true, reserved: false, reason: 'gate_unavailable' };
+    // R79 (MD-06): fail-closed em caso de erro da RPC para evitar abertura gratuita indevida (R$ 12,90)
+    console.error('[SubaccountCostGate] Falha em reserve_founder_slot:', reserveErr.message);
+    if (!isAdminCaller) {
+      return {
+        allowed: false,
+        reserved: false,
+        reason: 'gate_unavailable',
+        message: 'Não foi possível validar sua cota de ativação agora. Tente novamente em instantes.'
+      };
+    }
   }
   if (reservedOk === true) {
     return { allowed: true, reserved: true, reason: 'free_slot' };

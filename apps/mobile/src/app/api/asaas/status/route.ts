@@ -36,7 +36,7 @@ export async function GET(request: Request) {
     }
 
     const callerId = auth.user?.id || auth.profile?.id;
-    const isAdmin = auth.source === 'internal_secret' || auth.source === 'cron_secret' || String(auth.profile?.role || '').toLowerCase() === 'admin' || auth.profile?.is_admin === true;
+    const isAdmin = auth.source === 'internal_secret' || String(auth.profile?.role || '').toLowerCase() === 'admin' || auth.profile?.is_admin === true;
 
     // Conta que emitiu a cobrança do pedido: conta raiz (modelo antigo) ou subconta da loja
     let ctxOrder: any = null;

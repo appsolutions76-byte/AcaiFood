@@ -348,8 +348,14 @@ export async function POST(request: Request) {
                   requested_by: adminUser?.id || null
                 });
               } else {
-                console.warn("Aviso ao solicitar estorno Asaas:", refundErrMsg);
-                asaasRefundMessage = `Aviso Asaas: ${refundErrMsg}`;
+                // R79 (AL-06): cobrança paga cujo estorno falhou NO ASAAS — NÃO cancela pedido nem libera reserva da loja!
+                console.error('[Reconcile Payment] Falha ao estornar cobrança paga no Asaas:', refundErrMsg);
+                await supabase.from('orders').update({ asaas_refund_status: 'REFUND_FAILED' }).eq('id', order.id);
+                return NextResponse.json({
+                  success: false,
+                  error: `Não foi possível estornar no Asaas: ${refundErrMsg || 'Erro desconhecido'}. O pedido NÃO foi cancelado para preservar a reserva da loja.`,
+                  asaasRefundStatus: 'REFUND_FAILED'
+                }, { status: 400 });
               }
             } else if (['PENDING', 'AWAITING_PAYMENT', 'AWAITING_RISK_ANALYSIS'].includes(chargeStatus)) {
               await fetch(`${ASAAS_URL}/payments/${order.asaas_payment_id}`, {

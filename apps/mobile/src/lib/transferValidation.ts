@@ -52,7 +52,7 @@ async function matchAppTransfer(transfer: any): Promise<{ ok: boolean; kind: str
   const value = round2(Number(transfer?.value || 0));
   const supabase = getSupabaseAdmin();
 
-  // Saque do parceiro
+  // Saque do parceiro ou afiliado
   if (ext.startsWith('WD_') && UUID_RE.test(ext.slice(3))) {
     const { data: row } = await supabase
       .from('withdrawal_requests')
@@ -60,14 +60,18 @@ async function matchAppTransfer(transfer: any): Promise<{ ok: boolean; kind: str
       .eq('id', ext.slice(3))
       .maybeSingle();
     if (!row) return { ok: false, kind: 'WITHDRAWAL', reason: 'Saque não encontrado no app' };
-    if (!['PROCESSING', 'PAGO'].includes(String(row.status || '').toUpperCase())) {
+    // R79 (MD-04): exige PROCESSING estritamente (não aceita PAGO para impedir replay)
+    if (String(row.status || '').toUpperCase() !== 'PROCESSING') {
       return { ok: false, kind: 'WITHDRAWAL', reason: `Saque no app está ${row.status}` };
     }
     if (value > round2(Number(row.requested_amount || 0)) + 0.01) {
       return { ok: false, kind: 'WITHDRAWAL', reason: `Valor R$ ${value.toFixed(2)} acima do solicitado` };
     }
-    const key = transfer?.bankAccount?.pixAddressKey;
-    if (key && row.pix_key_used) {
+    const key = transfer?.bankAccount?.pixAddressKey || transfer?.pixAddressKey;
+    if (row.pix_key_used) {
+      if (!key) {
+        return { ok: false, kind: 'WITHDRAWAL', reason: 'Transferência sem chave Pix informada para validação' };
+      }
       const same = digits(key) && digits(row.pix_key_used)
         ? digits(key) === digits(row.pix_key_used)
         : String(key).trim().toLowerCase() === String(row.pix_key_used).trim().toLowerCase();
@@ -78,18 +82,64 @@ async function matchAppTransfer(transfer: any): Promise<{ ok: boolean; kind: str
 
   // Cobertura da tarifa Pix de estorno
   if (ext.startsWith('REFUNDFEE_') && UUID_RE.test(ext.slice(10))) {
-    const { data: order } = await supabase.from('orders').select('id, pricing_snapshot').eq('id', ext.slice(10)).maybeSingle();
+    const { data: order } = await supabase
+      .from('orders')
+      .select('id, pricing_snapshot, seller_storefront_id')
+      .eq('id', ext.slice(10))
+      .maybeSingle();
     if (!order) return { ok: false, kind: 'REFUND_FEE', reason: 'Pedido do estorno não encontrado' };
     const cap = Number(order?.pricing_snapshot?.asaasPixFeeFixed ?? 0.99);
     if (value > round2(cap) + 0.01) return { ok: false, kind: 'REFUND_FEE', reason: `Valor acima da tarifa Pix do pedido (R$ ${cap.toFixed(2)})` };
+    // R79 (MD-04): se walletId destino vier no payload, confirma que pertence ao vendedor do pedido
+    const destWallet = String(transfer?.walletId || '').trim();
+    if (destWallet && order.seller_storefront_id) {
+      const { data: sf } = await supabase.from('storefronts').select('partner_id').eq('id', order.seller_storefront_id).maybeSingle();
+      if (sf?.partner_id) {
+        const { data: seller } = await supabase.from('users').select('asaas_wallet_id').eq('id', sf.partner_id).maybeSingle();
+        if (seller?.asaas_wallet_id && String(seller.asaas_wallet_id).trim() !== destWallet) {
+          return { ok: false, kind: 'REFUND_FEE', reason: 'Carteira destino não pertence à loja do pedido' };
+        }
+      }
+    }
     return { ok: true, kind: 'REFUND_FEE', reason: 'Cobertura da tarifa do estorno' };
+  }
+
+  // R79 (AL-08): Comissão automática de afiliado (AFF_<orderId>_<affId>_<userId>)
+  if (ext.startsWith('AFF_')) {
+    const parts = ext.slice(4).split('_');
+    const orderId = parts[0] || '';
+    const affId = parts[1] || '';
+    if (UUID_RE.test(orderId) && UUID_RE.test(affId)) {
+      const { data: entries } = await supabase
+        .from('affiliate_commission_ledger')
+        .select('affiliate_amount')
+        .eq('order_id', orderId)
+        .eq('affiliate_id', affId);
+      const expectedTotal = round2((entries || []).reduce((acc: number, e: any) => acc + Number(e.affiliate_amount || 0), 0));
+      if (expectedTotal <= 0) {
+        return { ok: false, kind: 'AFFILIATE_COMMISSION', reason: 'Comissão de afiliado não encontrada no ledger' };
+      }
+      if (value > expectedTotal + 0.01) {
+        return { ok: false, kind: 'AFFILIATE_COMMISSION', reason: `Valor R$ ${value.toFixed(2)} acima da comissão registrada (R$ ${expectedTotal.toFixed(2)})` };
+      }
+      const destWallet = String(transfer?.walletId || '').trim();
+      if (destWallet) {
+        const { data: aff } = await supabase.from('partner_affiliates').select('asaas_wallet_id, asaas_subaccount_id').eq('id', affId).maybeSingle();
+        const allowedWallets = [aff?.asaas_wallet_id, aff?.asaas_subaccount_id].filter(Boolean).map((w: any) => String(w).trim());
+        if (allowedWallets.length > 0 && !allowedWallets.includes(destWallet)) {
+          return { ok: false, kind: 'AFFILIATE_COMMISSION', reason: 'Carteira destino não pertence ao afiliado' };
+        }
+      }
+      return { ok: true, kind: 'AFFILIATE_COMMISSION', reason: 'Comissão automática de afiliado registrada no app' };
+    }
   }
 
   // Repasse Master → subconta (referência = id da linha em settlements)
   if (UUID_RE.test(ext)) {
     const { data: row } = await supabase.from('settlements').select('id, status, amount').eq('id', ext).maybeSingle();
     if (!row) return null;
-    if (!['PROCESSING', 'DONE', 'PENDING'].includes(String(row.status || '').toUpperCase())) {
+    // R79 (MD-04): exige PROCESSING estritamente (impede replay de linhas já DONE ou pendentes)
+    if (String(row.status || '').toUpperCase() !== 'PROCESSING') {
       return { ok: false, kind: 'SETTLEMENT', reason: `Repasse no app está ${row.status}` };
     }
     if (value > round2(Number(row.amount || 0)) + 0.01) {

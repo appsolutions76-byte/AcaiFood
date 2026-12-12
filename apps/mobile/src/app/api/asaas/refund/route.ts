@@ -45,7 +45,7 @@ export async function POST(request: Request) {
 
     const callerId = auth.user?.id || auth.profile?.id;
     const userRole = String(auth.profile?.role || '').toLowerCase();
-    const isAdmin = auth.source === 'internal_secret' || auth.source === 'cron_secret' || userRole === 'admin' || auth.profile?.is_admin === true;
+    const isAdmin = auth.source === 'internal_secret' || userRole === 'admin' || auth.profile?.is_admin === true;
 
     let asaasPaymentId = paymentId ? String(paymentId).trim() : '';
     if (asaasPaymentId && !ASAAS_PAY_ID_RE.test(asaasPaymentId)) {

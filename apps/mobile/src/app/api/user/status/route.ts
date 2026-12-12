@@ -18,7 +18,7 @@ export async function POST(request: Request) {
     }
 
     const callerId = auth.user?.id || auth.profile?.id;
-    const isAdmin = auth.source === 'internal_secret' || auth.source === 'cron_secret' || String(auth.profile?.role || '').toLowerCase() === 'admin' || auth.profile?.is_admin === true;
+    const isAdmin = auth.source === 'internal_secret' || String(auth.profile?.role || '').toLowerCase() === 'admin' || auth.profile?.is_admin === true;
 
     // Usuário comum só pode alterar o próprio status de disponibilidade
     if (!isAdmin && callerId !== userId) {

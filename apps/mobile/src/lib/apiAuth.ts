@@ -71,18 +71,20 @@ const BLOCKED_STATUSES = ['blocked', 'bloqueado', 'suspended', 'suspenso'];
 export async function authorizeRequest(
   request: Request,
   allowedRoles?: ('admin' | 'loja' | 'fornecedor' | 'motorista' | 'cliente' | 'afiliado')[],
-  options?: { allowBlocked?: boolean }
+  options?: { allowBlocked?: boolean; allowCron?: boolean }
 ): Promise<AuthResult> {
-  // 1. Validar tokens secretos de servidor (cron jobs e chamadas internas)
+  // 1. Validar tokens secretos de servidor (chamadas internas; cron_secret só quando explicitamente permitido — R79 AL-01)
   const internalSecret = process.env.INTERNAL_API_SECRET || '';
   const headerToken = request.headers.get('x-internal-secret');
   if (headerToken && internalSecret && safeEqual(headerToken, internalSecret)) {
     return { authorized: true, source: 'internal_secret' };
   }
 
-  const cronSecret = process.env.CRON_SECRET || '';
-  if (cronSecret && safeEqual(request.headers.get('authorization') || '', `Bearer ${cronSecret}`)) {
-    return { authorized: true, source: 'cron_secret' };
+  if (options?.allowCron) {
+    const cronSecret = process.env.CRON_SECRET || '';
+    if (cronSecret && safeEqual(request.headers.get('authorization') || '', `Bearer ${cronSecret}`)) {
+      return { authorized: true, source: 'cron_secret' };
+    }
   }
 
   // 2. Validar JWT do Supabase (ações iniciadas do frontend no browser)

@@ -18,6 +18,9 @@ export async function POST(request: Request) {
     if (!Array.isArray(orderIds) || orderIds.length === 0) {
       return NextResponse.json({ error: 'Lista de orderIds é obrigatória' }, { status: 400 });
     }
+    if (role !== 'seller' && role !== 'driver') {
+      return NextResponse.json({ error: 'Campo role inválido (use "seller" ou "driver").' }, { status: 400 });
+    }
 
     const supabase = getSupabaseAdmin();
     const payoutField = role === 'seller' ? 'payout_seller_done' : 'payout_driver_done';
@@ -67,10 +70,28 @@ export async function POST(request: Request) {
         .update({
           status: 'PAGO',
           failure_reason: null,
+          reviewed_by: adminId,
+          reviewed_at: nowIso,
           paid_at: nowIso
         })
         .in('status', ['PENDENTE', 'APROVADO'])
         .eq('partner_id', partnerId);
+
+      // R79 (MD-04): registra débito no partner_ledger e, se houver saque de afiliado, atualiza total_withdrawn
+      for (const w of withdrawalsBefore as Array<{ id: string; status: string; requested_amount: number }>) {
+        const amt = Number(w.requested_amount || 0);
+        if (amt > 0) {
+          try {
+            await supabase.from('partner_ledger').insert({
+              partner_id: partnerId,
+              type: 'SAQUE_MANUAL',
+              amount: -Math.abs(amt),
+              description: `Quitação manual pelo admin (mark-done) #${String(w.id).slice(0, 8)}`,
+              created_at: nowIso
+            });
+          } catch (_ledErr) {}
+        }
+      }
     }
 
     await logAdminAction({

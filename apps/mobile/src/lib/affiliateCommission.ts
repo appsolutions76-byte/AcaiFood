@@ -31,6 +31,8 @@ export async function creditAffiliateCommission(orderId: string, supabase: Supab
         seller_storefront_id,
         driver_id,
         products_subtotal,
+        delivery_fee_amount,
+        charged_amount,
         total_delivery_fee,
         total_amount,
         platform_sales_fee_amount,
@@ -40,7 +42,8 @@ export async function creditAffiliateCommission(orderId: string, supabase: Supab
         seller_amount,
         seller_payout_amount,
         driver_amount,
-        driver_payout_amount
+        driver_payout_amount,
+        pricing_snapshot
       `)
       .eq('id', orderId)
       .single();
@@ -154,6 +157,18 @@ export async function creditAffiliateCommission(orderId: string, supabase: Supab
         rules?.affiliate_defaults?.[affiliate.id]?.[participant.role] ||
         'platform_revenue';
 
+      // R79 (CR-05): prioriza os valores oficiais gravados em pricing_snapshot (motor de preços)
+      // e NUNCA confia nas colunas legadas infladas por trigger antigo (platform_sales_fee_amount / platform_delivery_fee_amount).
+      const snap: any = (order as any).pricing_snapshot && typeof (order as any).pricing_snapshot === 'object'
+        ? (order as any).pricing_snapshot
+        : {};
+      const snapSalesFee = snap.platformSalesFee !== undefined && snap.platformSalesFee !== null && Number.isFinite(Number(snap.platformSalesFee))
+        ? Number(snap.platformSalesFee)
+        : null;
+      const snapDeliveryFee = snap.platformDeliveryFee !== undefined && snap.platformDeliveryFee !== null && Number.isFinite(Number(snap.platformDeliveryFee))
+        ? Number(snap.platformDeliveryFee)
+        : null;
+
       let calculationBase = 0;
 
       if (basis === 'net_revenue') {
@@ -162,39 +177,38 @@ export async function creditAffiliateCommission(orderId: string, supabase: Supab
           case 'SELLER':
           case 'SUPPLIER':
             calculationBase = Number(
-              order.seller_payout_amount ?? order.seller_amount ?? order.products_subtotal ?? 0
+              order.seller_payout_amount ?? snap.netSellerPayout ?? order.seller_amount ?? order.products_subtotal ?? 0
             );
             break;
           case 'COURIER':
             calculationBase = Number(
-              order.driver_payout_amount ?? order.driver_amount ?? order.total_delivery_fee ?? 0
+              order.driver_payout_amount ?? snap.netDriverPayout ?? order.driver_amount ?? (order as any).delivery_fee_amount ?? 0
             );
             break;
           case 'CLIENT':
             calculationBase = Number(
-              order.products_subtotal ?? order.total_amount ?? 0
+              order.products_subtotal ?? (order as any).charged_amount ?? order.total_amount ?? 0
             );
             break;
         }
       } else {
-        // Base: Receita da plataforma gerada pelo participante
+        // Base: Receita REAL da plataforma gerada pelo participante
         switch (participant.role) {
           case 'SELLER':
           case 'SUPPLIER':
-            calculationBase = Number(
-              order.platform_sales_fee_amount ?? order.platform_fee_amount ?? 0
-            );
+            calculationBase = snapSalesFee !== null
+              ? snapSalesFee
+              : Number(order.platform_fee_amount ?? 0);
             break;
           case 'COURIER':
-            calculationBase = Number(
-              order.platform_delivery_fee_amount ?? 0
-            );
+            calculationBase = snapDeliveryFee !== null
+              ? snapDeliveryFee
+              : 0;
             break;
           case 'CLIENT':
-            calculationBase = Number(
-              ((order.platform_sales_fee_amount ?? 0) + (order.platform_delivery_fee_amount ?? 0)) ||
-              (order.platform_fee_amount ?? 0)
-            );
+            calculationBase = (snapSalesFee !== null || snapDeliveryFee !== null)
+              ? Number(((snapSalesFee ?? 0) + (snapDeliveryFee ?? 0)).toFixed(2))
+              : Number(order.platform_fee_amount ?? 0);
             break;
         }
       }
@@ -315,7 +329,8 @@ export async function creditAffiliateCommission(orderId: string, supabase: Supab
               });
               if (trRes.ok) {
                 const trData = await trRes.json().catch(() => ({}));
-                transferOk = !trData?.status || isTransferDone(trData.status) || String(trData.status).toUpperCase() === 'PENDING';
+                // R79 (AL-08): só marca como pago/debitado quando o Asaas confirmar DONE/COMPLETED/CONFIRMED
+                transferOk = isTransferDone(trData?.status);
               }
             }
 

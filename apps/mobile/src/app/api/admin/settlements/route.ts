@@ -106,6 +106,13 @@ export async function POST(request: Request) {
     }
 
     if (action === 'approve_review') {
+      // R79 (MD-04): impede alterar repasse já concluído ou em processamento no Asaas
+      if (['DONE', 'PROCESSING'].includes(String(settlement.status || '').toUpperCase())) {
+        return NextResponse.json(
+          { error: `Repasse já está em ${settlement.status} e não pode ser reaberto pela revisão.` },
+          { status: 409 }
+        );
+      }
       // Buscar pedido para usar snapshot oficial congelado ou recalcular com a cidade real via pricingEngine
       const { data: order } = await supabase
         .from('orders')
@@ -160,15 +167,18 @@ export async function POST(request: Request) {
         }
       }
 
+      // R79 (MD-04): reseta attempts = 0 para que repasses FAILED que bateram MAX_ATTEMPTS voltem a rodar no cron
       const { error: updErr } = await supabase
         .from('settlements')
         .update({
           status: 'PENDING',
+          attempts: 0,
           amount: recalculatedAmount,
           last_error: reason ? `Aprovado manualmente pelo admin: ${reason}` : 'Aprovado manualmente da revisão',
           updated_at: new Date().toISOString()
         })
-        .eq('id', settlementId);
+        .eq('id', settlementId)
+        .not('status', 'in', '("DONE","PROCESSING")');
 
       if (updErr) throw updErr;
 
@@ -189,6 +199,13 @@ export async function POST(request: Request) {
       });
 
     } else if (action === 'cancel_settlement') {
+      // R79 (MD-04): impede cancelar repasse já concluído ou em processamento no Asaas
+      if (['DONE', 'PROCESSING'].includes(String(settlement.status || '').toUpperCase())) {
+        return NextResponse.json(
+          { error: `Repasse já está em ${settlement.status} e não pode ser cancelado.` },
+          { status: 409 }
+        );
+      }
       const { error: updErr } = await supabase
         .from('settlements')
         .update({
@@ -196,7 +213,8 @@ export async function POST(request: Request) {
           last_error: reason || 'Cancelado pelo administrador',
           updated_at: new Date().toISOString()
         })
-        .eq('id', settlementId);
+        .eq('id', settlementId)
+        .not('status', 'in', '("DONE","PROCESSING")');
 
       if (updErr) throw updErr;
 
