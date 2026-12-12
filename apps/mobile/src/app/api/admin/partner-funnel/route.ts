@@ -46,7 +46,7 @@ export async function GET(request: Request) {
     // 1. Buscar todos os parceiros cadastrados (excluindo clientes e administradores)
     const { data: users, error } = await supabase
       .from('users')
-      .select('id, name, email, phone, telefone, role, cidade, bairro, endereco, cpf_cnpj, status, is_online, asaas_account_id, asaas_wallet_id, asaas_account_status, asaas_account_status_detail, activation_paid_at, activation_payment_id, created_at')
+      .select('id, name, email, phone, telefone, role, cidade, bairro, endereco, cpf_cnpj, status, is_online, asaas_account_id, asaas_wallet_id, asaas_account_status, asaas_account_status_detail, activation_paid_at, created_at')
       .not('role', 'in', '("CLIENT","client","ADMIN","admin")')
       .order('created_at', { ascending: false });
 
