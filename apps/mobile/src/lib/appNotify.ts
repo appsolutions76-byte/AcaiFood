@@ -136,7 +136,7 @@ function stopTitleFlash() {
  * `key` identifica o pedido/corrida: o mesmo key não alerta de novo por 2 minutos,
  * então o Realtime e a checagem periódica podem chamar sem duplicar o aviso.
  */
-export function triggerAlert(kind: AlertKind, key: string, title: string, body: string) {
+export function triggerAlert(kind: AlertKind, key: string, title: string, body: string, opts?: { skipSystemNotification?: boolean }) {
   if (typeof window === 'undefined') return;
   const now = Date.now();
   const dedupeKey = `${kind}:${key}`;
@@ -163,6 +163,7 @@ export function triggerAlert(kind: AlertKind, key: string, title: string, body: 
   }, ms));
   emitAlert();
 
-  showSystemNotification(title, body, dedupeKey);
+  // R69: se o aviso veio por push, a notificação do sistema já foi mostrada pelo service worker
+  if (!opts?.skipSystemNotification) showSystemNotification(title, body, dedupeKey);
   startTitleFlash(title);
 }

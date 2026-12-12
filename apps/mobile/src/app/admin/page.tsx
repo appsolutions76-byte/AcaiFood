@@ -20,6 +20,7 @@ import { AsaasPartnerBadge } from "@/components/AsaasPartnerBadge";
 import { AppSolutionsBrandCard } from "@/components/AppSolutionsBrandCard";
 
 import { AdminMfaGuard } from "@/components/admin/AdminMfaGuard";
+import { AdminStuckOrdersAlert } from "@/components/admin/AdminStuckOrdersAlert";
 import { RefundInfo } from "@/components/RefundInfo";
 import { getOrderShortCode, matchesOrderCodeQuery } from "@/lib/orderCode";
 import dynamic from "next/dynamic";
@@ -2410,6 +2411,8 @@ function AdminDashboardContent() {
 
       <main className="p-4 sm:p-6 max-w-7xl mx-auto space-y-6">
         <RootBalanceBanner onOpen={() => setActiveTab('conta')} />
+        {/* R69: pedidos pagos sem aceite e corridas sem motoboy + avisos push do admin */}
+        <AdminStuckOrdersAlert />
         
         {activeTab === 'dashboard' && (
           <div className="space-y-6 animate-in fade-in zoom-in-95 duration-300 font-medium">
