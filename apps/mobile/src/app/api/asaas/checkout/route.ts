@@ -63,6 +63,37 @@ export async function POST(request: Request) {
     }
 
     const supabase = getSupabaseAdmin();
+
+    // R74: trava autoritativa no servidor quando o Admin pausar novos pedidos ou parar o app
+    const callerIsAdmin =
+      auth.source === 'internal_secret' ||
+      String(auth.profile?.role || '').toLowerCase() === 'admin';
+    if (!callerIsAdmin) {
+      try {
+        const { data: appCtrl } = await supabase
+          .from('app_control')
+          .select('app_mode, stop_message')
+          .eq('id', 1)
+          .maybeSingle();
+        const mode = String((appCtrl as any)?.app_mode || 'OPEN').toUpperCase();
+        if (mode === 'STOPPED' || mode === 'PAUSED_NEW_ORDERS') {
+          const fallbackMsg =
+            mode === 'STOPPED'
+              ? 'O AçaíFood está em manutenção rápida. Voltamos em instantes!'
+              : 'Novos pedidos estão temporariamente pausados para manutenção. Entregas em andamento continuam normalmente.';
+          return NextResponse.json(
+            {
+              error: (appCtrl as any)?.stop_message || fallbackMsg,
+              code: mode,
+            },
+            { status: 503 }
+          );
+        }
+      } catch (_ctrlErr) {
+        // Se a coluna ainda não existir antes da migration R74, segue normalmente
+      }
+    }
+
     let order: any = null;
 
     // 1. Se orderId foi passado e é válido, tentar buscar pedido existente

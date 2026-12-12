@@ -9,6 +9,7 @@ import { initAudioUnlock } from '@/lib/soundAlerts';
 import { triggerAlert, setRealtimeStatus } from '@/lib/appNotify';
 import { detectSignupOrigin, getStoredAffiliateRef } from '@/lib/signupOrigin';
 import { findOriginUserForOrder, isValidCoord } from '@/lib/mapNavigation';
+import { APP_BUILD_ID } from '@/lib/appVersion';
 
 // R37 (segurança): chaves/segredos que NUNCA podem ficar no estado do app, no
 // localStorage nem ser gravados em cities.rates. A chave do Asaas vive só na
@@ -4358,6 +4359,7 @@ export const useAppStore = create<AppState>()(
         }));
         return {
           ...rest,
+          _buildId: APP_BUILD_ID,
           clearPassword: undefined,
           rates: stripSecretKeys(rest.rates),
           cities: stripSecretsFromCities(rest.cities),
@@ -4376,6 +4378,16 @@ export const useAppStore = create<AppState>()(
           (state as any).rates = stripSecretKeys(state.rates);
           (state as any).cities = stripSecretsFromCities(state.cities);
 
+          // R74: quando o app abre numa versão nova de deploy, descarta cache antigo de
+          // orders/users mantendo o usuário 100% logado (sem precisar sair e entrar de novo).
+          const savedBuild = (state as any)._buildId;
+          const buildChanged = Boolean(savedBuild && savedBuild !== APP_BUILD_ID);
+          if (buildChanged) {
+            (state as any).orders = [];
+            (state as any).users = state.currentUser?.id ? { [state.currentUser.id]: state.currentUser } : {};
+            (state as any)._buildId = APP_BUILD_ID;
+          }
+
           if (state.currentUser && state.currentUser.id) {
             setTimeout(async () => {
               try {
@@ -4388,7 +4400,8 @@ export const useAppStore = create<AppState>()(
                 }
               } catch (_e) {}
               if (typeof state.setupRealtime === 'function') state.setupRealtime(state.currentUser!.id);
-              if (typeof state.fetchOrders === 'function') state.fetchOrders(state.currentUser!.id);
+              if (buildChanged && typeof state.fetchAllUsers === 'function') state.fetchAllUsers(true);
+              if (typeof state.fetchOrders === 'function') state.fetchOrders(state.currentUser!.id, buildChanged);
               if (typeof state.startAutoRefresh === 'function') state.startAutoRefresh();
               if (typeof state.fetchCities === 'function') state.fetchCities();
             }, 50);
@@ -4546,6 +4559,16 @@ if (typeof window !== 'undefined') {
       realtimeChannelUserKey = '';
       try { useAppStore.getState().startRealtime({ lite: catalogLite }); } catch (_e) {}
     }
+  });
+
+  // R74: quando o Admin ativa o modo STOP (manutenção geral), pausa Realtime e polling
+  // para zerar consumo de banco; ao reabrir, retoma tudo sem deslogar o usuário.
+  window.addEventListener('acaifood:app-stopped', () => {
+    putAppToSleep();
+  });
+  window.addEventListener('acaifood:app-resumed', () => {
+    wakeUpApp();
+    resetIdleTimer();
   });
 
   resetIdleTimer();

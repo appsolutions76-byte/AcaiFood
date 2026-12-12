@@ -4,6 +4,7 @@ import { ThemeProvider } from "@/components/ThemeProvider";
 import { TermsAcceptanceGate } from "@/components/TermsAcceptanceGate";
 import { ForcePasswordChangeGate } from "@/components/ForcePasswordChangeGate";
 import { ServiceWorkerRegister } from "@/components/ServiceWorkerRegister";
+import { AppLifecycleGate } from "@/components/AppLifecycleGate";
 
 export const viewport: Viewport = {
   themeColor: "#9333ea",
@@ -70,6 +71,7 @@ export default function RootLayout({
           <TermsAcceptanceGate />
           <ForcePasswordChangeGate />
           <ServiceWorkerRegister />
+          <AppLifecycleGate />
         </ThemeProvider>
       </body>
     </html>

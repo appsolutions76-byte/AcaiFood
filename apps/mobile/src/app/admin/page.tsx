@@ -22,6 +22,7 @@ import { AppSolutionsBrandCard } from "@/components/AppSolutionsBrandCard";
 
 import { AdminMfaGuard } from "@/components/admin/AdminMfaGuard";
 import { AdminStuckOrdersAlert } from "@/components/admin/AdminStuckOrdersAlert";
+import { AdminSystemControlCard } from "@/components/admin/AdminSystemControlCard";
 import { RefundInfo } from "@/components/RefundInfo";
 import { getOrderShortCode, matchesOrderCodeQuery } from "@/lib/orderCode";
 import dynamic from "next/dynamic";
@@ -2418,6 +2419,7 @@ function AdminDashboardContent() {
         
         {activeTab === 'dashboard' && (
           <div className="space-y-6 animate-in fade-in zoom-in-95 duration-300 font-medium">
+            <AdminSystemControlCard />
             {/* Seletor de Períodos e Botão Zerar */}
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 bg-white dark:bg-zinc-900 p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 shadow-sm">
               <div className="flex flex-col">
