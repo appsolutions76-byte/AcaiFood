@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
 import { authorizeRequest, unauthorizedResponse } from '@/lib/apiAuth';
-import { getAsaasApiKey, getAsaasBaseUrl } from '@/lib/asaasConfig';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,16 +31,12 @@ export async function GET(request: Request) {
       referralCounts[r.affiliate_id] = (referralCounts[r.affiliate_id] || 0) + 1;
     });
 
-    // 3. Opcional: Buscar saldo Asaas para os ativos com subconta
-    const apiKey = await getAsaasApiKey();
-    const asaasBalances: Record<string, number> = {};
-
     // Mapear dados agregados
     const enriched = (affiliates || []).map((aff: any) => {
       return {
         ...aff,
         referrals_count: referralCounts[aff.id] || 0,
-        asaas_balance: asaasBalances[aff.id] ?? (Number(aff.total_earned || 0) - Number(aff.total_withdrawn || 0)),
+        asaas_balance: Number((Number(aff.total_earned || 0) - Number(aff.total_withdrawn || 0)).toFixed(2)),
       };
     });
 

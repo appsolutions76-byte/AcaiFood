@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
 import { authorizeRequest, unauthorizedResponse } from '@/lib/apiAuth';
+import { logAdminAction } from '@/lib/adminAudit';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,6 +35,15 @@ export async function POST(request: Request, { params }: Props) {
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
+
+    await logAdminAction({
+      actorId: auth.profile?.id || auth.user?.id || null,
+      action: 'PROFIT_SHARING_PAYOUT_PAID',
+      targetType: 'PROFIT_SHARING_PAYOUT',
+      targetId: String(id),
+      afterState: { status: 'paid', pix_key_used: pix_key_used || null, receipt_note: receipt_note || null },
+      request,
+    });
 
     return NextResponse.json({ success: true, payout: updated });
   } catch (error: any) {

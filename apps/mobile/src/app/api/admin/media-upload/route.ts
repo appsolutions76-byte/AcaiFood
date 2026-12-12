@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
 import { authorizeRequest, unauthorizedResponse } from '@/lib/apiAuth';
+import { logAdminAction } from '@/lib/adminAudit';
 
 export const dynamic = 'force-dynamic';
 
@@ -127,6 +128,15 @@ export async function POST(request: Request) {
 
     const { data: { publicUrl } } = supabase.storage.from(BUCKET_NAME).getPublicUrl(fileName);
 
+    await logAdminAction({
+      actorId: auth.profile?.id || auth.user?.id || null,
+      action: 'ADMIN_MEDIA_UPLOADED',
+      targetType: 'STORAGE_MEDIA',
+      targetId: fileName,
+      afterState: { fileName: file.name, storagePath: fileName, mediaType: isVideo ? 'video' : 'image', size: file.size },
+      request,
+    });
+
     return NextResponse.json({
       success: true,
       url: publicUrl,
@@ -167,6 +177,15 @@ export async function DELETE(request: Request) {
         }
       }
 
+      await logAdminAction({
+        actorId: auth.profile?.id || auth.user?.id || null,
+        action: 'ADMIN_MEDIA_CLEARED_ALL',
+        targetType: 'STORAGE_MEDIA',
+        targetId: 'ads/*',
+        afterState: { removedCount: filesToRemove.length },
+        request,
+      });
+
       return NextResponse.json({
         success: true,
         message: `Todo o histórico de imagens e vídeos (${filesToRemove.length} mídias) foi limpo com sucesso!`,
@@ -184,6 +203,15 @@ export async function DELETE(request: Request) {
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
+
+    await logAdminAction({
+      actorId: auth.profile?.id || auth.user?.id || null,
+      action: 'ADMIN_MEDIA_DELETED',
+      targetType: 'STORAGE_MEDIA',
+      targetId: targetPaths[0] || 'ads',
+      afterState: { removedPaths: targetPaths },
+      request,
+    });
 
     return NextResponse.json({ success: true, message: 'Mídia removida com sucesso.' });
   } catch (error: any) {

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
 import { authorizeRequest, unauthorizedResponse } from '@/lib/apiAuth';
+import { logAdminAction } from '@/lib/adminAudit';
 import { AdItem, DEFAULT_ADS } from '@/app/api/ads/route';
 
 export const dynamic = 'force-dynamic';
@@ -127,6 +128,15 @@ export async function POST(request: Request) {
     }
 
     await saveAdsAdmin(supabase, ads);
+
+    await logAdminAction({
+      actorId: auth.profile?.id || auth.user?.id || null,
+      action: `ADMIN_AD_${String(action || 'UPDATE').toUpperCase()}`,
+      targetType: 'PLATFORM_AD',
+      targetId: String(adId || ad?.id || 'ads'),
+      afterState: { action, adId: adId || ad?.id || null, totalAds: ads.length },
+      request,
+    });
 
     return NextResponse.json({ success: true, ads });
   } catch (error: any) {

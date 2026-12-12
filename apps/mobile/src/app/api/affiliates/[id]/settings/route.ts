@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
 import { authorizeRequest, unauthorizedResponse } from '@/lib/apiAuth';
+import { logAdminAction } from '@/lib/adminAudit';
 
 export const dynamic = 'force-dynamic';
 
@@ -72,6 +73,15 @@ export async function PATCH(request: Request, { params }: Props) {
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
+
+    await logAdminAction({
+      actorId: auth.profile?.id || auth.user?.id || null,
+      action: 'AFFILIATE_SETTINGS_UPDATED',
+      targetType: 'PARTNER_AFFILIATE',
+      targetId: String(id),
+      afterState: updatePayload,
+      request,
+    });
 
     return NextResponse.json({ success: true, affiliate: updated });
   } catch (error: any) {

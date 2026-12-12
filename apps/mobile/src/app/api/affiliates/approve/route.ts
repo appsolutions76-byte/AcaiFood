@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
 import { authorizeRequest, unauthorizedResponse } from '@/lib/apiAuth';
 import { getAsaasApiKey, getAsaasBaseUrl } from '@/lib/asaasConfig';
+import { validateCpfCnpjDigits } from '@/lib/pix';
+import { logAdminAction } from '@/lib/adminAudit';
 
 export const dynamic = 'force-dynamic';
 
@@ -49,6 +51,16 @@ export async function POST(request: Request) {
         })
         .eq('id', affiliate_id);
 
+      await logAdminAction({
+        actorId: auth.user?.id || auth.profile?.id || null,
+        action: 'AFFILIATE_REJECTED',
+        targetType: 'PARTNER_AFFILIATE',
+        targetId: String(affiliate_id),
+        beforeState: { status: affiliate.status },
+        afterState: { status: 'revoked', notes: notes || 'Recusado pelo administrador' },
+        request,
+      });
+
       return NextResponse.json({ success: true, message: 'Afiliado recusado com sucesso.' });
     }
 
@@ -68,7 +80,8 @@ export async function POST(request: Request) {
       notes: notes || affiliate.notes,
     };
 
-    // Tentativa de criação de subconta Asaas se ainda não existir
+    // R75: vincula subconta Asaas existente pelo CPF/CNPJ validado sem inventar e-mail nem abrir subconta
+    // fora do fluxo KYC/mandato BaaS (evita custo indevido de R$ 12,90 e perda de apiKey em partner_secrets).
     let asaasSubaccountId = affiliate.asaas_subaccount_id;
     let asaasWalletId = affiliate.asaas_wallet_id;
 
@@ -76,42 +89,32 @@ export async function POST(request: Request) {
     const userObj = affiliate.users;
     const userCpfCnpj = userObj?.cpf_cnpj ? String(userObj.cpf_cnpj).replace(/\D/g, '') : null;
 
-    if (apiKey && !asaasSubaccountId && userCpfCnpj && (userCpfCnpj.length === 11 || userCpfCnpj.length === 14)) {
+    if (apiKey && !asaasSubaccountId && userCpfCnpj && validateCpfCnpjDigits(userCpfCnpj)) {
       try {
         const asaasUrl = getAsaasBaseUrl(apiKey);
-        const accountPayload = {
-          name: affiliate.name,
-          email: userObj?.email || `${affiliate.referral_code.toLowerCase()}@parceiro.acaifood.app.br`,
-          cpfCnpj: userCpfCnpj,
-          phone: affiliate.contact ? affiliate.contact.replace(/\D/g, '') : undefined,
-          companyType: userCpfCnpj.length === 14 ? 'LIMITED' : 'MEI',
-        };
-
-        const createRes = await fetch(`${asaasUrl}/accounts`, {
-          method: 'POST',
-          headers: {
-            access_token: apiKey,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify(accountPayload),
+        const searchRes = await fetch(`${asaasUrl}/accounts?cpfCnpj=${encodeURIComponent(userCpfCnpj)}`, {
+          headers: { access_token: apiKey, 'Content-Type': 'application/json' },
+          cache: 'no-store',
         });
+        if (searchRes.ok) {
+          const searchData = await searchRes.json().catch(() => ({}));
+          const existing = Array.isArray(searchData?.data) && searchData.data.length > 0 ? searchData.data[0] : null;
+          if (existing?.id) {
+            asaasSubaccountId = existing.id;
+            asaasWalletId = existing.walletId || null;
+            updatePayload.asaas_subaccount_id = asaasSubaccountId;
+            updatePayload.asaas_wallet_id = asaasWalletId;
 
-        const accountData = await createRes.json();
-        if (accountData?.id) {
-          asaasSubaccountId = accountData.id;
-          asaasWalletId = accountData.walletId || null;
-          updatePayload.asaas_subaccount_id = asaasSubaccountId;
-          updatePayload.asaas_wallet_id = asaasWalletId;
-
-          if (affiliate.user_id) {
-            await supabase.from('users').update({
-              asaas_account_id: asaasSubaccountId,
-              asaas_wallet_id: asaasWalletId,
-            }).eq('id', affiliate.user_id);
+            if (affiliate.user_id) {
+              await supabase.from('users').update({
+                asaas_account_id: asaasSubaccountId,
+                asaas_wallet_id: asaasWalletId,
+              }).eq('id', affiliate.user_id);
+            }
           }
         }
       } catch (asaasErr) {
-        console.warn('[Affiliate Approve] Falha ao criar subconta Asaas inicial (pode ser configurada depois):', asaasErr);
+        console.warn('[Affiliate Approve] Falha ao consultar subconta Asaas existente:', asaasErr);
       }
     }
 
@@ -124,6 +127,23 @@ export async function POST(request: Request) {
       console.error('[Affiliate Approve] Erro no update:', updateErr);
       return NextResponse.json({ error: updateErr.message }, { status: 500 });
     }
+
+    await logAdminAction({
+      actorId: auth.user?.id || auth.profile?.id || null,
+      action: 'AFFILIATE_APPROVED',
+      targetType: 'PARTNER_AFFILIATE',
+      targetId: String(affiliate_id),
+      beforeState: { status: affiliate.status },
+      afterState: {
+        status: 'active',
+        commission_pct: updatePayload.commission_pct,
+        commission_months: updatePayload.commission_months,
+        bonus_per_store: updatePayload.bonus_per_store,
+        bonus_per_client: updatePayload.bonus_per_client,
+        withdrawal_mode: updatePayload.withdrawal_mode,
+      },
+      request,
+    });
 
     return NextResponse.json({
       success: true,

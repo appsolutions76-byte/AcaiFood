@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
 import { authorizeRequest, unauthorizedResponse } from '@/lib/apiAuth';
+import { logAdminAction } from '@/lib/adminAudit';
 
 export const dynamic = 'force-dynamic';
 
@@ -91,6 +92,15 @@ export async function POST(request: Request) {
     if (insertErr) {
       return NextResponse.json({ error: insertErr.message }, { status: 500 });
     }
+
+    await logAdminAction({
+      actorId: adminUserId,
+      action: 'PROFIT_SHARING_PARTNER_CREATED',
+      targetType: 'PROFIT_SHARING_PARTNER',
+      targetId: String(partner?.id || ''),
+      afterState: { name: name.trim(), share_pct: sharePctNum, start_date },
+      request,
+    });
 
     return NextResponse.json({ success: true, partner });
   } catch (error: any) {

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
 import { authorizeRequest, unauthorizedResponse } from '@/lib/apiAuth';
+import { logAdminAction } from '@/lib/adminAudit';
 
 export const dynamic = 'force-dynamic';
 
@@ -85,6 +86,15 @@ export async function POST(request: Request) {
       console.error('[Affiliates Invite] Erro ao criar convite:', insertErr);
       return NextResponse.json({ error: `Erro ao criar convite: ${insertErr?.message || 'Falha no banco'}` }, { status: 500 });
     }
+
+    await logAdminAction({
+      actorId: adminUserId,
+      action: 'AFFILIATE_INVITE_CREATED',
+      targetType: 'PARTNER_AFFILIATE',
+      targetId: String(inserted.id),
+      afterState: { name: name.trim(), referral_code: finalCode, expires_at: expiresAt },
+      request,
+    });
 
     // 5. Construir invite_link
     const host = request.headers.get('x-forwarded-host') || request.headers.get('host') || 'www.acaifood.app.br';

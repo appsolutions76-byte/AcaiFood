@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
 import { isPushConfigured, sendWebPush } from '@/lib/webPush';
+import { isAuthorizedRequest, safeEqual } from '@/lib/apiAuth';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
@@ -15,7 +16,19 @@ let running = false;
 
 type QueueRow = { id: string; recipient_id: string; title: string; body: string; data: any; attempts: number };
 
-export async function POST() {
+export async function POST(request: Request) {
+  // R75: se PUSH_DISPATCH_SECRET estiver configurado no ambiente, exige header x-push-secret
+  // (enviado por push_kick() quando push_config.dispatch_secret estiver preenchido) ou token interno/cron.
+  // Sem a variável configurada, mantém retrocompatibilidade total com o pg_net atual.
+  const dispatchSecret = process.env.PUSH_DISPATCH_SECRET || '';
+  if (dispatchSecret) {
+    const headerSecret = request.headers.get('x-push-secret') || '';
+    const allowed = safeEqual(headerSecret.trim(), dispatchSecret.trim()) || isAuthorizedRequest(request);
+    if (!allowed) {
+      return NextResponse.json({ error: 'Não autorizado' }, { status: 401 });
+    }
+  }
+
   if (!isPushConfigured()) return NextResponse.json({ error: 'VAPID não configurado' }, { status: 503 });
   const nowMs = Date.now();
   if (running || nowMs - lastRunAt < 1000) return NextResponse.json({ success: true, skipped: true });

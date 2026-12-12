@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
 import { authorizeRequest, unauthorizedResponse } from '@/lib/apiAuth';
+import { logAdminAction } from '@/lib/adminAudit';
 
 export const dynamic = 'force-dynamic';
 
@@ -55,6 +56,15 @@ export async function PATCH(request: Request, { params }: Props) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
+    await logAdminAction({
+      actorId: auth.profile?.id || auth.user?.id || null,
+      action: 'PROFIT_SHARING_PARTNER_UPDATED',
+      targetType: 'PROFIT_SHARING_PARTNER',
+      targetId: String(id),
+      afterState: updatePayload,
+      request,
+    });
+
     return NextResponse.json({ success: true, partner: updated });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });
@@ -78,6 +88,15 @@ export async function DELETE(request: Request, { params }: Props) {
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
+
+    await logAdminAction({
+      actorId: auth.profile?.id || auth.user?.id || null,
+      action: 'PROFIT_SHARING_PARTNER_DEACTIVATED',
+      targetType: 'PROFIT_SHARING_PARTNER',
+      targetId: String(id),
+      afterState: { active: false },
+      request,
+    });
 
     return NextResponse.json({ success: true, message: 'Sócio desativado com sucesso.' });
   } catch (error: any) {

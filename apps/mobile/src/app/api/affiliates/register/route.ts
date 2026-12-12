@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
+import { CURRENT_TERMS_VERSION } from '@/lib/legalVersions';
 
 export const dynamic = 'force-dynamic';
 
@@ -119,7 +120,7 @@ export async function POST(request: Request) {
     const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
                request.headers.get('x-real-ip') || null;
     const userAgent = request.headers.get('user-agent') || null;
-    const termStamp = `Termo v2026-10-24 aceito em ${nowIso} (IP: ${ip || 'N/A'})`;
+    const termStamp = `Termo v${CURRENT_TERMS_VERSION} aceito em ${nowIso} (IP: ${ip || 'N/A'})`;
     const existingNotes = String(affiliate.notes || '');
     const updatedNotes = existingNotes ? `${existingNotes} | ${termStamp}` : termStamp;
 
@@ -146,7 +147,7 @@ export async function POST(request: Request) {
       await supabase.from('terms_acceptances').insert({
         user_id: authUserId,
         document: 'affiliate_partnership_terms',
-        version: '2026-10-24',
+        version: CURRENT_TERMS_VERSION,
         accepted_at: nowIso,
         ip,
         user_agent: userAgent,

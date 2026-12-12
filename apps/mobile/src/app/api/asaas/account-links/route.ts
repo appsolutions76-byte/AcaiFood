@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { authorizeRequest, unauthorizedResponse } from '@/lib/apiAuth';
+import { authorizeRequest, isAdminAuth, unauthorizedResponse } from '@/lib/apiAuth';
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
 import { logAdminAction } from '@/lib/adminAudit';
 import { logAsaasRequest } from '@/lib/asaasRequestLog';
@@ -75,7 +75,7 @@ export async function POST(request: Request) {
   const auth = await authorizeRequest(request, ['loja', 'fornecedor', 'motorista', 'admin']);
   if (!auth.authorized) return unauthorizedResponse(auth.error);
   const me = auth.user?.id || auth.profile?.id || null;
-  const isAdmin = String(auth.profile?.role || '').toLowerCase() === 'admin';
+  const isAdmin = isAdminAuth(auth);
 
   const body = await request.json().catch(() => ({} as any));
   const action = String(body?.action || '');

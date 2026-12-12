@@ -72,6 +72,30 @@ export function buildSplitRefunds(payObj: any): { splitRefunds: { id: string; va
 }
 
 /**
+ * Cancela no Asaas uma transferência interna ainda pendente (evita deixar R$ 0,99
+ * órfão na Conta Master quando o estorno falha ou a transferência trava aguardando aprovação).
+ */
+async function cancelPendingTransfer(rootCtx: AsaasCtx | null, transferId: string | null): Promise<boolean> {
+  if (!rootCtx || !transferId) return false;
+  try {
+    const res = await fetch(`${rootCtx.baseUrl}/transfers/${encodeURIComponent(transferId)}/cancel`, {
+      method: 'DELETE',
+      headers: { access_token: rootCtx.apiKey, 'Content-Type': 'application/json' },
+      cache: 'no-store'
+    });
+    if (res.ok) {
+      console.log(`[SellerRefund] Transferência pendente ${transferId} cancelada automaticamente na Conta Master.`);
+      return true;
+    }
+    const errData = await res.json().catch(() => ({}));
+    console.warn(`[SellerRefund] Não foi possível cancelar transferência ${transferId}:`, describeAsaasError(errData, res.status));
+  } catch (err) {
+    console.warn(`[SellerRefund] Erro de rede ao cancelar transferência ${transferId}:`, err);
+  }
+  return false;
+}
+
+/**
  * Cobre, a partir da conta raiz, a diferença que falta na loja para o estorno — no máximo `feeCap`
  * (a tarifa Pix do pedido). Idempotente por externalReference.
  */
@@ -81,9 +105,9 @@ async function coverFeeShortfall(params: {
   issuerPartnerId: string;
   needFromSeller: number;
   feeCap: number;
-}): Promise<{ covered: number; pending: boolean }> {
+}): Promise<{ covered: number; pending: boolean; transferId: string | null; rootCtx: AsaasCtx | null }> {
   const { orderId, sellerCtx, issuerPartnerId, needFromSeller, feeCap } = params;
-  const none = { covered: 0, pending: false };
+  const none = { covered: 0, pending: false, transferId: null, rootCtx: null };
   const balance = await getBalance(sellerCtx);
   if (balance === null) return none;
   const shortfall = round2(needFromSeller - balance);
@@ -105,11 +129,22 @@ async function coverFeeShortfall(params: {
 
   const ref = `REFUNDFEE_${orderId}`;
   const existing = await findTransferByExternalRef(root.baseUrl, root.apiKey, ref);
-  if (existing.ok && existing.transfer) {
-    // Já coberto antes; não transferir de novo. Se ainda não caiu na loja, avisa.
-    return { covered: 0, pending: !isTransferDone(existing.transfer?.status) };
+  if (!existing.ok) {
+    console.warn(`[SellerRefund] Falha ao consultar transferência existente ${ref}: ${existing.error}`);
+    return none;
+  }
+  if (existing.transfer) {
+    // Já coberto antes; não transferir de novo. Se ainda não caiu na loja, retorna o ID para eventual cancelamento.
+    const existingDone = isTransferDone(existing.transfer?.status);
+    return {
+      covered: 0,
+      pending: !existingDone,
+      transferId: existingDone ? null : String(existing.transfer?.id || '') || null,
+      rootCtx: root
+    };
   }
 
+  let createdTransferId: string | null = null;
   try {
     const res = await fetch(`${root.baseUrl}/transfers`, {
       method: 'POST',
@@ -126,6 +161,7 @@ async function coverFeeShortfall(params: {
       console.warn('[SellerRefund] Falha ao cobrir tarifa do estorno:', describeAsaasError(data, res.status));
       return none;
     }
+    createdTransferId = data?.id ? String(data.id) : null;
   } catch (err) {
     console.warn('[SellerRefund] Erro de rede ao cobrir tarifa do estorno:', err);
     return none;
@@ -138,7 +174,7 @@ async function coverFeeShortfall(params: {
     const b = await getBalance(sellerCtx);
     if (b !== null && b >= needFromSeller - 0.001) { arrived = true; break; }
   }
-  return { covered: shortfall, pending: !arrived };
+  return { covered: shortfall, pending: !arrived, transferId: createdTransferId, rootCtx: root };
 }
 
 /**
@@ -170,11 +206,35 @@ export async function refundSellerSplitPayment(params: {
 
   let feeCovered = 0;
   let feePending = false;
+  let feeTransferId: string | null = null;
+  let feeRootCtx: AsaasCtx | null = null;
   const feePayer = await getRefundFeePayer();
   if (feePayer === 'PLATFORM' && orderId && issuerPartnerId && value > 0) {
     const cov = await coverFeeShortfall({ orderId, sellerCtx, issuerPartnerId, needFromSeller, feeCap });
     feeCovered = cov.covered;
     feePending = cov.pending;
+    feeTransferId = cov.transferId;
+    feeRootCtx = cov.rootCtx;
+  }
+
+  // R75: se a cobertura de R$ 0,99 não entrou na subconta da loja nos 12s (ficou pendente de
+  // aprovação na Conta Master), cancela imediatamente no Asaas para não deixar transferência órfã
+  // caso o pedido siga em frente e seja entregue.
+  if (feePending && feeTransferId) {
+    const cancelled = await cancelPendingTransfer(feeRootCtx, feeTransferId);
+    if (cancelled) {
+      return {
+        ok: false,
+        httpStatus: 409,
+        data: { refundFeeAutoCancelled: true, transferId: feeTransferId },
+        error:
+          'A cobertura automática da tarifa Pix (R$ 0,99) pela Conta Master ficou pendente de aprovação no Asaas e foi cancelada automaticamente para não reter saldo. Libere transferências internas automáticas no Asaas ou altere o pagador da tarifa de estorno no painel Admin.',
+        refundedValue: value,
+        splitRefunded: splitSum,
+        feeCovered: 0,
+        feePending: false
+      };
+    }
   }
 
   const body: any = { description };
@@ -191,6 +251,12 @@ export async function refundSellerSplitPayment(params: {
   });
   const data = await res.json().catch(() => ({}));
   const ok = res.ok && !data?.errors;
+
+  // Se o estorno falhou e ainda havia transferência pendente de cobertura, tenta cancelar automaticamente
+  if (!ok && feeTransferId) {
+    await cancelPendingTransfer(feeRootCtx, feeTransferId);
+  }
+
   return {
     ok,
     httpStatus: res.status,
@@ -198,7 +264,7 @@ export async function refundSellerSplitPayment(params: {
     error: ok
       ? undefined
       : feePending
-        ? 'A plataforma já enviou a tarifa do estorno para a conta da loja e o Asaas ainda está creditando. Tente cancelar de novo em 1 ou 2 minutos.'
+        ? 'A plataforma enviou a tarifa do estorno para a conta da loja, mas o Asaas ainda não creditou. Verifique as aprovações na Conta Master.'
         : describeAsaasError(data, res.status),
     refundedValue: value,
     splitRefunded: splitSum,

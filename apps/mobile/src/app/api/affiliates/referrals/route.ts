@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
 import { authorizeRequest, unauthorizedResponse } from '@/lib/apiAuth';
+import { logAdminAction } from '@/lib/adminAudit';
 
 export const dynamic = 'force-dynamic';
 
@@ -72,6 +73,15 @@ export async function POST(request: Request) {
       },
       { onConflict: 'key' }
     );
+
+    await logAdminAction({
+      actorId: auth.profile?.id || auth.user?.id || null,
+      action: 'AFFILIATE_REFERRAL_RULES_UPDATED',
+      targetType: 'PLATFORM_CONFIG',
+      targetId: String(referred_user_id || affiliate_id || 'affiliate_referral_rules'),
+      afterState: { referred_user_id, basis, affiliate_id, role_defaults },
+      request,
+    });
 
     return NextResponse.json({
       success: true,

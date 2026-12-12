@@ -159,25 +159,54 @@ async function finalizeWithdrawalPaid(requestId: string, transfer: any, actorId:
     console.warn('[finalizeWithdrawalPaid] Aviso ao registrar débito em partner_ledger:', lErr);
   }
 
-  // Se for saque de afiliado, atualizar total_withdrawn e marcar comissões pagas
+  // Se for saque de afiliado, atualizar total_withdrawn atomicamente e marcar comissões pagas em FIFO até o valor sacado
   if (String(updated.role || '').toLowerCase() === 'afiliado') {
     try {
+      const withdrawnAmt = Number(updated.requested_amount || 0);
       const { data: aff } = await adminSupabase
         .from('partner_affiliates')
         .select('id, total_withdrawn')
         .eq('user_id', updated.partner_id)
         .maybeSingle();
       if (aff?.id) {
-        const nextWithdrawn = Number((Number(aff.total_withdrawn || 0) + Number(updated.requested_amount || 0)).toFixed(2));
-        await adminSupabase
-          .from('partner_affiliates')
-          .update({ total_withdrawn: nextWithdrawn })
-          .eq('id', aff.id);
-        await adminSupabase
+        const { error: incErr } = await adminSupabase.rpc('increment_affiliate_withdrawn', {
+          p_affiliate_id: aff.id,
+          p_amount: withdrawnAmt,
+        });
+        if (incErr) {
+          const nextWithdrawn = Number((Number(aff.total_withdrawn || 0) + withdrawnAmt).toFixed(2));
+          await adminSupabase
+            .from('partner_affiliates')
+            .update({ total_withdrawn: nextWithdrawn })
+            .eq('id', aff.id);
+        }
+
+        // R75: marca como paid_out=true apenas entradas FIFO até cobrir o valor sacado (preserva saques parciais)
+        const { data: unpaidRows } = await adminSupabase
           .from('affiliate_commission_ledger')
-          .update({ paid_out: true, payout_at: nowIso })
+          .select('id, affiliate_amount')
           .eq('affiliate_id', aff.id)
-          .eq('paid_out', false);
+          .eq('paid_out', false)
+          .order('credited_at', { ascending: true });
+
+        if (unpaidRows && unpaidRows.length > 0) {
+          let remaining = withdrawnAmt;
+          const idsToMark: string[] = [];
+          for (const entry of unpaidRows) {
+            const entryAmt = Number(entry.affiliate_amount || 0);
+            if (entryAmt <= remaining + 0.005) {
+              idsToMark.push(entry.id);
+              remaining = Number((remaining - entryAmt).toFixed(2));
+              if (remaining <= 0.005) break;
+            }
+          }
+          if (idsToMark.length > 0) {
+            await adminSupabase
+              .from('affiliate_commission_ledger')
+              .update({ paid_out: true, payout_at: nowIso })
+              .in('id', idsToMark);
+          }
+        }
       }
     } catch (affErr) {
       console.warn('[finalizeWithdrawalPaid] Aviso ao atualizar saldo sacado do afiliado:', affErr);

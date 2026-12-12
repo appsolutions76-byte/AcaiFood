@@ -326,7 +326,7 @@ function ConviteAfiliadoForm() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
             <div>
               <label className="block text-xs font-bold text-zinc-300 mb-1.5 flex items-center gap-1.5">
-                <Lock size={13} className="text-purple-400" /> Senha (mín. 6) *
+                <Lock size={13} className="text-purple-400" /> Senha (mín. 8) *
               </label>
               <input
                 type="password"

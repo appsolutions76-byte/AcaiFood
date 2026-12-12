@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { authorizeRequest, unauthorizedResponse } from '@/lib/apiAuth';
+import { authorizeRequest, isAdminAuth, unauthorizedResponse } from '@/lib/apiAuth';
 import { getAsaasApiKey, getAsaasBaseUrl } from '@/lib/asaasConfig';
 import { CURRENT_TERMS_VERSION, SUBACCOUNT_REQUIRED_DOCS } from '@/lib/legalVersions';
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
@@ -68,8 +68,7 @@ export async function POST(request: Request) {
 
     const supabase = getSupabaseAdmin();
 
-    const callerRole = String(auth.profile?.role || '').toUpperCase();
-    const isAdmin = callerRole === 'ADMIN' || auth.profile?.role === 'admin';
+    const isAdmin = isAdminAuth(auth);
     const callerId = auth.user?.id || auth.profile?.id;
     const effectiveUserId = String(userId || (!isAdmin ? callerId || '' : '')).trim();
 

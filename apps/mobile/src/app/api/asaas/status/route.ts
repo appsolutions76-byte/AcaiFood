@@ -108,7 +108,6 @@ export async function GET(request: Request) {
                          order.status === 'DELIVERED' || 
                          order.status === 'RECEIVED' || 
                          order.status === 'COMPLETED' || 
-                         order.status === 'pendente' ||
                          order.status === 'preparo' ||
                          order.status === 'pronto' ||
                          order.status === 'em_rota' ||

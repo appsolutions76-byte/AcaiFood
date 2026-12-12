@@ -1,7 +1,7 @@
 import { randomInt } from 'crypto';
 import { NextResponse } from 'next/server';
 import { getAsaasApiKey } from '@/lib/asaasConfig';
-import { authorizeRequest, unauthorizedResponse } from '@/lib/apiAuth';
+import { authorizeRequest, isAdminAuth, unauthorizedResponse } from '@/lib/apiAuth';
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
 import { priceOrderOnServer } from '@/lib/serverOrderPricing';
 import {
@@ -65,9 +65,7 @@ export async function POST(request: Request) {
     const supabase = getSupabaseAdmin();
 
     // R74: trava autoritativa no servidor quando o Admin pausar novos pedidos ou parar o app
-    const callerIsAdmin =
-      auth.source === 'internal_secret' ||
-      String(auth.profile?.role || '').toLowerCase() === 'admin';
+    const callerIsAdmin = isAdminAuth(auth);
     if (!callerIsAdmin) {
       try {
         const { data: appCtrl } = await supabase
@@ -350,7 +348,7 @@ export async function POST(request: Request) {
 
     // Validação de segurança: garantir que o comprador é quem está fechando o pedido (ou admin/segredo interno)
     const callerId = auth.user?.id || auth.profile?.id;
-    const isAdmin = auth.source === 'internal_secret' || String(auth.profile?.role || '').toLowerCase() === 'admin';
+    const isAdmin = isAdminAuth(auth);
     if (!isAdmin && callerId && order.buyer_id && order.buyer_id !== callerId) {
       return NextResponse.json({ error: 'Você só pode realizar o checkout dos seus próprios pedidos' }, { status: 403 });
     }
@@ -381,9 +379,13 @@ export async function POST(request: Request) {
       }
     }
 
+    // Preserva a distância real OSRM gravada em prePricing mesmo quando o frete é FIXED (delivery_distance_km=1.0)
+    const effectiveDistanceForPricing = Number(
+      (order as any)?.pricing_snapshot?.distanceKm || order.delivery_distance_km || 0
+    );
     const pricing = await calculateOrderPricing({
       orderType: order.order_type,
-      distanceKm: order.delivery_distance_km,
+      distanceKm: effectiveDistanceForPricing,
       cityName,
       productsSubtotal: order.products_subtotal,
       sellerStorefrontId: order.seller_storefront_id,

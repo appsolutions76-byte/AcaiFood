@@ -33,18 +33,46 @@ export async function GET(request: Request) {
 
     const list = settlements || [];
     const partnerIds = Array.from(new Set(list.map((s: any) => s.partner_id).filter(Boolean)));
+    const orderIds = Array.from(new Set(list.map((s: any) => s.order_id).filter(Boolean)));
     const namesMap: Record<string, string> = {};
     if (partnerIds.length > 0) {
       const { data: uRows } = await supabase.from('users').select('id, name').in('id', partnerIds);
       (uRows || []).forEach((u: any) => { namesMap[u.id] = u.name || ''; });
     }
 
+    // R75: enriquece linhas SELLER_SPLIT da loja com o valor líquido recebido diretamente no Split
+    const ordersMap: Record<string, { paymentModel: string; sellerNet: number | null }> = {};
+    if (orderIds.length > 0) {
+      const { data: oRows } = await supabase
+        .from('orders')
+        .select('id, seller_payout_amount, pricing_snapshot')
+        .in('id', orderIds);
+      (oRows || []).forEach((o: any) => {
+        const snap = o.pricing_snapshot && typeof o.pricing_snapshot === 'object' ? o.pricing_snapshot : {};
+        const paymentModel = String(snap.paymentModel || 'ROOT').toUpperCase();
+        const rawNet = o.seller_payout_amount ?? snap.netSellerPayout ?? null;
+        ordersMap[o.id] = {
+          paymentModel,
+          sellerNet: rawNet !== null && rawNet !== undefined && Number.isFinite(Number(rawNet)) ? Number(rawNet) : null
+        };
+      });
+    }
+
     return NextResponse.json({
       success: true,
-      settlements: list.map((s: any) => ({
-        ...s,
-        partner_name: namesMap[s.partner_id] || null
-      }))
+      settlements: list.map((s: any) => {
+        const ordInfo = ordersMap[s.order_id];
+        const isSellerSplitInfo =
+          String(s.role || '').toLowerCase() === 'seller' &&
+          Number(s.amount || 0) === 0 &&
+          (ordInfo?.paymentModel === 'SELLER_SPLIT' || String(s.last_error || '').toLowerCase().includes('modelo novo'));
+        return {
+          ...s,
+          partner_name: namesMap[s.partner_id] || null,
+          is_seller_split: isSellerSplitInfo,
+          seller_split_amount: isSellerSplitInfo ? (ordInfo?.sellerNet ?? null) : null
+        };
+      })
     });
   } catch (error: any) {
     console.error('Erro GET /api/admin/settlements:', error);

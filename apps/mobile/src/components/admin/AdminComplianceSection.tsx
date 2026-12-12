@@ -931,7 +931,7 @@ function SettlementsPanel({ toast }: { toast: (m: string) => void }) {
       }
     >
       <p className="text-xs text-zinc-500 mb-3">
-        Histórico oficial de liquidações pós-PIN. No modelo novo (cobrança na subconta da loja), a loja já recebe no pagamento (linha R$ 0,00) e o repasse transfere a corrida da moto após a validação do PIN.
+        Histórico oficial de liquidações pós-PIN. No modelo atual (cobrança na subconta da loja), a loja já recebe sua parte automaticamente no pagamento via Split e a transferência pós-PIN envia a corrida do entregador.
       </p>
       {loading && <p className="text-sm text-zinc-500">Carregando...</p>}
       {error && <p className="text-sm text-red-600">{error}</p>}
@@ -951,18 +951,40 @@ function SettlementsPanel({ toast }: { toast: (m: string) => void }) {
             </tr>
           </thead>
           <tbody>
-            {rows.map(r => (
+            {rows.map(r => {
+              const isSellerSplit = Boolean(
+                r.is_seller_split ||
+                (String(r.role || '').toLowerCase() === 'seller' &&
+                  Number(r.amount || 0) === 0 &&
+                  String(r.last_error || '').toLowerCase().includes('modelo novo'))
+              );
+              return (
               <tr key={r.id} className="border-b border-zinc-100 dark:border-zinc-800 align-top">
                 <td className="py-2 pr-2 font-mono">#{String(r.order_id || '').slice(0, 8)}</td>
                 <td className="py-2 pr-2 font-medium text-zinc-900 dark:text-white">{r.partner_name || '—'}</td>
                 <td className="py-2 pr-2">{ROLE_PT[String(r.role || '').toUpperCase()] || r.role}</td>
-                <td className="py-2 pr-2 font-bold">{fmtMoney(r.amount)}</td>
+                <td className="py-2 pr-2 font-bold">
+                  {isSellerSplit ? (
+                    <div className="leading-tight">
+                      <span className="text-emerald-600 dark:text-emerald-400">
+                        {r.seller_split_amount != null ? fmtMoney(r.seller_split_amount) : 'No Split'}
+                      </span>
+                      <span className="block text-[10px] font-normal text-zinc-500">Recebido no pagamento</span>
+                    </div>
+                  ) : (
+                    fmtMoney(r.amount)
+                  )}
+                </td>
                 <td className="py-2 pr-2">
-                  <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${r.status === 'DONE' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300' : r.status === 'FAILED' || r.status === 'CANCELLED' ? 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300' : 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300'}`}>
-                    {SETTLEMENT_STATUS_PT[r.status] || r.status}
+                  <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${isSellerSplit ? 'bg-teal-100 text-teal-800 dark:bg-teal-900/40 dark:text-teal-300' : r.status === 'DONE' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300' : r.status === 'FAILED' || r.status === 'CANCELLED' ? 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300' : 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300'}`}>
+                    {isSellerSplit ? 'Split na hora' : (SETTLEMENT_STATUS_PT[r.status] || r.status)}
                   </span>
                 </td>
-                <td className="py-2 pr-2 text-[11px] text-zinc-600 dark:text-zinc-400 max-w-[220px] break-words">{r.last_error || (r.asaas_transfer_id ? `Transferência Asaas: ${String(r.asaas_transfer_id).slice(0, 8)}…` : '—')}</td>
+                <td className="py-2 pr-2 text-[11px] text-zinc-600 dark:text-zinc-400 max-w-[220px] break-words">
+                  {isSellerSplit
+                    ? 'Recebido direto na subconta da loja no pagamento (sem transferência pós-PIN)'
+                    : (r.last_error || (r.asaas_transfer_id ? `Transferência Asaas: ${String(r.asaas_transfer_id).slice(0, 8)}…` : '—'))}
+                </td>
                 <td className="py-2 pr-2 whitespace-nowrap">{fmtDate(r.created_at)}</td>
                 <td className="py-2 space-x-1 whitespace-nowrap">
                   {r.status === 'REVIEW' && (
@@ -973,7 +995,8 @@ function SettlementsPanel({ toast }: { toast: (m: string) => void }) {
                   )}
                 </td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </div>

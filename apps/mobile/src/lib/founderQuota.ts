@@ -183,25 +183,94 @@ export async function getFounderQuotaStatus(
   }>();
 
   try {
-    const { data: allUsers } = await supabase
-      .from('users')
-      .select('id, role, cidade, created_at, asaas_wallet_id, asaas_account_id, pix_key, status, cpf_cnpj, asaas_account_status, founder_slot_granted_at, founder_slot_category, founder_slot_city, founder_slot_reserved_at, activation_paid_at')
-      .order('created_at', { ascending: true });
+    // R75: usa RPC agregada no PostgreSQL (evita full-table scan de public.users em rota pública).
+    // Se a migration R75 ainda não foi aplicada no banco, cai automaticamente no fallback filtrado.
+    let rpcHandled = false;
+    try {
+      const { data: summary, error: rpcErr } = await supabase.rpc('get_founder_quota_summary', {
+        p_user_id: userId || null,
+        p_target_city: targetCityStr || null,
+      });
 
-    if (allUsers && Array.isArray(allUsers)) {
-      // Se tivermos um userId, buscar os dados desse usuário para auto-preencher role e cidade caso não passados
-      if (userId) {
-        const currentUserData = allUsers.find(u => u.id === userId);
-        if (currentUserData) {
-          if (!targetRoleStr && currentUserData.role) targetRoleStr = currentUserData.role;
-          if (!targetCityStr && currentUserData.cidade) targetCityStr = currentUserData.cidade;
+      if (!rpcErr && summary && typeof summary === 'object') {
+        rpcHandled = true;
+        const s: any = summary;
+        const me = s.user || null;
+        if (me) {
+          if (!targetRoleStr && me.role) targetRoleStr = me.role;
+          if (!targetCityStr && me.cidade) targetCityStr = me.cidade;
+        }
+
+        subsidizedCount = Number(s.totals?.subsidizedCount || 0);
+        paidCount = Number(s.totals?.paidCount || 0);
+        pendingCount = Number(s.totals?.pendingCount || 0);
+
+        storesSubsidizedCount = Number(s.stores?.subsidizedCount || 0);
+        storesPaidCount = Number(s.stores?.paidCount || 0);
+        storesPendingCount = Number(s.stores?.pendingCount || 0);
+
+        couriersSubsidizedCount = Number(s.couriers?.subsidizedCount || 0);
+        couriersPaidCount = Number(s.couriers?.paidCount || 0);
+        couriersPendingCount = Number(s.couriers?.pendingCount || 0);
+
+        if (Array.isArray(s.cities)) {
+          for (const c of s.cities) {
+            const norm = String(c.normCity || 'sem-cidade');
+            cityMap.set(norm, {
+              originalCity: String(c.originalCity || 'Sem cidade definida'),
+              storesSubsidized: Number(c.storesSubsidized || 0),
+              storesPaid: Number(c.storesPaid || 0),
+              couriersSubsidized: Number(c.couriersSubsidized || 0),
+              couriersPaid: Number(c.couriersPaid || 0),
+            });
+          }
+        }
+
+        if (userId && me) {
+          isUserAlreadyFounder = Boolean(me.founder_slot_granted_at);
+          isUserReserved = Boolean(me.founder_slot_reserved_at);
+          if (!isUserAlreadyFounder && String(me.asaas_account_status || '').toUpperCase() === 'APPROVED') {
+            try {
+              const { data: claimed } = await supabase.rpc('claim_founder_slot', { p_user_id: userId });
+              if (claimed === true) {
+                if (!isUserReserved) {
+                  if (isStoreRole(targetRoleStr)) storesSubsidizedCount += 1;
+                  else if (isCourierRole(targetRoleStr)) couriersSubsidizedCount += 1;
+                  subsidizedCount += 1;
+                }
+                isUserAlreadyFounder = true;
+              }
+            } catch (_claimErr) {}
+          }
         }
       }
+    } catch (_rpcEx) {
+      // fallback abaixo caso a RPC ainda não exista no ambiente
+    }
 
-      const partners = allUsers.filter(u => {
-        const r = String(u.role || '').toLowerCase();
-        return r !== 'cliente' && r !== 'admin' && r !== 'customer' && r !== 'client';
-      });
+    if (!rpcHandled) {
+      // Fallback retrocompatível: filtra apenas parceiros (exclui clientes e admins do scan)
+      const { data: partnerRows } = await supabase
+        .from('users')
+        .select('id, role, cidade, created_at, asaas_wallet_id, status, cpf_cnpj, asaas_account_status, founder_slot_granted_at, founder_slot_category, founder_slot_city, founder_slot_reserved_at')
+        .not('role', 'in', '("cliente","client","customer","admin","ADMIN","CLIENT","administrador")')
+        .order('created_at', { ascending: true });
+
+      const partners = Array.isArray(partnerRows) ? partnerRows : [];
+      let me: any = userId ? partners.find(u => u.id === userId) : null;
+      if (userId && !me) {
+        const { data: singleUser } = await supabase
+          .from('users')
+          .select('id, role, cidade, asaas_account_status, founder_slot_granted_at, founder_slot_reserved_at')
+          .eq('id', userId)
+          .maybeSingle();
+        me = singleUser || null;
+      }
+
+      if (me) {
+        if (!targetRoleStr && me.role) targetRoleStr = me.role;
+        if (!targetCityStr && me.cidade) targetCityStr = me.cidade;
+      }
 
       // R66 (auditoria M3): a vaga gratuita é a que foi GRAVADA na aprovação da subconta Asaas
       // (founder_slot_granted_at), não mais a posição na fila de cadastro.
@@ -222,20 +291,7 @@ export async function getFounderQuotaStatus(
       const storePartners = partners.filter(p => isStoreRole(p.role));
       const courierPartners = partners.filter(p => isCourierRole(p.role));
 
-      // Configuração para a cidade alvo (se aplicável)
       const targetNormCity = normalizeCity(targetCityStr);
-      let effectiveStoreQuota = storeFreeQuota;
-      let effectiveStoreFee = storeActivationFee;
-      let effectiveCourierQuota = courierFreeQuota;
-      let effectiveCourierFee = courierActivationFee;
-
-      if (targetNormCity && cityConfigs[targetNormCity]) {
-        const cCfg = cityConfigs[targetNormCity];
-        if (cCfg.storeFreeQuota !== undefined) effectiveStoreQuota = Number(cCfg.storeFreeQuota);
-        if (cCfg.storeActivationFee !== undefined) effectiveStoreFee = Number(cCfg.storeActivationFee);
-        if (cCfg.courierFreeQuota !== undefined) effectiveCourierQuota = Number(cCfg.courierFreeQuota);
-        if (cCfg.courierActivationFee !== undefined) effectiveCourierFee = Number(cCfg.courierActivationFee);
-      }
 
       // Lojas: se houver cidade alvo, calcula dentro da cidade alvo
       const relevantStores = targetNormCity
@@ -286,12 +342,11 @@ export async function getFounderQuotaStatus(
       });
 
       // Avaliação se o usuário já é fundador (vaga gravada)
-      if (userId) {
-        const me: any = allUsers.find(u => u.id === userId);
-        isUserAlreadyFounder = Boolean(me?.founder_slot_granted_at);
-        isUserReserved = Boolean(me?.founder_slot_reserved_at);
+      if (userId && me) {
+        isUserAlreadyFounder = Boolean(me.founder_slot_granted_at);
+        isUserReserved = Boolean(me.founder_slot_reserved_at);
         // Aprovado antes desta regra e ainda sem vaga gravada: tenta reservar agora
-        if (me && !isUserAlreadyFounder && String(me.asaas_account_status || '').toUpperCase() === 'APPROVED') {
+        if (!isUserAlreadyFounder && String(me.asaas_account_status || '').toUpperCase() === 'APPROVED') {
           try {
             const { data: claimed } = await supabase.rpc('claim_founder_slot', { p_user_id: userId });
             if (claimed === true) {

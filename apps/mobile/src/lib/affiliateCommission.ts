@@ -1,5 +1,6 @@
 import { SupabaseClient } from '@supabase/supabase-js';
 import { getAsaasApiKey, getAsaasBaseUrl } from '@/lib/asaasConfig';
+import { findTransferByExternalRef, isTransferDone } from '@/lib/asaasTransferLookup';
 
 interface ParticipantCandidate {
   role: 'CLIENT' | 'COURIER' | 'SELLER' | 'SUPPLIER';
@@ -130,10 +131,10 @@ export async function creditAffiliateCommission(orderId: string, supabase: Supab
         continue; // Já creditado anteriormente
       }
 
-      // Buscar cadastro do afiliado
+      // Buscar cadastro do afiliado (incluindo user_id para validar status Asaas no modo auto)
       const { data: affiliate } = await supabase
         .from('partner_affiliates')
-        .select('id, status, commission_pct, commission_months, commission_start, asaas_subaccount_id, asaas_wallet_id, withdrawal_mode')
+        .select('id, user_id, status, commission_pct, commission_months, commission_start, asaas_subaccount_id, asaas_wallet_id, withdrawal_mode')
         .eq('id', affiliateId)
         .single();
 
@@ -263,28 +264,62 @@ export async function creditAffiliateCommission(orderId: string, supabase: Supab
         `[Affiliate Commission] Creditado R$ ${totalToCredit} para afiliado ${affiliate.id} (Indicado: ${participant.label} ${participant.userId}, Base: ${basis} R$ ${calculationBase}, Pct: ${affiliate.commission_pct})`
       );
 
-      // Se o afiliado configurou modo automático de saque e possui carteira Asaas
+      // Se o afiliado configurou modo automático de saque e possui carteira Asaas aprovada
       if (affiliate.withdrawal_mode === 'auto' && (affiliate.asaas_wallet_id || affiliate.asaas_subaccount_id)) {
         try {
+          // R75: só transfere automaticamente se a subconta vinculada estiver APPROVED (senão fica no saldo para saque)
+          let affiliateApproved = false;
+          if (affiliate.user_id) {
+            const { data: affUser } = await supabase
+              .from('users')
+              .select('asaas_account_status')
+              .eq('id', affiliate.user_id)
+              .maybeSingle();
+            affiliateApproved = String(affUser?.asaas_account_status || '').toUpperCase() === 'APPROVED';
+          }
+
+          if (!affiliateApproved) {
+            console.warn(`[Affiliate Commission] Modo auto adiado para afiliado ${affiliate.id}: subconta ainda não APPROVED.`);
+            continue;
+          }
+
           const apiKey = await getAsaasApiKey();
           const rawWallet = affiliate.asaas_wallet_id || affiliate.asaas_subaccount_id;
           if (apiKey && rawWallet && totalToCredit > 0) {
             const baseUrl = getAsaasBaseUrl(apiKey);
             const extRef = `AFF_${orderId}_${affiliate.id}_${participant.userId}`.slice(0, 100);
-            const trRes = await fetch(`${baseUrl}/transfers`, {
-              method: 'POST',
-              headers: {
-                access_token: apiKey,
-                'Content-Type': 'application/json',
-              },
-              body: JSON.stringify({
-                value: totalToCredit,
-                walletId: rawWallet,
-                externalReference: extRef,
-                description: `Comissão Automática Afiliado AçaíFood - Pedido #${orderId.slice(0, 8)} (${participant.label})`,
-              }),
-            });
-            if (trRes.ok) {
+
+            // R75: verificação idempotente antes de transferir (evita transferência duplicada em retries)
+            const lookup = await findTransferByExternalRef(baseUrl, apiKey, extRef);
+            if (!lookup.ok) {
+              console.warn(`[Affiliate Commission] Consulta prévia no Asaas falhou (${lookup.error}); abortando envio automático para evitar duplicidade.`);
+              continue;
+            }
+
+            let transferOk = false;
+            if (lookup.transfer) {
+              transferOk = isTransferDone(lookup.transfer.status);
+            } else {
+              const trRes = await fetch(`${baseUrl}/transfers`, {
+                method: 'POST',
+                headers: {
+                  access_token: apiKey,
+                  'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                  value: totalToCredit,
+                  walletId: rawWallet,
+                  externalReference: extRef,
+                  description: `Comissão Automática Afiliado AçaíFood - Pedido #${orderId.slice(0, 8)} (${participant.label})`,
+                }),
+              });
+              if (trRes.ok) {
+                const trData = await trRes.json().catch(() => ({}));
+                transferOk = !trData?.status || isTransferDone(trData.status) || String(trData.status).toUpperCase() === 'PENDING';
+              }
+            }
+
+            if (transferOk) {
               const nowIso = new Date().toISOString();
               await supabase
                 .from('affiliate_commission_ledger')

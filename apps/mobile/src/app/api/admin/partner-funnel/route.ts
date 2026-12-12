@@ -46,7 +46,7 @@ export async function GET(request: Request) {
     // 1. Buscar todos os parceiros cadastrados (excluindo clientes e administradores)
     const { data: users, error } = await supabase
       .from('users')
-      .select('id, name, email, phone, telefone, role, cidade, bairro, endereco, cpf_cnpj, status, is_online, asaas_account_id, asaas_wallet_id, asaas_account_status, asaas_account_status_detail, created_at')
+      .select('id, name, email, phone, telefone, role, cidade, bairro, endereco, cpf_cnpj, status, is_online, asaas_account_id, asaas_wallet_id, asaas_account_status, asaas_account_status_detail, activation_paid_at, activation_payment_id, created_at')
       .not('role', 'in', '("CLIENT","client","ADMIN","admin")')
       .order('created_at', { ascending: false });
 
@@ -68,13 +68,18 @@ export async function GET(request: Request) {
 
     if (apiKey) {
       try {
-        const asaasRes = await fetch(`${baseUrl}/payments?limit=100`, {
-          headers: { 'access_token': apiKey },
-          cache: 'no-store'
-        });
-        if (asaasRes.ok) {
+        // R75: paginação real no Asaas (até 10 páginas x 100 = 1.000 cobranças) para não perder ativações antigas
+        const PAGE_LIMIT = 100;
+        const MAX_PAGES = 10;
+        for (let page = 0; page < MAX_PAGES; page++) {
+          const offset = page * PAGE_LIMIT;
+          const asaasRes = await fetch(`${baseUrl}/payments?limit=${PAGE_LIMIT}&offset=${offset}`, {
+            headers: { 'access_token': apiKey },
+            cache: 'no-store'
+          });
+          if (!asaasRes.ok) break;
           const asaasData = await asaasRes.json();
-          const payments = asaasData.data || [];
+          const payments = Array.isArray(asaasData?.data) ? asaasData.data : [];
           for (const p of payments) {
             const ref = String(p.externalReference || '');
             const isReceived = p.status === 'RECEIVED' || p.status === 'CONFIRMED';
@@ -90,6 +95,7 @@ export async function GET(request: Request) {
               else if (isPending) pendingUserIds.add(uid);
             }
           }
+          if (!asaasData?.hasMore || payments.length < PAGE_LIMIT) break;
         }
       } catch (err) {
         console.warn('[API /api/admin/partner-funnel] Erro ao consultar pagamentos Asaas:', err);
@@ -128,8 +134,8 @@ export async function GET(request: Request) {
 
       const asaasStatus = String(u.asaas_account_status || (u.asaas_account_id ? 'PENDING_DOCUMENTS' : 'NO_ACCOUNT')).toUpperCase();
 
-      // Ativação: apuração REAL baseada em cobranças Asaas
-      const hasPaidPix = paidUserIds.has(u.id) || (hasCpfCnpj && paidCpfs.has(rawDoc));
+      // Ativação: apuração REAL baseada no banco (activation_paid_at) + cobranças Asaas paginadas
+      const hasPaidPix = Boolean(u.activation_paid_at) || paidUserIds.has(u.id) || (hasCpfCnpj && paidCpfs.has(rawDoc));
       const hasPendingPix = !hasPaidPix && (pendingUserIds.has(u.id) || (hasCpfCnpj && pendingCpfs.has(rawDoc)));
 
       let isActivationPaid = false;

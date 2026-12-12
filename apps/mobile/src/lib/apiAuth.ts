@@ -2,7 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 import { timingSafeEqual } from 'crypto';
 
 // R64 (auditoria M6): comparação de segredos em tempo constante
-function safeEqual(a: string, b: string): boolean {
+export function safeEqual(a: string, b: string): boolean {
   if (!a || !b) return false;
   const ba = Buffer.from(a, 'utf8');
   const bb = Buffer.from(b, 'utf8');
@@ -46,6 +46,19 @@ export interface AuthResult {
   profile?: any;
   resolvedRole?: string;
   error?: string;
+}
+
+/**
+ * Helper centralizado para verificar se a requisição autenticada pertence a um administrador
+ * ou chamada interna autorizada (evita divergência entre `role === 'admin'` e `is_admin === true`).
+ */
+export function isAdminAuth(auth: AuthResult): boolean {
+  if (!auth.authorized) return false;
+  if (auth.source === 'internal_secret') return true;
+  if (auth.resolvedRole === 'admin') return true;
+  if (auth.profile?.is_admin === true) return true;
+  const rawRole = String(auth.profile?.role || '').toLowerCase();
+  return rawRole === 'admin' || rawRole === 'administrador';
 }
 
 /**
