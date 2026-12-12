@@ -8,6 +8,14 @@ import { useAppStore, getRatesForCity, calculateOrderFreight, isCityFeatureEnabl
 import { OrderRatingCard } from "@/components/ratings/OrderRatingCard";
 import { OrderTimelineBadges } from "@/components/OrderTimelineBadges";
 import type { MapPoint } from "@/components/MapModal";
+import {
+  buildGoogleMapsUrl,
+  findOriginUserForOrder,
+  findDestinationUserForOrder,
+  isValidCoord,
+  joinAddress,
+  resolveOrderMapModalData,
+} from "@/lib/mapNavigation";
 import { ThemeToggle } from "@/components/ThemeToggle";
 
 import { SupportChatButton } from "@/components/SupportChatButton";
@@ -31,28 +39,13 @@ const OrderChatModal = dynamic(() => import("@/components/OrderChatModal").then(
 const ShareLandingModal = dynamic(() => import("@/components/ShareLandingModal").then(m => m.ShareLandingModal), { ssr: false });
 const PhotoPickerModal = dynamic(() => import("@/components/PhotoPickerModal").then(m => m.PhotoPickerModal), { ssr: false });
 
-// R40: monta o link do Google Maps. Usa as coordenadas cadastradas; sem elas, o endereço escrito.
-const buildMapsUrl = (lat?: number | null, lng?: number | null, address?: string) => {
-  const la = Number(lat);
-  const ln = Number(lng);
-  if (Number.isFinite(la) && Number.isFinite(ln) && la !== 0 && ln !== 0) {
-    return `https://www.google.com/maps/dir/?api=1&destination=${la},${ln}`;
-  }
-  if (address && address.trim()) {
-    return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(address.trim())}`;
-  }
-  return '';
-};
-const joinAddress = (...parts: Array<string | undefined | null>) =>
-  parts.map(p => String(p || '').trim()).filter(p => p && p !== '—').join(', ');
-
 // Endereço da loja/batedeira de um pedido: primeiro o que já está no app; se faltar, busca só esse cadastro.
 const resolveStoreMapsUrl = async (orderId: string, fallbackOrder?: any) => {
   const s = useAppStore.getState();
   const fresh: any = (s.orders || []).find((o: any) => o?.id === orderId) || fallbackOrder || {};
-  const lojaId = fresh.lojaId || fresh.origemId;
-  let loja: any = lojaId ? s.users?.[lojaId] : null;
-  if (lojaId && (!loja || !Number(loja.lat) || !Number(loja.lng))) {
+  let loja: any = findOriginUserForOrder(fresh, s.users);
+  const lojaId = loja?.id || fresh.lojaId || fresh.origemId;
+  if (lojaId && (!loja || !isValidCoord(loja.lat, loja.lng))) {
     try {
       const { data } = await supabase
         .from('users')
@@ -71,27 +64,32 @@ const resolveStoreMapsUrl = async (orderId: string, fallbackOrder?: any) => {
       }
     } catch (_e) { /* segue com o que houver */ }
   }
-  const address = joinAddress(loja?.endereco, loja?.bairro, loja?.cidade)
-    || (fresh.lojaNome && fresh.lojaNome !== 'Estabelecimento Parceiro' ? joinAddress(fresh.lojaNome, loja?.cidade || 'Belém') : '');
-  return buildMapsUrl(loja?.lat, loja?.lng, address);
+  const origLat = isValidCoord(loja?.lat, loja?.lng) ? loja.lat : fresh.originLat;
+  const origLng = isValidCoord(loja?.lat, loja?.lng) ? loja.lng : fresh.originLng;
+  const bairro = loja?.bairro || fresh.origem_bairro;
+  const cidade = loja?.cidade || fresh.cidadeOrigem || 'Belém';
+  const address = joinAddress(loja?.endereco || fresh.lojaEndereco, bairro, cidade)
+    || (fresh.lojaNome && fresh.lojaNome !== 'Estabelecimento Parceiro' ? joinAddress(fresh.lojaNome, bairro, cidade) : '');
+  return buildGoogleMapsUrl(origLat, origLng, address, bairro);
 };
 
 // Destino do cliente: coordenadas da entrega; se faltarem, endereço escrito da entrega.
 const resolveClientMapsUrl = (order: any) => {
   const s = useAppStore.getState();
   const fresh: any = (s.orders || []).find((o: any) => o?.id === order?.id) || order || {};
-  const lojaUser: any = s.users?.[fresh.lojaId] || s.users?.[fresh.origemId];
-  const clienteId = fresh.clienteId || fresh.buyerId || fresh.destinoId;
-  const clienteUser: any = clienteId ? s.users?.[clienteId] : null;
+  const lojaUser: any = findOriginUserForOrder(fresh, s.users);
+  const clienteUser: any = findDestinationUserForOrder(fresh, s.users);
   const latDest = Number(fresh.deliveryLat || clienteUser?.lat || 0);
   const lngDest = Number(fresh.deliveryLng || clienteUser?.lng || 0);
-  const latOrig = Number(lojaUser?.lat || 0);
-  const lngOrig = Number(lojaUser?.lng || 0);
+  const latOrig = Number(fresh.originLat || lojaUser?.lat || 0);
+  const lngOrig = Number(fresh.originLng || lojaUser?.lng || 0);
   // Se o destino for igual ao ponto da loja, a coordenada não é do cliente: usa o endereço
-  const distinct = latDest && lngDest && (Math.abs(latDest - latOrig) > 0.0001 || Math.abs(lngDest - lngOrig) > 0.0001);
-  const address = joinAddress(fresh.deliveryAddress, fresh.delivery_bairro && !String(fresh.deliveryAddress || '').includes(fresh.delivery_bairro) ? fresh.delivery_bairro : '', clienteUser?.cidade || lojaUser?.cidade)
-    || joinAddress(clienteUser?.endereco, clienteUser?.bairro, clienteUser?.cidade);
-  return distinct ? buildMapsUrl(latDest, lngDest) : buildMapsUrl(null, null, address);
+  const distinct = isValidCoord(latDest, lngDest) && (!isValidCoord(latOrig, lngOrig) || Math.abs(latDest - latOrig) > 0.0001 || Math.abs(lngDest - lngOrig) > 0.0001);
+  const bairro = fresh.delivery_bairro || clienteUser?.bairro;
+  const cidade = clienteUser?.cidade || lojaUser?.cidade || fresh.cidadeOrigem || 'Belém';
+  const address = joinAddress(fresh.deliveryAddress, bairro, cidade)
+    || joinAddress(clienteUser?.endereco, clienteUser?.bairro, clienteUser?.cidade || cidade);
+  return distinct ? buildGoogleMapsUrl(latDest, lngDest, address, bairro) : buildGoogleMapsUrl(null, null, address, bairro);
 };
 
 export default function MotoboyDashboard() {
@@ -104,6 +102,8 @@ export default function MotoboyDashboard() {
     origem: MapPoint | null;
     destino: MapPoint | null;
     motorista?: MapPoint | null;
+    orderDistanceKm?: number;
+    isRadarPreview?: boolean;
   }>({ open: false, origem: null, destino: null, motorista: null });
   const [activeTab, setActiveTab] = useState('radar');
   const [pinInputs, setPinInputs] = useState<Record<string, string>>({});
@@ -518,15 +518,15 @@ export default function MotoboyDashboard() {
                         <p className="text-xs text-zinc-400 mt-1">Quando uma batedeira preparar um açaí B2C, ele aparecerá aqui instantaneamente.</p>
                     </div>
                   ) : corridasDisponiveis.map((o: any) => {
-                    const origem = store.users?.[o.origemId];
-                    const destino = store.users?.[o.destinoId];
+                    const origem = findOriginUserForOrder(o, store.users);
+                    const destino = findDestinationUserForOrder(o, store.users);
                     const distKm = Number(o.distancia || 0);
                     return (
                       <div key={o.id} className="bg-white dark:bg-zinc-900 p-4 rounded-xl shadow-sm border border-blue-100 dark:border-blue-900/50">
                           <div className="flex justify-between items-center mb-2">
                               <div className="flex items-center gap-1.5 flex-wrap">
                                 <span className="text-[10px] font-black uppercase text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/30 px-2 py-1 rounded">Nova Rota B2C</span>
-                                {referralsEnabled && ((o.origemId && referredPartnerIds.has(String(o.origemId))) || (o.lojaId && referredPartnerIds.has(String(o.lojaId))) || (o.lojaNome && referredPartnerNames.has(String(o.lojaNome).toLowerCase().trim()))) && (
+                                {referralsEnabled && ((origem?.id && referredPartnerIds.has(String(origem.id))) || (o.origemId && referredPartnerIds.has(String(o.origemId))) || (o.lojaId && referredPartnerIds.has(String(o.lojaId))) || (o.lojaNome && referredPartnerNames.has(String(o.lojaNome).toLowerCase().trim()))) && (
                                   <span className="text-[10px] font-black uppercase text-purple-700 dark:text-purple-300 bg-purple-100 dark:bg-purple-950/60 border border-purple-300 dark:border-purple-800 px-2 py-0.5 rounded-full">🤝 Te indicou</span>
                                 )}
                               </div>
@@ -537,19 +537,12 @@ export default function MotoboyDashboard() {
                               <div className="flex items-center gap-2"><span className="text-zinc-400 text-xs">🏁</span> <span className="text-zinc-700 dark:text-zinc-300 font-medium">{o.delivery_bairro || destino?.bairro || '—'}</span></div>
                               <button 
                                 onClick={() => {
-                                  const latOrigem = (origem?.lat && origem.lat !== 0) ? origem.lat : -1.4558;
-                                  const lngOrigem = (origem?.lng && origem.lng !== 0) ? origem.lng : -48.4908;
-                                  const latDestino = o.deliveryLat || destino?.lat || (latOrigem + 0.0045);
-                                  const lngDestino = o.deliveryLng || destino?.lng || (lngOrigem + 0.0045);
-                                  const driverLat = (currentUser?.lat && currentUser.lat !== 0) ? currentUser.lat : latOrigem - 0.003;
-                                  const driverLng = (currentUser?.lng && currentUser.lng !== 0) ? currentUser.lng : lngOrigem - 0.003;
-
-                                  setMapModal({
-                                    open: true,
-                                    origem: { lat: latOrigem, lng: lngOrigem, name: o.lojaNome || origem?.name || 'Retirada' },
-                                    destino: { lat: latDestino, lng: lngDestino, name: `Destino (${o.delivery_bairro || 'Entrega'})` },
-                                    motorista: { lat: driverLat, lng: driverLng, name: currentUser?.name || 'Sua Moto', veiculo: currentUser?.veiculo || 'Moto' }
+                                  const resolved = resolveOrderMapModalData(o, store.users, currentUser, {
+                                    isRadar: true,
+                                    includeCurrentDriver: true,
+                                    defaultVehicle: 'Moto',
                                   });
+                                  setMapModal({ open: true, ...resolved });
                                 }} 
                                 className="mt-2 text-blue-600 bg-blue-100/50 dark:bg-blue-900/20 p-2 rounded-lg font-bold hover:bg-blue-100 dark:hover:bg-blue-900/40 text-center w-full transition border border-blue-200 dark:border-blue-800 cursor-pointer"
                               >
@@ -589,11 +582,9 @@ export default function MotoboyDashboard() {
                     </div>
                   ) : motoActiveOrders.map((o: any) => {
                     const isCanceled = o.status === 'cancelado';
-                    const lojaUser = store.users?.[o.lojaId!] || store.users?.[o.origemId];
-                    const clienteId = o.clienteId || (o.type === 'B2C' ? o.criadoPor : undefined) || o.destinoId;
-                    const clienteUser = store.users?.[clienteId] || store.users?.[o.destinoId];
+                    const lojaUser = findOriginUserForOrder(o, store.users);
+                    const clienteUser = findDestinationUserForOrder(o, store.users);
                     const origemUser = lojaUser;
-                    const destinoUser = clienteUser;
                     return (
                     <div key={o.id} className={`bg-white dark:bg-zinc-900 p-4 rounded-xl shadow-sm border ${o.status === 'em_rota' ? 'border-purple-400 dark:border-purple-600' : isCanceled ? 'border-red-300 opacity-60 border-l-4 border-l-red-400' : 'border-zinc-200 dark:border-zinc-800'}`}>
                         <div className="flex justify-between items-center mb-2">
@@ -624,26 +615,12 @@ export default function MotoboyDashboard() {
                             <div className="mt-2 flex flex-col sm:flex-row gap-2 w-full">
                               <button 
                                   onClick={() => {
-                                    const latOrigem = (lojaUser?.lat && lojaUser.lat !== 0) ? lojaUser.lat : -1.4558;
-                                    const lngOrigem = (lojaUser?.lng && lojaUser.lng !== 0) ? lojaUser.lng : -48.4908;
-                                    
-                                    const latDestino = (o.deliveryLat && o.deliveryLat !== 0) 
-                                      ? o.deliveryLat 
-                                      : ((clienteUser?.lat && clienteUser.lat !== 0) ? clienteUser.lat : (latOrigem ? latOrigem + 0.0045 : -1.4552));
-                                    
-                                    const lngDestino = (o.deliveryLng && o.deliveryLng !== 0) 
-                                      ? o.deliveryLng 
-                                      : ((clienteUser?.lng && clienteUser.lng !== 0) ? clienteUser.lng : (lngOrigem ? lngOrigem + 0.0045 : -48.4902));
-
-                                    const driverLat = (currentUser?.lat && currentUser.lat !== 0) ? currentUser.lat : latOrigem - 0.003;
-                                    const driverLng = (currentUser?.lng && currentUser.lng !== 0) ? currentUser.lng : lngOrigem - 0.003;
-
-                                    setMapModal({
-                                      open: true,
-                                      origem: { lat: latOrigem, lng: lngOrigem, name: o.lojaNome || lojaUser?.name || 'Retirada' },
-                                      destino: { lat: latDestino, lng: lngDestino, name: o.clienteNome || clienteUser?.name || 'Entrega' },
-                                      motorista: { lat: driverLat, lng: driverLng, name: currentUser?.name || 'Sua Moto', veiculo: currentUser?.veiculo || 'Moto' }
+                                    const resolved = resolveOrderMapModalData(o, store.users, currentUser, {
+                                      isRadar: false,
+                                      includeCurrentDriver: true,
+                                      defaultVehicle: 'Moto',
                                     });
+                                    setMapModal({ open: true, ...resolved });
                                   }} 
                                   className="flex-1 text-blue-600 bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/40 dark:hover:bg-blue-900/30 p-2.5 rounded-xl font-bold text-center transition border border-blue-200 dark:border-blue-800/80 flex items-center justify-center gap-1.5 text-xs shadow-sm cursor-pointer"
                               >
@@ -651,9 +628,14 @@ export default function MotoboyDashboard() {
                               </button>
                               
                               {(() => {
-                                 const storeUrl = buildMapsUrl(
-                                   origemUser?.lat, origemUser?.lng,
-                                   joinAddress(origemUser?.endereco, origemUser?.bairro, origemUser?.cidade) || (o.lojaNome ? joinAddress(o.lojaNome, origemUser?.cidade || 'Belém') : '')
+                                 const origLat = isValidCoord(origemUser?.lat, origemUser?.lng) ? origemUser.lat : o.originLat;
+                                 const origLng = isValidCoord(origemUser?.lat, origemUser?.lng) ? origemUser.lng : o.originLng;
+                                 const origBairro = origemUser?.bairro || o.origem_bairro;
+                                 const origCity = origemUser?.cidade || o.cidadeOrigem || 'Belém';
+                                 const storeUrl = buildGoogleMapsUrl(
+                                   origLat, origLng,
+                                   joinAddress(origemUser?.endereco || o.lojaEndereco, origBairro, origCity) || (o.lojaNome ? joinAddress(o.lojaNome, origBairro, origCity) : ''),
+                                   origBairro
                                  );
                                  const clientUrl = resolveClientMapsUrl(o);
                                  const btnBase = "flex-1 font-bold p-2.5 rounded-xl border text-xs transition flex items-center justify-center gap-1.5 shadow-sm text-center";
@@ -931,7 +913,9 @@ export default function MotoboyDashboard() {
         onClose={() => setMapModal(prev => ({ ...prev, open: false }))} 
         origem={mapModal.origem} 
         destino={mapModal.destino} 
-        motorista={mapModal.motorista} 
+        motorista={mapModal.motorista}
+        orderDistanceKm={mapModal.orderDistanceKm}
+        isRadarPreview={mapModal.isRadarPreview}
       />
 
       {currentUser && (

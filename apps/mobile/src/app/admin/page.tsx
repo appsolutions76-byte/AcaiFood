@@ -14,6 +14,7 @@ import { useAppStore, Order, City, CityRates, getRatesForCity, calculateOrderFre
 import { OrderTimelineBadges } from "@/components/OrderTimelineBadges";
 import { supabase } from "@/lib/supabase";
 import type { MapPoint } from "@/components/MapModal";
+import { resolveOrderMapModalData } from "@/lib/mapNavigation";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { AdminComplianceSection, RootBalanceBanner } from "@/components/admin/AdminComplianceSection";
 import { AsaasPartnerBadge } from "@/components/AsaasPartnerBadge";
@@ -130,6 +131,7 @@ function AdminDashboardContent() {
     origem: MapPoint | null;
     destino: MapPoint | null;
     motorista?: MapPoint | null;
+    orderDistanceKm?: number;
   }>({ open: false, origem: null, destino: null, motorista: null });
   const [ratesModalOpen, setRatesModalOpen] = useState(false);
   const [localRates, setLocalRates] = useState<CityRates>(() => rates);
@@ -2830,21 +2832,14 @@ function AdminDashboardContent() {
                             {/* Botão de Mapa / Distância */}
                             <button
                               onClick={() => {
-                                const origemUser = store.users[o.origemId];
-                                const destinoUser = store.users[o.destinoId];
-                                const latOrigem = origemUser?.lat || 0;
-                                const lngOrigem = origemUser?.lng || 0;
-                                const latDestino = o.deliveryLat || destinoUser?.lat || (latOrigem ? latOrigem + 0.0045 : -1.455);
-                                const lngDestino = o.deliveryLng || destinoUser?.lng || (lngOrigem ? lngOrigem + 0.0045 : -48.490);
-                                const motoristaUser = o.motoristaId ? store.users[o.motoristaId] : null;
-                                setMapModal({
-                                  open: true,
-                                  origem: { lat: latOrigem, lng: lngOrigem, name: o.lojaNome || origemUser?.name || 'Retirada' },
-                                  destino: { lat: latDestino, lng: lngDestino, name: o.clienteNome || destinoUser?.name || 'Entrega' },
-                                  motorista: motoristaUser?.lat ? { lat: motoristaUser.lat, lng: motoristaUser.lng || 0, name: motoristaUser.name || 'Entregador', veiculo: motoristaUser.veiculo || 'moto' } : null
+                                const resolved = resolveOrderMapModalData(o, store.users, store.currentUser, {
+                                  isRadar: false,
+                                  includeCurrentDriver: false,
+                                  defaultVehicle: o.type === 'B2C' ? 'Moto' : 'Caminhão',
                                 });
+                                setMapModal({ open: true, ...resolved });
                               }}
-                              className="inline-flex items-center gap-1 text-[10px] text-blue-600 dark:text-blue-400 font-bold hover:underline mt-1.5 bg-blue-50 dark:bg-blue-950/50 px-2 py-0.5 rounded"
+                              className="inline-flex items-center gap-1 text-[10px] text-blue-600 dark:text-blue-400 font-bold hover:underline mt-1.5 bg-blue-50 dark:bg-blue-950/50 px-2 py-0.5 rounded cursor-pointer"
                             >
                               <Navigation size={10} /> {(o.distancia || 0).toFixed(1)} km (Ver Mapa)
                             </button>
@@ -4726,7 +4721,8 @@ function AdminDashboardContent() {
         onClose={() => setMapModal(prev => ({ ...prev, open: false }))} 
         origem={mapModal.origem} 
         destino={mapModal.destino} 
-        motorista={mapModal.motorista} 
+        motorista={mapModal.motorista}
+        orderDistanceKm={mapModal.orderDistanceKm}
       />
 
       {adModalOpen && (
@@ -5414,21 +5410,14 @@ function AdminDashboardContent() {
               <button
                 onClick={() => {
                   const o = selectedAuditOrder;
-                  const origemUser = store.users[o.origemId];
-                  const destinoUser = store.users[o.destinoId];
-                  const latOrigem = origemUser?.lat || 0;
-                  const lngOrigem = origemUser?.lng || 0;
-                  const latDestino = o.deliveryLat || destinoUser?.lat || (latOrigem ? latOrigem + 0.0045 : -1.455);
-                  const lngDestino = o.deliveryLng || destinoUser?.lng || (lngOrigem ? lngOrigem + 0.0045 : -48.490);
-                  const motoristaUser = o.motoristaId ? store.users[o.motoristaId] : null;
-                  setMapModal({
-                    open: true,
-                    origem: { lat: latOrigem, lng: lngOrigem, name: o.lojaNome || origemUser?.name || 'Retirada' },
-                    destino: { lat: latDestino, lng: lngDestino, name: o.clienteNome || destinoUser?.name || 'Entrega' },
-                    motorista: motoristaUser?.lat ? { lat: motoristaUser.lat, lng: motoristaUser.lng || 0, name: motoristaUser.name || 'Entregador', veiculo: motoristaUser.veiculo || 'moto' } : null
+                  const resolved = resolveOrderMapModalData(o, store.users, store.currentUser, {
+                    isRadar: false,
+                    includeCurrentDriver: false,
+                    defaultVehicle: o.type === 'B2C' ? 'Moto' : 'Caminhão',
                   });
+                  setMapModal({ open: true, ...resolved });
                 }}
-                className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-xs flex items-center gap-1.5 shadow-sm transition"
+                className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-xs flex items-center gap-1.5 shadow-sm transition cursor-pointer"
               >
                 <Navigation size={14} /> Ver Rota no Mapa
               </button>

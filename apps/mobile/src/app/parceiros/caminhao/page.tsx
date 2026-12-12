@@ -7,6 +7,14 @@ import { useAppStore, getRatesForCity, calculateOrderFreight, isCityFeatureEnabl
 import { OrderRatingCard } from "@/components/ratings/OrderRatingCard";
 import { OrderTimelineBadges } from "@/components/OrderTimelineBadges";
 import type { MapPoint } from "@/components/MapModal";
+import {
+  buildGoogleMapsUrl,
+  findOriginUserForOrder,
+  findDestinationUserForOrder,
+  isValidCoord,
+  joinAddress,
+  resolveOrderMapModalData,
+} from "@/lib/mapNavigation";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { SupportChatButton } from "@/components/SupportChatButton";
 import { supabase } from "@/lib/supabase";
@@ -40,6 +48,8 @@ export default function CaminhaoDashboard() {
     origem: MapPoint | null;
     destino: MapPoint | null;
     motorista?: MapPoint | null;
+    orderDistanceKm?: number;
+    isRadarPreview?: boolean;
   }>({ open: false, origem: null, destino: null, motorista: null });
   const [activeTab, setActiveTab] = useState('radar');
   const [pinInputs, setPinInputs] = useState<Record<string, string>>({});
@@ -257,12 +267,10 @@ export default function CaminhaoDashboard() {
 
   const renderFreightCard = (o: any) => {
     const isColeta = o.type === 'COLETA';
-    const origId = o.fornecedorId || o.origemId || o.lojaId;
-    const destId = o.destinoId || o.lojaId;
-    const origemUser = (origId && store.users) ? store.users[origId] : null;
+    const origemUser = findOriginUserForOrder(o, store.users);
     const destinoUser = isColeta
-      ? { name: 'Ecoponto Municipal de Caroço', bairro: 'Área de Descarte Ecológico' }
-      : ((destId && store.users) ? store.users[destId] : null);
+      ? (store.users?.['ecoponto'] || { name: 'Ecoponto Municipal de Caroço', bairro: 'Área de Descarte Ecológico' })
+      : findDestinationUserForOrder(o, store.users);
 
     return (
       <div key={o.id} className={`bg-white dark:bg-zinc-900 p-4 rounded-xl shadow-sm border ${o.status === 'em_rota' ? 'border-amber-400 dark:border-amber-600' : 'border-zinc-200 dark:border-zinc-800'}`}>
@@ -291,75 +299,72 @@ export default function CaminhaoDashboard() {
             <div className="mt-2 flex flex-col sm:flex-row gap-2 w-full">
               <button 
                   onClick={() => {
-                    const latOrigem = ((origemUser as any)?.lat && (origemUser as any).lat !== 0) ? (origemUser as any).lat : -1.4558;
-                    const lngOrigem = ((origemUser as any)?.lng && (origemUser as any).lng !== 0) ? (origemUser as any).lng : -48.4908;
-                    
-                    const latDestino = (o.deliveryLat && o.deliveryLat !== 0) 
-                      ? o.deliveryLat 
-                      : (((destinoUser as any)?.lat && (destinoUser as any).lat !== 0) ? (destinoUser as any).lat : (latOrigem ? latOrigem + 0.0045 : -1.4552));
-                    
-                    const lngDestino = (o.deliveryLng && o.deliveryLng !== 0) 
-                      ? o.deliveryLng 
-                      : (((destinoUser as any)?.lng && (destinoUser as any).lng !== 0) ? (destinoUser as any).lng : (lngOrigem ? lngOrigem + 0.0045 : -48.4902));
-
-                    const driverLat = (currentUser?.lat && currentUser.lat !== 0) ? currentUser.lat : latOrigem - 0.003;
-                    const driverLng = (currentUser?.lng && currentUser.lng !== 0) ? currentUser.lng : lngOrigem - 0.003;
-
-                    setMapModal({
-                      open: true,
-                      origem: { lat: latOrigem, lng: lngOrigem, name: o.lojaNome || origemUser?.name || 'Retirada' },
-                      destino: { lat: latDestino, lng: lngDestino, name: o.clienteNome || destinoUser?.name || 'Entrega' },
-                      motorista: { lat: driverLat, lng: driverLng, name: currentUser?.name || 'Seu Veículo', veiculo: currentUser?.veiculo || 'Caminhão' }
+                    const resolved = resolveOrderMapModalData(o, store.users, currentUser, {
+                      isRadar: false,
+                      includeCurrentDriver: true,
+                      defaultVehicle: 'Caminhão',
                     });
+                    setMapModal({ open: true, ...resolved });
                   }} 
-                  className="flex-1 text-blue-600 bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/40 dark:hover:bg-blue-900/30 p-2.5 rounded-xl font-bold text-center transition border border-blue-200 dark:border-blue-800/80 flex items-center justify-center gap-1.5 text-xs shadow-sm"
+                  className="flex-1 text-blue-600 bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/40 dark:hover:bg-blue-900/30 p-2.5 rounded-xl font-bold text-center transition border border-blue-200 dark:border-blue-800/80 flex items-center justify-center gap-1.5 text-xs shadow-sm cursor-pointer"
               >
                   🗺️ Ver Mapa ({(o.distancia || 0).toFixed(1)} km)
               </button>
               
-              {origemUser?.lat ? (
-                <a 
-                  href={`https://www.google.com/maps/dir/?api=1&destination=${origemUser.lat},${origemUser.lng}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex-1 bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 font-bold p-2.5 rounded-xl border border-zinc-200 dark:border-zinc-700 text-xs transition flex items-center justify-center gap-1.5 shadow-sm text-center"
-                >
-                  📍 Google Maps (Retirada)
-                </a>
-              ) : (
-                <a 
-                  href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(origemUser?.name || o.lojaNome || 'Origem, Belém')}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex-1 bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 font-bold p-2.5 rounded-xl border border-zinc-200 dark:border-zinc-700 text-xs transition flex items-center justify-center gap-1.5 shadow-sm text-center"
-                >
-                  📍 Google Maps (Retirada)
-                </a>
-              )}
-
               {(() => {
-                const latOrig = (origemUser as any)?.lat || 0;
-                const lngOrig = (origemUser as any)?.lng || 0;
-                const latDest = o.deliveryLat || (destinoUser as any)?.lat;
-                const lngDest = o.deliveryLng || (destinoUser as any)?.lng;
+                const origLat = isValidCoord((origemUser as any)?.lat, (origemUser as any)?.lng) ? (origemUser as any).lat : o.originLat;
+                const origLng = isValidCoord((origemUser as any)?.lat, (origemUser as any)?.lng) ? (origemUser as any).lng : o.originLng;
+                const origBairro = (origemUser as any)?.bairro || o.origem_bairro;
+                const origCity = (origemUser as any)?.cidade || o.cidadeOrigem || currentUser?.cidade || 'Belém';
+                const origAddress =
+                  joinAddress((origemUser as any)?.endereco || o.lojaEndereco, origBairro, origCity) ||
+                  joinAddress(o.lojaNome || origemUser?.name, origBairro, origCity);
+                const pickupMapsUrl = buildGoogleMapsUrl(origLat, origLng, origAddress, origBairro);
 
-                const hasDistinctDest = latDest && lngDest && (Math.abs(latDest - latOrig) > 0.0001 || Math.abs(lngDest - lngOrig) > 0.0001);
-                const destAddress = o.deliveryAddress || (destinoUser as any)?.endereco || (destinoUser as any)?.bairro || o.clienteNome || 'Destino';
+                const latDest = isColeta
+                  ? ((destinoUser as any)?.lat || o.deliveryLat)
+                  : (o.deliveryLat || (destinoUser as any)?.lat);
+                const lngDest = isColeta
+                  ? ((destinoUser as any)?.lng || o.deliveryLng)
+                  : (o.deliveryLng || (destinoUser as any)?.lng);
+
+                const hasDistinctDest =
+                  isValidCoord(latDest, lngDest) &&
+                  (!isValidCoord(origLat, origLng) || Math.abs(Number(latDest) - Number(origLat)) > 0.0001 || Math.abs(Number(lngDest) - Number(origLng)) > 0.0001);
+                const destBairro = isColeta ? (destinoUser as any)?.bairro : (o.delivery_bairro || (destinoUser as any)?.bairro);
+                const destCity = (destinoUser as any)?.cidade || origCity;
+                const destAddress = isColeta
+                  ? joinAddress((destinoUser as any)?.endereco || 'Ecoponto Municipal', destBairro, destCity)
+                  : (joinAddress(o.deliveryAddress, destBairro, destCity) ||
+                     joinAddress((destinoUser as any)?.endereco, (destinoUser as any)?.bairro, destCity) ||
+                     joinAddress(o.clienteNome || destinoUser?.name, destCity));
 
                 const mapsUrl = hasDistinctDest
-                  ? `https://www.google.com/maps/dir/?api=1&destination=${latDest},${lngDest}`
-                  : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destAddress)}`;
+                  ? buildGoogleMapsUrl(latDest, lngDest, destAddress, destBairro)
+                  : buildGoogleMapsUrl(null, null, destAddress, destBairro);
 
                 return (
                   <>
-                    <a 
-                      href={mapsUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex-1 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/20 text-emerald-700 dark:text-emerald-400 font-bold p-2.5 rounded-xl border border-emerald-200 dark:border-emerald-900/40 text-xs transition flex items-center justify-center gap-1.5 shadow-sm text-center"
-                    >
-                      📍 Google Maps (Destino)
-                    </a>
+                    {pickupMapsUrl && (
+                      <a 
+                        href={pickupMapsUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex-1 bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 font-bold p-2.5 rounded-xl border border-zinc-200 dark:border-zinc-700 text-xs transition flex items-center justify-center gap-1.5 shadow-sm text-center"
+                      >
+                        📍 Google Maps (Retirada)
+                      </a>
+                    )}
+                    {mapsUrl && (
+                      <a 
+                        href={mapsUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex-1 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/20 text-emerald-700 dark:text-emerald-400 font-bold p-2.5 rounded-xl border border-emerald-200 dark:border-emerald-900/40 text-xs transition flex items-center justify-center gap-1.5 shadow-sm text-center"
+                      >
+                        📍 Google Maps (Destino)
+                      </a>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -650,12 +655,11 @@ export default function CaminhaoDashboard() {
                     </div>
                   ) : corridasDisponiveis.map((o: any) => {
                     const isColeta = o.type === 'COLETA';
-                    const origId = o.origemId || o.lojaId;
-                    const destId = o.destinoId;
-                    const origem = (origId && store.users ? store.users[origId] : null) || (o.lojaNome ? { name: o.lojaNome, bairro: o.cidadeOrigem || 'Belém' } : null);
+                    const origem = findOriginUserForOrder(o, store.users) || (o.lojaNome ? { name: o.lojaNome, bairro: o.origem_bairro || o.cidadeOrigem || 'Belém' } : null);
+                    const origId = (origem as any)?.id || o.origemId || o.lojaId;
                     const destino = isColeta
                       ? { name: 'Ecoponto Municipal', bairro: 'Área de Descarte Ecológico' }
-                      : ((destId && store.users) ? store.users[destId] : null);
+                      : findDestinationUserForOrder(o, store.users);
                     return (
                       <div key={o.id} className="bg-white dark:bg-zinc-900 p-4 rounded-xl shadow-sm border border-amber-100 dark:border-amber-900/50">
                           <div className="flex justify-between items-center mb-2 flex-wrap gap-1.5">
@@ -686,21 +690,14 @@ export default function CaminhaoDashboard() {
                               </div>
                               <button 
                                 onClick={() => {
-                                  const latOrigem = ((origem as any)?.lat && (origem as any).lat !== 0) ? (origem as any).lat : -1.4558;
-                                  const lngOrigem = ((origem as any)?.lng && (origem as any).lng !== 0) ? (origem as any).lng : -48.4908;
-                                  const latDestino = o.deliveryLat || (destino as any)?.lat || (latOrigem + 0.0045);
-                                  const lngDestino = o.deliveryLng || (destino as any)?.lng || (lngOrigem + 0.0045);
-                                  const driverLat = (currentUser?.lat && currentUser.lat !== 0) ? currentUser.lat : latOrigem - 0.003;
-                                  const driverLng = (currentUser?.lng && currentUser.lng !== 0) ? currentUser.lng : lngOrigem - 0.003;
-
-                                  setMapModal({
-                                    open: true,
-                                    origem: { lat: latOrigem, lng: lngOrigem, name: o.lojaNome || origem?.name || 'Retirada' },
-                                    destino: { lat: latDestino, lng: lngDestino, name: isColeta ? 'Ecoponto Municipal' : `Destino (${o.delivery_bairro || 'Entrega'})` },
-                                    motorista: { lat: driverLat, lng: driverLng, name: currentUser?.name || 'Seu Veículo', veiculo: currentUser?.veiculo || 'Caminhão' }
+                                  const resolved = resolveOrderMapModalData(o, store.users, currentUser, {
+                                    isRadar: true,
+                                    includeCurrentDriver: true,
+                                    defaultVehicle: 'Caminhão',
                                   });
+                                  setMapModal({ open: true, ...resolved });
                                 }} 
-                                className="mt-2 text-amber-600 bg-amber-100/50 dark:bg-amber-900/20 p-2 rounded-lg font-bold hover:bg-amber-100 dark:hover:bg-amber-900/40 text-center w-full transition border border-amber-200 dark:border-amber-800 text-xs"
+                                className="mt-2 text-amber-600 bg-amber-100/50 dark:bg-amber-900/20 p-2 rounded-lg font-bold hover:bg-amber-100 dark:hover:bg-amber-900/40 text-center w-full transition border border-amber-200 dark:border-amber-800 text-xs cursor-pointer"
                               >
                                 🗺️ Ver Rota de {o.distancia ? o.distancia.toFixed(1) : '0.0'} km
                               </button>
@@ -823,7 +820,9 @@ export default function CaminhaoDashboard() {
         onClose={() => setMapModal(prev => ({ ...prev, open: false }))} 
         origem={mapModal.origem} 
         destino={mapModal.destino} 
-        motorista={mapModal.motorista} 
+        motorista={mapModal.motorista}
+        orderDistanceKm={mapModal.orderDistanceKm}
+        isRadarPreview={mapModal.isRadarPreview}
       />
 
       {currentUser && (

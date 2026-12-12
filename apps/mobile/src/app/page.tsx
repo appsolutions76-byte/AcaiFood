@@ -9,6 +9,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useAppStore, haversineKm, getRouteDistanceKm, getEstimatedRouteDistanceSync, getRatesForCity, calculateOrderFreight, isCityFeatureEnabled } from "@/store/useAppStore";
 import { OrderRatingCard } from "@/components/ratings/OrderRatingCard";
 import type { MapPoint } from "@/components/MapModal";
+import { resolveOrderMapModalData } from "@/lib/mapNavigation";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { AdBannerCarousel } from "@/components/AdBannerCarousel";
 import { AdStoriesRow } from "@/components/AdStoriesRow";
@@ -94,6 +95,7 @@ export default function StorefrontPage() {
     origem: MapPoint | null;
     destino: MapPoint | null;
     motorista?: MapPoint | null;
+    orderDistanceKm?: number;
   }>({ open: false, origem: null, destino: null, motorista: null });
   const [productSelectModal, setProductSelectModal] = useState<{
     open: boolean;
@@ -2362,19 +2364,12 @@ export default function StorefrontPage() {
                             <div className="flex flex-wrap gap-2 mt-3">
                               <button 
                                 onClick={() => {
-                                  const origemUser = store.users[o.origemId];
-                                  const destinoUser = store.users[o.destinoId];
-                                  const latOrigem = origemUser?.lat || 0;
-                                  const lngOrigem = origemUser?.lng || 0;
-                                  const latDestino = o.deliveryLat || destinoUser?.lat || (latOrigem ? latOrigem + 0.0045 : -1.455);
-                                  const lngDestino = o.deliveryLng || destinoUser?.lng || (lngOrigem ? lngOrigem + 0.0045 : -48.490);
-                                  const motoristaUser = o.motoristaId ? store.users[o.motoristaId] : null;
-                                  setMapModal({
-                                    open: true,
-                                    origem: { lat: latOrigem, lng: lngOrigem, name: o.lojaNome || origemUser?.name || 'Retirada' },
-                                    destino: { lat: latDestino, lng: lngDestino, name: o.clienteNome || destinoUser?.name || 'Entrega' },
-                                    motorista: motoristaUser?.lat ? { lat: motoristaUser.lat, lng: motoristaUser.lng || 0, name: motoristaUser.name || 'Entregador', veiculo: motoristaUser.veiculo || 'moto' } : null
+                                  const resolved = resolveOrderMapModalData(o, store.users, currentUser, {
+                                    isRadar: false,
+                                    includeCurrentDriver: false,
+                                    defaultVehicle: 'Moto',
                                   });
+                                  setMapModal({ open: true, ...resolved });
                                 }} 
                                 className="text-[11px] font-bold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/30 px-2.5 py-1.5 rounded-lg inline-flex items-center gap-1 border border-blue-200 dark:border-blue-800 cursor-pointer"
                               >
@@ -2992,7 +2987,8 @@ export default function StorefrontPage() {
         onClose={() => setMapModal(prev => ({ ...prev, open: false }))} 
         origem={mapModal.origem} 
         destino={mapModal.destino} 
-        motorista={mapModal.motorista} 
+        motorista={mapModal.motorista}
+        orderDistanceKm={mapModal.orderDistanceKm}
       />
 
       <PixModal 
@@ -3338,19 +3334,12 @@ export default function StorefrontPage() {
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <button 
                               onClick={() => {
-                                const origemUser = store.users[o.origemId];
-                                const destinoUser = store.users[o.destinoId];
-                                const latOrigem = origemUser?.lat || 0;
-                                const lngOrigem = origemUser?.lng || 0;
-                                const latDestino = o.deliveryLat || destinoUser?.lat || (latOrigem ? latOrigem + 0.0045 : -1.455);
-                                const lngDestino = o.deliveryLng || destinoUser?.lng || (lngOrigem ? lngOrigem + 0.0045 : -48.490);
-                                const motoristaUser = o.motoristaId ? store.users[o.motoristaId] : null;
-                                setMapModal({
-                                  open: true,
-                                  origem: { lat: latOrigem, lng: lngOrigem, name: o.lojaNome || origemUser?.name || 'Retirada' },
-                                  destino: { lat: latDestino, lng: lngDestino, name: o.clienteNome || destinoUser?.name || 'Entrega' },
-                                  motorista: motoristaUser?.lat ? { lat: motoristaUser.lat, lng: motoristaUser.lng || 0, name: motoristaUser.name || 'Entregador', veiculo: motoristaUser.veiculo || 'moto' } : null
+                                const resolved = resolveOrderMapModalData(o, store.users, currentUser, {
+                                  isRadar: false,
+                                  includeCurrentDriver: false,
+                                  defaultVehicle: 'Moto',
                                 });
+                                setMapModal({ open: true, ...resolved });
                               }} 
                               className="text-[11px] font-bold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/30 px-2.5 py-1.5 rounded-lg inline-flex items-center gap-1 border border-blue-200 dark:border-blue-800 cursor-pointer hover:bg-blue-100"
                             >

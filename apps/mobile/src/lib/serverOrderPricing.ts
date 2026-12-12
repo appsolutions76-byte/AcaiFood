@@ -14,6 +14,8 @@ export interface ServerPricingResult {
   productsSubtotal: number;
   distanceKm: number;
   items: PricedItem[];
+  resolvedDeliveryLat?: number | null;
+  resolvedDeliveryLng?: number | null;
 }
 
 const B2C_DEFAULTS: Record<string, number> = { popular: 20, medio: 26, grosso: 35, branco: 38 };
@@ -80,7 +82,14 @@ export async function priceOrderOnServer(params: {
     // informada pelo app é aceita dentro de limites; o valor sai do pricingEngine.
     const d = Number(params.clientDistanceKm || 0);
     const coletaKm = Number.isFinite(d) && d > 0 ? Math.min(Math.max(d, 0.5), 100) : 3.0;
-    return { ok: true, productsSubtotal: 0, distanceKm: Number(coletaKm.toFixed(2)), items: [] };
+    return {
+      ok: true,
+      productsSubtotal: 0,
+      distanceKm: Number(coletaKm.toFixed(2)),
+      items: [],
+      resolvedDeliveryLat: destLat || null,
+      resolvedDeliveryLng: destLng || null,
+    };
   }
 
   if (!sf) {
@@ -142,5 +151,12 @@ export async function priceOrderOnServer(params: {
   }
 
   const productsSubtotal = Number(priced.reduce((acc, p) => acc + p.unit_price * p.quantity, 0).toFixed(2));
-  return { ok: true, productsSubtotal, distanceKm, items: priced };
+  return {
+    ok: true,
+    productsSubtotal,
+    distanceKm,
+    items: priced,
+    resolvedDeliveryLat: destLat || null,
+    resolvedDeliveryLng: destLng || null,
+  };
 }

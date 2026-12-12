@@ -226,8 +226,8 @@ export async function POST(request: Request) {
         delivery_distance_km: effectiveDbDistance,
         delivery_pin: deliveryPin,
         delivery_address: deliveryInfo?.address || null,
-        delivery_lat: deliveryInfo?.lat ? Number(deliveryInfo.lat) : null,
-        delivery_lng: deliveryInfo?.lng ? Number(deliveryInfo.lng) : null,
+        delivery_lat: deliveryInfo?.lat ? Number(deliveryInfo.lat) : (serverPricing.resolvedDeliveryLat || null),
+        delivery_lng: deliveryInfo?.lng ? Number(deliveryInfo.lng) : (serverPricing.resolvedDeliveryLng || null),
         delivery_reference: effectiveReference,
         delivery_bairro: deliveryInfo?.bairro || auth.user?.bairro || null,
         seller_payout_amount: prePricing.netSellerPayout,
@@ -274,8 +274,8 @@ export async function POST(request: Request) {
               delivery_distance_km: effectiveDbDistance,
               delivery_pin: deliveryPin,
               delivery_address: deliveryInfo?.address || null,
-              delivery_lat: deliveryInfo?.lat ? Number(deliveryInfo.lat) : null,
-              delivery_lng: deliveryInfo?.lng ? Number(deliveryInfo.lng) : null,
+              delivery_lat: deliveryInfo?.lat ? Number(deliveryInfo.lat) : (serverPricing.resolvedDeliveryLat || null),
+              delivery_lng: deliveryInfo?.lng ? Number(deliveryInfo.lng) : (serverPricing.resolvedDeliveryLng || null),
               delivery_reference: effectiveReference,
               delivery_bairro: deliveryInfo?.bairro || auth.user?.bairro || null
             };

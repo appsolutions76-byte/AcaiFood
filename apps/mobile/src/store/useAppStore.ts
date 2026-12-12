@@ -8,6 +8,7 @@ import { cpfCnpjErrorMessage } from '@/lib/document';
 import { initAudioUnlock } from '@/lib/soundAlerts';
 import { triggerAlert, setRealtimeStatus } from '@/lib/appNotify';
 import { detectSignupOrigin, getStoredAffiliateRef } from '@/lib/signupOrigin';
+import { findOriginUserForOrder, isValidCoord } from '@/lib/mapNavigation';
 
 // R37 (segurança): chaves/segredos que NUNCA podem ficar no estado do app, no
 // localStorage nem ser gravados em cities.rates. A chave do Asaas vive só na
@@ -248,6 +249,11 @@ export interface Order {
   deliveryLat?: number;
   deliveryLng?: number;
   deliveryReference?: string;
+  delivery_bairro?: string;
+  origem_bairro?: string;
+  originLat?: number;
+  originLng?: number;
+  isRadarPreview?: boolean;
   lojaEndereco?: string;
   lojaTelefone?: string;
   payoutSellerDone?: boolean;
@@ -3662,12 +3668,26 @@ export const useAppStore = create<AppState>()(
 
             const fetchedUsersMap: Record<string, any> = {};
             if (missingUserIds.size > 0) {
-               const { data: uData } = await supabase.from('users').select('id, name, phone, telefone, endereco, address, bairro, cidade, role').in('id', Array.from(missingUserIds));
+               const { data: uData } = await supabase
+                 .from('users')
+                 .select('id, name, phone, telefone, endereco, address, bairro, cidade, role, latitude, longitude, vehicle_type')
+                 .in('id', Array.from(missingUserIds));
                if (uData && uData.length > 0) {
                   uData.forEach((u: any) => { 
+                    const prevU = state.users[u.id] || {};
+                    const parsedLat = Number(u.latitude);
+                    const parsedLng = Number(u.longitude);
+                    const veiculo = u.vehicle_type === 'MOTO' ? 'Moto'
+                      : u.vehicle_type === 'TRUCK' ? 'Caminhão'
+                      : u.vehicle_type === 'DUMP_TRUCK' ? 'Caçamba'
+                      : prevU.veiculo;
                     fetchedUsersMap[u.id] = {
+                      ...prevU,
                       ...u,
-                      freteSubsidyPct: u.frete_subsidy_pct ?? u.freteSubsidyPct ?? 0
+                      lat: Number.isFinite(parsedLat) && parsedLat !== 0 ? parsedLat : (prevU.lat || 0),
+                      lng: Number.isFinite(parsedLng) && parsedLng !== 0 ? parsedLng : (prevU.lng || 0),
+                      veiculo,
+                      freteSubsidyPct: u.frete_subsidy_pct ?? u.freteSubsidyPct ?? prevU.freteSubsidyPct ?? 0
                     }; 
                   });
                   set(prev => ({ users: { ...prev.users, ...fetchedUsersMap } }));
@@ -3845,6 +3865,11 @@ export const useAppStore = create<AppState>()(
                        deliveryLat: dbOrder.delivery_lat || localOrder?.deliveryLat,
                        deliveryLng: dbOrder.delivery_lng || localOrder?.deliveryLng,
                        deliveryReference: dbOrder.delivery_reference || localOrder?.deliveryReference,
+                       delivery_bairro: dbOrder.delivery_bairro || allUsers[dbOrder.buyer_id]?.bairro || localOrder?.delivery_bairro,
+                       origem_bairro: sfUser?.bairro || allUsers[resolvedPartnerId]?.bairro || localOrder?.origem_bairro,
+                       originLat: isValidCoord(sfUser?.lat, sfUser?.lng) ? Number(sfUser.lat) : (isValidCoord(allUsers[resolvedPartnerId]?.lat, allUsers[resolvedPartnerId]?.lng) ? Number(allUsers[resolvedPartnerId].lat) : localOrder?.originLat),
+                       originLng: isValidCoord(sfUser?.lat, sfUser?.lng) ? Number(sfUser.lng) : (isValidCoord(allUsers[resolvedPartnerId]?.lat, allUsers[resolvedPartnerId]?.lng) ? Number(allUsers[resolvedPartnerId].lng) : localOrder?.originLng),
+                       isRadarPreview: false,
                        payoutSellerDone: !!dbOrder.payout_seller_done || !!localOrder?.payoutSellerDone,
                        payoutDriverDone: !!dbOrder.payout_driver_done || !!localOrder?.payoutDriverDone,
                        clienteNome: dbOrder.buyer?.name || allUsers[dbOrder.buyer_id]?.name || localOrder?.clienteNome,
@@ -3854,11 +3879,11 @@ export const useAppStore = create<AppState>()(
                        lojaTelefone: sfUser?.phone || sfUser?.telefone || localOrder?.lojaTelefone,
                        motoristaNome: dbOrder.driver?.name || allUsers[dbOrder.driver_id]?.name,
                        criadoPor: localOrder?.criadoPor || dbOrder.buyer_id,
-                       origemId: localOrder?.origemId || (dbOrder.order_type === 'COLETA' ? (dbOrder.buyer_id || sfPartnerId) : (dbOrder.order_type === 'B2B' ? resolvedPartnerId : (dbOrder.storefront?.partner_id || dbOrder.seller_storefront_id))),
+                       origemId: (dbOrder.order_type === 'COLETA' ? (dbOrder.buyer_id || sfPartnerId) : resolvedPartnerId) || localOrder?.origemId,
                        destinoId: localOrder?.destinoId || (dbOrder.order_type === 'COLETA' ? 'ecoponto' : dbOrder.buyer_id),
                        cidadeOrigem: dbOrder.storefront?.partner?.cidade || dbOrder.buyer?.cidade || sfUser?.cidade || 'Belém',
                        clienteId: localOrder?.clienteId || (dbOrder.order_type === 'B2C' ? dbOrder.buyer_id : undefined),
-                       lojaId: localOrder?.lojaId || (dbOrder.order_type === 'COLETA' ? (dbOrder.buyer_id || sfPartnerId) : (dbOrder.order_type === 'B2B' ? dbOrder.buyer_id : resolvedPartnerId)),
+                       lojaId: (dbOrder.order_type === 'COLETA' ? (dbOrder.buyer_id || sfPartnerId) : (dbOrder.order_type === 'B2B' ? dbOrder.buyer_id : resolvedPartnerId)) || localOrder?.lojaId,
                        fornecedorId: localOrder?.fornecedorId || (dbOrder.order_type === 'B2B' ? resolvedPartnerId : undefined),
                        seller_storefront_id: dbOrder.seller_storefront_id,
                        sellerStorefrontId: dbOrder.seller_storefront_id,
@@ -3915,7 +3940,7 @@ export const useAppStore = create<AppState>()(
                  if (radarErr) {
                    const { data: directRadar } = await supabase
                      .from('orders')
-                     .select('id, order_type, status, delivery_distance_km, driver_payout_amount, delivery_bairro, delivery_lat, delivery_lng, created_at')
+                     .select('id, order_type, status, delivery_distance_km, driver_payout_amount, delivery_bairro, delivery_lat, delivery_lng, seller_storefront_id, buyer_id, created_at')
                      .is('driver_id', null)
                      .in('status', ['READY', 'SEARCHING_OPERATOR', 'ready'])
                      .eq('is_hidden', false)
@@ -3929,25 +3954,60 @@ export const useAppStore = create<AppState>()(
                  if (Array.isArray(finalRadarList) && finalRadarList.length > 0) {
                    const radarOrders: any[] = finalRadarList.map((item: any) => {
                      const isReady = item.status === 'READY' || item.status === 'SEARCHING_OPERATOR' || item.status === 'ready';
+                     const orderType = item.order_type || 'B2C';
+
+                     // Resolve o estabelecimento de origem: primeiro pelas colunas da RPC (R73),
+                     // e com fallback imediato no dicionário `allUsers` por storefront/nome+bairro.
+                     const matchedOriginUser =
+                       (item.origin_id && allUsers[item.origin_id]) ||
+                       findOriginUserForOrder(
+                         {
+                           type: orderType,
+                           origemId: item.origin_id || (orderType === 'COLETA' ? item.buyer_id : undefined),
+                           lojaId: item.origin_id,
+                           seller_storefront_id: item.seller_storefront_id,
+                           lojaNome: item.origin_name,
+                           origem_bairro: item.origin_bairro,
+                         },
+                         allUsers
+                       );
+
+                     const resolvedOriginId = item.origin_id || matchedOriginUser?.id || (orderType === 'COLETA' ? item.buyer_id : undefined);
+                     const rawOriginLat = Number(item.origin_lat || matchedOriginUser?.lat || 0);
+                     const rawOriginLng = Number(item.origin_lng || matchedOriginUser?.lng || 0);
+                     const hasOriginCoords = isValidCoord(rawOriginLat, rawOriginLng);
+
+                     const rawDestLat = Number(item.approx_lat ?? item.delivery_lat ?? 0);
+                     const rawDestLng = Number(item.approx_lng ?? item.delivery_lng ?? 0);
+                     const hasDestCoords = isValidCoord(rawDestLat, rawDestLng);
+
                      return {
                        id: item.id,
-                       title: item.order_type === 'COLETA' ? 'Coleta de Caçamba' : (item.order_type === 'B2B' ? 'Carga B2B' : 'Corrida B2C'),
-                       type: item.order_type || 'B2C',
+                       title: orderType === 'COLETA' ? 'Coleta de Caçamba' : (orderType === 'B2B' ? 'Carga B2B' : 'Corrida B2C'),
+                       type: orderType,
                        status: isReady ? 'pronto' : 'pendente',
                        motoristaId: null,
+                       origemId: resolvedOriginId,
+                       lojaId: orderType === 'B2B' ? undefined : resolvedOriginId,
+                       fornecedorId: orderType === 'B2B' ? resolvedOriginId : undefined,
+                       seller_storefront_id: item.seller_storefront_id,
                        distancia: Number(item.delivery_distance_km || 0),
                        valor: Number(item.driver_payout_amount || 0),
                        totalValue: Number(item.driver_payout_amount || 0),
                        driver_amount: Number(item.driver_payout_amount || 0),
                        driver_payout_amount: Number(item.driver_payout_amount || 0),
-                       lojaNome: item.origin_name || 'Estabelecimento Parceiro',
-                       lojaEndereco: item.origin_bairro || 'Retirada',
-                       origem_bairro: item.origin_bairro || 'Centro',
+                       lojaNome: item.origin_name || matchedOriginUser?.name || 'Estabelecimento Parceiro',
+                       lojaEndereco: item.origin_address || matchedOriginUser?.endereco || item.origin_bairro || 'Retirada',
+                       origem_bairro: item.origin_bairro || matchedOriginUser?.bairro || 'Centro',
+                       cidadeOrigem: item.origin_cidade || matchedOriginUser?.cidade || currentUser?.cidade || 'Belém',
+                       originLat: hasOriginCoords ? rawOriginLat : undefined,
+                       originLng: hasOriginCoords ? rawOriginLng : undefined,
                        delivery_bairro: item.delivery_bairro || 'Destino',
                        deliveryAddress: item.delivery_bairro || 'Bairro de destino',
                        deliveryReference: undefined,
-                       deliveryLat: item.approx_lat ? Number(item.approx_lat) : undefined,
-                       deliveryLng: item.approx_lng ? Number(item.approx_lng) : undefined,
+                       deliveryLat: hasDestCoords ? rawDestLat : undefined,
+                       deliveryLng: hasDestCoords ? rawDestLng : undefined,
+                       isRadarPreview: true,
                        clienteNome: 'Cliente AçaíFood',
                        clienteTelefone: undefined,
                        produtos: [],
