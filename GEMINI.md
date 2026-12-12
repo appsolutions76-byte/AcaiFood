@@ -6,7 +6,7 @@ Consulte o arquivo oficial e detalhado de regras e memória em:
 👉 [`.agents/AGENTS.md`](file:///c:/Users/Administrator/Documents/AppSolutions76/açaifoodV1/.agents/AGENTS.md)
 
 ### Resumo das Diretrizes Principais:
-1. **Identificação:** Monorepo AçaíFood (`apps/mobile` em Next.js 15, React 19, Tailwind CSS v4, Supabase, Asaas BaaS).
+1. **Identificação:** Monorepo AçaíFood (`apps/mobile` em Next.js 16, React 19, Tailwind CSS v4, Supabase, Asaas BaaS).
 2. **Ambientes Oficiais:** `https://www.acaifood.app.br/` e `https://acai-food-mobile.vercel.app/`.
 3. **Repositório Git:** `https://github.com/appsolutions76-byte/AcaiFood.git` (branch `main`).
 4. **Regras de Negócio e Segurança:**

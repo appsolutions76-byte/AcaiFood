@@ -206,17 +206,17 @@ export async function POST(request: Request) {
       }
 
       const msgItem: SupportMessageItem = {
-        id: message.id || `sup-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+        id: `sup-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
         user_id: userRecord.id,
         user_name: userRecord.name || message.user_name || 'Usuário Cadastrado',
         user_role: userRecord.role || message.user_role || 'cliente',
         user_phone: userRecord.phone || userRecord.telefone || message.user_phone || '',
         user_email: userRecord.email || message.user_email || '',
         category: message.category || 'geral',
-        content: message.content || '',
+        content: String(message.content || '').slice(0, 4000),
         sender: wantsAdminSender && senderIsAdmin ? 'admin' : 'user',
         is_read: false,
-        status: message.status || 'aberto',
+        status: senderIsAdmin && message.status ? message.status : 'aberto',
         created_at: new Date().toISOString()
       };
 
@@ -250,17 +250,18 @@ export async function POST(request: Request) {
       const protocol = body.protocol || `ASAAS-${Date.now()}`;
       const nowIso = new Date().toISOString();
 
-      try {
-        await supabase
-          .from('support_messages')
-          .update({
-            forwarded_to_asaas: true,
-            forwarded_to_asaas_at: nowIso,
-            asaas_protocol: protocol,
-            updated_at: nowIso
-          })
-          .eq('user_id', userId);
-      } catch (_err) {}
+      const { error: fwdErr } = await supabase
+        .from('support_messages')
+        .update({
+          forwarded_to_asaas: true,
+          forwarded_to_asaas_at: nowIso,
+          asaas_protocol: protocol,
+          updated_at: nowIso
+        })
+        .eq('user_id', userId);
+      if (fwdErr) {
+        return NextResponse.json({ error: `Erro ao encaminhar chamado: ${fwdErr.message}` }, { status: 500 });
+      }
 
       await logAdminAction({
         actorId: adminActorId,
@@ -285,19 +286,20 @@ export async function POST(request: Request) {
       const notes = body.notes || '';
       const nowIso = new Date().toISOString();
 
-      try {
-        await supabase
-          .from('support_messages')
-          .update({
-            status: status || 'resolvido',
-            is_read: true,
-            is_merited: isMerited,
-            resolved_at: nowIso,
-            resolution_notes: notes,
-            updated_at: nowIso
-          })
-          .eq('user_id', userId);
-      } catch (_err) {}
+      const { error: resErr } = await supabase
+        .from('support_messages')
+        .update({
+          status: status || 'resolvido',
+          is_read: true,
+          is_merited: isMerited,
+          resolved_at: nowIso,
+          resolution_notes: notes,
+          updated_at: nowIso
+        })
+        .eq('user_id', userId);
+      if (resErr) {
+        return NextResponse.json({ error: `Erro ao resolver chamado: ${resErr.message}` }, { status: 500 });
+      }
 
       await logAdminAction({
         actorId: adminActorId,

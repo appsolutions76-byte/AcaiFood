@@ -205,7 +205,11 @@ export async function GET(request: Request) {
 
     if (format === 'csv') {
       const money = (v: number) => v.toFixed(2).replace('.', ',');
-      const esc = (s: string) => `"${String(s || '').replace(/"/g, '""')}"`;
+      const esc = (s: string) => {
+        const raw = String(s || '');
+        const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+        return `"${safe.replace(/"/g, '""')}"`;
+      };
       const lines: string[] = [];
       lines.push(`FECHAMENTO MENSAL AÇAÍFOOD — BASE PARA NOTAS FISCAIS;${month}`);
       lines.push('Competência: data de conclusão do pedido (horário de Belém). Só pedidos concluídos.');

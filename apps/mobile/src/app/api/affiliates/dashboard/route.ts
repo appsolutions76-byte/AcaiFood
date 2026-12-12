@@ -64,14 +64,25 @@ export async function GET(request: Request) {
       .eq('key', 'affiliate_referral_rules')
       .maybeSingle();
 
+    const maskEmail = (raw?: string | null) => {
+      const e = String(raw || '').trim();
+      const at = e.indexOf('@');
+      if (at <= 1) return e ? '***' : '';
+      return `${e.slice(0, 2)}***${e.slice(at)}`;
+    };
+
     const rules = cfgRow?.value || { referral_basis: {}, affiliate_defaults: {} };
     const referrals = (rawReferrals || []).map((r: any) => {
       const basis =
         rules?.referral_basis?.[r.referred_user_id] ||
         rules?.affiliate_defaults?.[affiliate.id]?.[r.referred_role] ||
         'platform_revenue';
+      const maskedUsers = r.users
+        ? { ...r.users, email: maskEmail(r.users.email) }
+        : r.users;
       return {
         ...r,
+        users: maskedUsers,
         commission_basis: basis, // 'platform_revenue' | 'net_revenue'
       };
     });
@@ -84,9 +95,9 @@ export async function GET(request: Request) {
       .order('credited_at', { ascending: false })
       .limit(20);
 
-    // 4. Calcular total acumulado no mês atual
-    const now = new Date();
-    const firstDayOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
+    // 4. Calcular total acumulado no mês atual (fuso Belém UTC-3 — R80 B4)
+    const nowBelem = new Date(Date.now() - 3 * 60 * 60 * 1000);
+    const firstDayOfMonth = new Date(Date.UTC(nowBelem.getUTCFullYear(), nowBelem.getUTCMonth(), 1, 3, 0, 0)).toISOString();
 
     const { data: monthLedger } = await supabase
       .from('affiliate_commission_ledger')
@@ -159,7 +170,7 @@ export async function GET(request: Request) {
       withdrawals: withdrawals || [],
       rules: {
         bonus_per_store: Number(affiliate.bonus_per_store || 0),
-        bonus_per_courier: Number(affiliate.bonus_per_client || 0),
+        bonus_per_courier: Number((affiliate as any).bonus_per_courier ?? affiliate.bonus_per_client ?? 0),
         bonus_per_client: Number(affiliate.bonus_per_client || 0),
         commission_pct: Number(affiliate.commission_pct || 0),
         commission_months: affiliate.commission_months,

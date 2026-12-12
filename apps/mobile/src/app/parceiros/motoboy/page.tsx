@@ -206,21 +206,10 @@ export default function MotoboyDashboard() {
     });
   }, []);
 
-  // Consulta do radar de entregas (R40: a cada 6 s e só com o app na tela; antes 3,5 s sempre).
-  // Ao voltar para o app, a recarga é imediata (visibilitychange no store).
+  // R80 (AL-13): carregamento inicial do radar; o auto-refresh de 15s e Realtime já rodam no store (evita intervalo duplicado)
   useEffect(() => {
     if (!mounted || !currentUser?.id || currentUser.status === 'paused') return;
     store.fetchOrders(currentUser.id, false);
-
-    const intervalId = setInterval(() => {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      const s = useAppStore.getState();
-      if (s.currentUser?.id && s.currentUser.status !== 'paused') {
-        s.fetchOrders(s.currentUser.id, false);
-      }
-    }, 15000); // 11/12: 6 s -> 15 s (sobrecarga do banco); novas corridas chegam pelo Realtime
-
-    return () => clearInterval(intervalId);
   }, [mounted, currentUser?.id, currentUser?.status]);
 
   // Captura contínua do GPS em tempo real quando Online (R77: filtro de precisão <= 100m + refresh ao voltar do Google Maps)

@@ -3,7 +3,7 @@ import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
 import { authorizeRequest, unauthorizedResponse } from '@/lib/apiAuth';
 
 export async function POST(request: Request) {
-  const auth = await authorizeRequest(request, ['admin', 'loja', 'fornecedor', 'motorista', 'cliente']);
+  const auth = await authorizeRequest(request, ['admin', 'loja', 'fornecedor', 'motorista', 'cliente', 'afiliado']);
   if (!auth.authorized || !auth.user?.id) return unauthorizedResponse(auth.error);
 
   try {
@@ -41,7 +41,7 @@ export async function POST(request: Request) {
         .update({ delivery_lat: finalLat, delivery_lng: finalLng })
         .eq('id', cleanOrderId)
         .eq('buyer_id', userId)
-        .in('status', ['PENDING', 'AWAITING_PAYMENT', 'PAID', 'PREPARING', 'READY', 'SEARCHING_OPERATOR', 'DELIVERING'])
+        .in('status', ['PENDING', 'AWAITING_PAYMENT', 'PAID', 'PREPARING', 'READY', 'SEARCHING_OPERATOR', 'DELIVERING', 'IN_TRANSIT'])
         .select('id');
 
       if (orderErr) {
@@ -90,7 +90,7 @@ export async function POST(request: Request) {
           .from('orders')
           .update({ delivery_lat: finalLat, delivery_lng: finalLng })
           .eq('buyer_id', userId)
-          .in('status', ['PENDING', 'AWAITING_PAYMENT', 'PAID', 'PREPARING', 'READY', 'SEARCHING_OPERATOR', 'DELIVERING'])
+          .in('status', ['PENDING', 'AWAITING_PAYMENT', 'PAID', 'PREPARING', 'READY', 'SEARCHING_OPERATOR', 'DELIVERING', 'IN_TRANSIT'])
           .not('delivery_lat', 'is', null)
           .not('delivery_lng', 'is', null);
       } catch (_syncErr) {}

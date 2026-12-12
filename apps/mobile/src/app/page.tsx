@@ -1763,7 +1763,7 @@ export default function StorefrontPage() {
                                                                 isChecked ? <CheckSquare className="w-4 h-4 text-white shrink-0" /> : <Square className="w-4 h-4 text-zinc-400 shrink-0" />
                                                               )}
                                                            <span>{opt.name}</span>
-                                                           {opt.price > 0 && <span className="opacity-80 text-[10px] font-normal">(+R$ ${opt.price.toFixed(2)})</span>}
+                                                           {opt.price > 0 && <span className="opacity-80 text-[10px] font-normal">(+R$ {opt.price.toFixed(2)})</span>}
                                                          </button>
                                                        );
                                                      })}
@@ -1936,8 +1936,12 @@ export default function StorefrontPage() {
                             {batedeirasAll
                               .filter((l: any) => !lojaIndisponivel(l))
                               .sort((a: any, b: any) => {
-                                const distA = (a.lat && currentUser?.lat) ? haversineKm(a.lat, a.lng!, currentUser!.lat, currentUser!.lng!) : 999;
-                                const distB = (b.lat && currentUser?.lat) ? haversineKm(b.lat, b.lng!, currentUser!.lat, currentUser!.lng!) : 999;
+                                const refLat = gpsLocation?.lat ?? (hasConfirmedHomeGps ? currentUser?.lat : undefined);
+                                const refLng = gpsLocation?.lng ?? (hasConfirmedHomeGps ? currentUser?.lng : undefined);
+                                const aOk = isValidCoord(a.lat, a.lng) && !isDefaultFallbackCoord(a.lat, a.lng);
+                                const bOk = isValidCoord(b.lat, b.lng) && !isDefaultFallbackCoord(b.lat, b.lng);
+                                const distA = (aOk && refLat !== undefined && refLng !== undefined) ? haversineKm(a.lat, a.lng!, refLat, refLng) : 999;
+                                const distB = (bOk && refLat !== undefined && refLng !== undefined) ? haversineKm(b.lat, b.lng!, refLat, refLng) : 999;
                                 return distA - distB;
                               })
                               .slice(0, 6)
@@ -3580,7 +3584,7 @@ export default function StorefrontPage() {
                             >
                               📄 Comprovante Asaas
                             </button>
-                            {(o.status === 'entregue' || o.status === 'arquivado') && (
+                            {(o.status === 'entregue' || o.status === 'arquivado') && Boolean(o.motoristaId) && !(o as any).selfDelivery && !isCityFeatureEnabled(o.cidadeOrigem || currentUser?.cidade, store.cities, 'ratings_enabled') && (
                               o.driverRating !== undefined && o.driverRating !== null ? (
                                 <div className="flex items-center gap-1.5 bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800/60 px-2.5 py-1.5 rounded-lg text-xs">
                                   <span className="flex text-amber-500 font-black">

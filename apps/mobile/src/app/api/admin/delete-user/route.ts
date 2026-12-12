@@ -12,8 +12,8 @@ export async function POST(request: Request) {
     const body = await request.json();
     const { userId } = body;
 
-    if (!userId) {
-      return NextResponse.json({ error: 'userId é obrigatório para exclusão' }, { status: 400 });
+    if (!userId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(userId))) {
+      return NextResponse.json({ error: 'userId UUID válido é obrigatório para exclusão' }, { status: 400 });
     }
 
     const supabase = getSupabaseAdmin();
@@ -25,9 +25,15 @@ export async function POST(request: Request) {
 
     const { data: before } = await supabase
       .from('users')
-      .select('id, name, role, status, asaas_account_status, created_at')
+      .select('id, name, role, is_admin, status, asaas_account_status, created_at')
       .eq('id', userId)
       .maybeSingle();
+
+    // R80 (MD-03): impede excluir outro administrador pelo painel
+    const targetRole = String(before?.role || '').toLowerCase();
+    if (before?.is_admin === true || targetRole === 'admin' || targetRole === 'administrador') {
+      return NextResponse.json({ error: 'Contas de administrador não podem ser excluídas por esta rota.' }, { status: 403 });
+    }
 
     // Registros financeiros devem ser guardados (contrato BaaS e lei). Com pedidos pagos
     // ou saques, a conta deve ser bloqueada, não apagada — salvo liberação explícita.

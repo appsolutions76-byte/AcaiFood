@@ -1480,8 +1480,8 @@ function CadastroForm() {
                           className="text-purple-600 focus:ring-purple-500"
                         />
                         <span>
-                          Estou em outro local (definir GPS padrão e ajustar
-                          depois)
+                          Estou em outro local (confirmar localização exata
+                          depois no painel)
                         </span>
                       </label>
                     </div>

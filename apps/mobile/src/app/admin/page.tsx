@@ -5690,7 +5690,7 @@ function AdminDashboardContent() {
                     <button
                       type="button"
                       onClick={() => {
-                        const norm = selectedCityForRates.name.trim().toLowerCase();
+                        const norm = cityKey(selectedCityForRates.name);
                         const existing = activationConfig.cityConfigs?.[norm];
                         const cb = activationConfig.cityBreakdown?.find((item: any) => item.normalizedCity === norm);
                         setCityModalData({
@@ -5711,7 +5711,7 @@ function AdminDashboardContent() {
                   </div>
 
                   {(() => {
-                    const norm = selectedCityForRates.name.trim().toLowerCase();
+                    const norm = cityKey(selectedCityForRates.name);
                     const cCfg = activationConfig.cityConfigs?.[norm];
                     const isCustom = Boolean(cCfg);
                     const sQuota = cCfg?.storeFreeQuota ?? activationConfig.storeFreeQuota ?? 30;

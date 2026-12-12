@@ -948,7 +948,10 @@ export default function BatedeiraDashboard() {
     let financeText = '';
     if (o.type === 'B2C') financeText = `Bruto: ${formatMoney(o.valor)} | Sub. Frete: ${formatMoney(o.taxas.entregaLoja)} | Líquido: ${formatMoney(o.taxas.repasse)}`;
     else if (o.type === 'B2B') financeText = `Custo Lata Açaí: ${formatMoney(o.valor)} | Frete Pago: ${formatMoney(o.taxas.entregaLoja)} | Gasto Total: ${formatMoney(o.valor + o.taxas.entregaLoja)}`;
-    else if (o.type === 'COLETA') financeText = `Serviço Base: ${formatMoney(o.valor)} | Gasto Extra: ${formatMoney(-o.taxas.repasse - o.valor)} | Custo Total: ${formatMoney(-o.taxas.repasse)}`;
+    else if (o.type === 'COLETA') {
+      const coletaTotal = Math.max(0, Number(o.taxas?.entregaCliente || o.taxas?.entregaLoja || o.valor || 0));
+      financeText = `Serviço de Coleta/Caçamba: ${formatMoney(coletaTotal)}`;
+    }
 
     return (
       <div key={o.id} className={`bg-white dark:bg-zinc-900 p-4 rounded-xl shadow-sm border border-l-4 ${isCanceled ? 'border-red-300 opacity-60 border-l-red-400' : (o.type === 'B2C' ? 'border-l-purple-500' : o.type === 'B2B' ? 'border-l-emerald-500' : 'border-l-amber-500')} flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4`}>
@@ -1057,12 +1060,8 @@ export default function BatedeiraDashboard() {
                     <button 
                       type="button"
                       onClick={() => {
-                        const forn = store.users?.[o.origemId];
-                        const dist = (forn?.lat && currentUser?.lat) ? haversineKm(forn.lat, forn.lng!, currentUser.lat, currentUser.lng!) : 0;
-                        const freteTotal = dist * rates.b2b_km;
-                        const subsidy = forn?.freteSubsidyPct || 0;
-                        const freteLoja = freteTotal * (1 - subsidy / 100);
-                        const totalToPay = (o.valor || 0) + freteLoja;
+                        const officialFreight = Number(o.taxas?.entregaLoja || o.taxas?.entregaCliente || 0);
+                        const totalToPay = Number(((o.valor || 0) + officialFreight).toFixed(2));
 
                         setPixModalData({
                           open: true,

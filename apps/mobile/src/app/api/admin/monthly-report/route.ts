@@ -127,18 +127,23 @@ export async function GET(request: Request) {
       rows.push('');
       rows.push('ID_CHAMADO;NOME_USUARIO;PERFIL;CATEGORIA;STATUS;ENCAMINHADO_ASAAS;PROTOCOLO_ASAAS;PROCEDENTE;CRIADO_EM;RESOLVIDO_EM');
 
+      const escCsv = (val: any) => {
+        const raw = String(val ?? '');
+        const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+        return `"${safe.replace(/"/g, '""')}"`;
+      };
       for (const t of allTickets) {
         rows.push([
-          `"${t.id}"`,
-          `"${(t.user_name || '').replace(/"/g, '""')}"`,
-          `"${t.user_role || ''}"`,
-          `"${t.category || 'geral'}"`,
-          `"${t.status}"`,
-          `"${t.forwarded_to_asaas ? 'SIM' : 'NAO'}"`,
-          `"${t.asaas_protocol || ''}"`,
-          `"${t.is_merited === true ? 'SIM' : t.is_merited === false ? 'NAO' : 'EM_ANALISE'}"`,
-          `"${t.created_at || ''}"`,
-          `"${t.resolved_at || ''}"`
+          escCsv(t.id),
+          escCsv(t.user_name || ''),
+          escCsv(t.user_role || ''),
+          escCsv(t.category || 'geral'),
+          escCsv(t.status),
+          escCsv(t.forwarded_to_asaas ? 'SIM' : 'NAO'),
+          escCsv(t.asaas_protocol || ''),
+          escCsv(t.is_merited === true ? 'SIM' : t.is_merited === false ? 'NAO' : 'EM_ANALISE'),
+          escCsv(t.created_at || ''),
+          escCsv(t.resolved_at || '')
         ].join(';'));
       }
 

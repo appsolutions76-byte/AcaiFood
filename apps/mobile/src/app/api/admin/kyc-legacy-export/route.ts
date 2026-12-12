@@ -44,22 +44,27 @@ export async function GET(request: Request) {
       const cep = u.postal_code || '66000-000';
       const status = (!u.birth_date || !u.postal_code) ? 'REGULARIZACAO_PENDENTE_ASAAS' : 'REGULARIZADO_OU_PADRAO';
 
+      const escCsv = (val: any) => {
+        const raw = String(val ?? '');
+        const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+        return `"${safe.replace(/"/g, '""')}"`;
+      };
       const line = [
-        `"${u.id}"`,
-        `"${(u.name || '').replace(/"/g, '""')}"`,
-        `"${(u.email || '').replace(/"/g, '""')}"`,
-        `"${u.role || ''}"`,
-        `"${cleanCpfCnpj}"`,
-        `"${u.telefone || ''}"`,
-        `"${(u.endereco || '').replace(/"/g, '""')}"`,
-        `"${(u.bairro || '').replace(/"/g, '""')}"`,
-        `"${(u.cidade || '').replace(/"/g, '""')}"`,
-        `"${cep}"`,
-        `"${birthDate}"`,
-        `"${income}"`,
-        `"${companyType}"`,
-        `"${u.asaas_account_id || ''}"`,
-        `"${u.asaas_wallet_id || ''}"`,
+        escCsv(u.id),
+        escCsv(u.name || ''),
+        escCsv(u.email || ''),
+        escCsv(u.role || ''),
+        escCsv(cleanCpfCnpj),
+        escCsv(u.telefone || ''),
+        escCsv(u.endereco || ''),
+        escCsv(u.bairro || ''),
+        escCsv(u.cidade || ''),
+        escCsv(cep),
+        escCsv(birthDate),
+        escCsv(income),
+        escCsv(companyType),
+        escCsv(u.asaas_account_id || ''),
+        escCsv(u.asaas_wallet_id || ''),
         `"${u.created_at || ''}"`,
         `"${status}"`
       ].join(';');

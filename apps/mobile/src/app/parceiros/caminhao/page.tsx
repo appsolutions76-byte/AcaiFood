@@ -59,6 +59,7 @@ export default function CaminhaoDashboard() {
   const [gpsSignal, setGpsSignal] = useState<{ state: 'idle' | 'ok' | 'weak' | 'error'; accuracy?: number }>({ state: 'idle' });
   const hasGoodFixRef = React.useRef(false);
   const [pinInputs, setPinInputs] = useState<Record<string, string>>({});
+  const [acceptingOrderId, setAcceptingOrderId] = useState<string | null>(null);
   const [partnerManualOpen, setPartnerManualOpen] = useState(false);
   const [isWithdrawing, setIsWithdrawing] = useState(false);
   const [payingOrderId, setPayingOrderId] = useState<string | null>(null);
@@ -91,20 +92,10 @@ export default function CaminhaoDashboard() {
     s.startRealtime({ lite: true });
   }, []);
 
-  // Consulta do radar (R41: a cada 6 s e só com o app na tela; antes 3,5 s sempre)
+  // R80 (AL-13): carregamento inicial do radar; o auto-refresh de 15s e Realtime já rodam no store (evita intervalo duplicado)
   useEffect(() => {
     if (!mounted || !currentUser?.id || currentUser.status === 'paused') return;
     store.fetchOrders(currentUser.id, false);
-
-    const intervalId = setInterval(() => {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      const s = useAppStore.getState();
-      if (s.currentUser?.id && s.currentUser.status !== 'paused') {
-        s.fetchOrders(s.currentUser.id, false);
-      }
-    }, 15000); // 11/12: 6 s -> 15 s (sobrecarga do banco); novas corridas chegam pelo Realtime
-
-    return () => clearInterval(intervalId);
   }, [mounted, currentUser?.id, currentUser?.status]);
 
   // Captura contínua do GPS em tempo real quando Online (R77: filtro de precisão <= 100m + refresh ao voltar do Google Maps)
@@ -774,8 +765,22 @@ export default function CaminhaoDashboard() {
                                 🗺️ Ver Rota de {o.distancia ? o.distancia.toFixed(1) : '0.0'} km
                               </button>
                           </div>
-                          <button onClick={() => store.acaoPedido(o.id, 'aceitar_motorista')} className="w-full bg-amber-600 hover:bg-amber-700 text-white text-base font-bold py-3.5 rounded-xl transition shadow-md">
-                            {isColeta ? '🚛 Aceitar Coleta' : 'Aceitar Frete'}
+                          <button
+                            type="button"
+                            disabled={acceptingOrderId === o.id}
+                            onClick={async () => {
+                              if (acceptingOrderId) return;
+                              setAcceptingOrderId(o.id);
+                              try {
+                                await store.acaoPedido(o.id, 'aceitar_motorista');
+                                setActiveTab('ativos');
+                              } finally {
+                                setAcceptingOrderId(null);
+                              }
+                            }}
+                            className="w-full bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white text-base font-bold py-3.5 rounded-xl transition shadow-md cursor-pointer"
+                          >
+                            {acceptingOrderId === o.id ? '⏳ Aceitando...' : (isColeta ? '🚛 Aceitar Coleta' : 'Aceitar Frete')}
                           </button>
                       </div>
                     )

@@ -1347,13 +1347,19 @@ export const useAppStore = create<AppState>()(
                         ) {
                           triggerAlert('pedido', String(newOrder.id), 'Novo pedido no AçaíFood!', 'Um cliente acabou de pagar. Abra o painel para preparar o pedido.');
                         }
-                        // 2. Sinal sonoro de Nova Chamada de Frete/Entrega para Motoboy, Caminhão e Caçamba
+                        // 2. Sinal sonoro de Nova Chamada de Frete/Entrega filtrado por modal/veículo (R80 AL-13)
                         else if (
                           (userRole === 'motorista' || userRole === 'motoboy' || userRole === 'caminhao') &&
                           (newOrder.status === 'pronto' || newOrder.status === 'READY' || newOrder.status === 'SEARCHING_OPERATOR' || (newOrder.order_type === 'COLETA' && (newOrder.status === 'READY' || newOrder.status === 'PAID' || newOrder.status === 'pronto'))) &&
                           (!newOrder.driver_id && !newOrder.motorista_id || newOrder.driver_id === u.id || newOrder.motorista_id === u.id)
                         ) {
-                          triggerAlert('corrida', String(newOrder.id), 'Nova corrida disponível!', 'Tem pedido pronto no radar. Abra o app para aceitar.');
+                          const oType = String(newOrder.order_type || 'B2C').toUpperCase();
+                          const uVeh = String(u.veiculo || '').toLowerCase();
+                          const isTruckDriver = userRole === 'caminhao' || uVeh.includes('caminh') || uVeh.includes('caçamb') || uVeh.includes('cacamb') || uVeh.includes('truck');
+                          const matchesModal = isTruckDriver ? (oType === 'B2B' || oType === 'COLETA') : (oType === 'B2C');
+                          if (matchesModal) {
+                            triggerAlert('corrida', String(newOrder.id), isTruckDriver ? 'Novo frete disponível!' : 'Nova corrida disponível!', 'Tem pedido pronto no radar. Abra o app para aceitar.');
+                          }
                         }
                       }
 

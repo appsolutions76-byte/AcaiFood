@@ -84,7 +84,14 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Nenhum arquivo enviado.' }, { status: 400 });
     }
 
-    const mimeType = file.type || 'application/octet-stream';
+    const mimeType = (file.type || 'application/octet-stream').toLowerCase();
+    // R80: bloqueia image/svg+xml (previne Stored XSS em bucket público)
+    if (mimeType.includes('svg') || /\.svg$/i.test(file.name)) {
+      return NextResponse.json(
+        { error: 'Arquivos SVG não são permitidos por segurança. Envie JPG, PNG, WebP, GIF ou vídeo MP4/WebM.' },
+        { status: 400 }
+      );
+    }
     const isImage = mimeType.startsWith('image/');
     const isVideo = mimeType.startsWith('video/') || /\.(mp4|webm|mov|ogg|m4v)$/i.test(file.name);
 
@@ -193,9 +200,13 @@ export async function DELETE(request: Request) {
       });
     }
 
-    const targetPaths = paths && Array.isArray(paths) ? paths : (path ? [path] : []);
+    const rawPaths = paths && Array.isArray(paths) ? paths : (path ? [path] : []);
+    // R80: restringe remoção ao prefixo ads/ sem path traversal
+    const targetPaths = rawPaths
+      .map((p: any) => String(p || '').trim())
+      .filter((p: string) => p.startsWith('ads/') && !p.includes('..'));
     if (targetPaths.length === 0) {
-      return NextResponse.json({ error: 'Caminho do arquivo não fornecido.' }, { status: 400 });
+      return NextResponse.json({ error: 'Caminho de mídia inválido (deve começar com ads/).' }, { status: 400 });
     }
 
     const { error } = await supabase.storage.from(BUCKET_NAME).remove(targetPaths);

@@ -12,6 +12,7 @@ import { OrderRatingCard } from "@/components/ratings/OrderRatingCard";
 import { OrderTimelineBadges } from "@/components/OrderTimelineBadges";
 import type { MapPoint } from "@/components/MapModal";
 import { resolveOrderMapModalData } from "@/lib/mapNavigation";
+import { triggerAlert } from "@/lib/appNotify";
 import { supabase } from "@/lib/supabase";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { PartnerShareModal, StoreShareCard } from "@/components/PartnerShareModal";
@@ -67,6 +68,30 @@ export default function FornecedorDashboard() {
   const [chatModalData, setChatModalData] = useState<{ open: boolean; orderId: string; otherName?: string; otherPhone?: string; otherRole?: string; initialMode?: 'chat' | 'report' }>({ open: false, orderId: "" });
   const [shareLandingModalOpen, setShareLandingModalOpen] = useState(false);
   const printedOrdersRef = useRef<Set<string>>(new Set());
+
+  // R80 (AL-13): fallback de alerta sonoro/banner por diff de polling para pedidos B2B novos pagos (caso Realtime caia)
+  const newB2bOrdersSeenRef = useRef<Set<string> | null>(null);
+  const incomingB2bPaidKey = (store.orders || []).filter((o: any) => {
+    if (!o || !currentUser?.id) return false;
+    const isMine = o.fornecedorId === currentUser.id || ((currentUser as any).storefrontId && (o as any).seller_storefront_id === (currentUser as any).storefrontId);
+    return isMine && o.type === 'B2B' && o.status === 'pendente';
+  }).map((o: any) => String(o.id)).sort().join(',');
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    const ids = new Set(incomingB2bPaidKey ? incomingB2bPaidKey.split(',') : []);
+    if (newB2bOrdersSeenRef.current) {
+      ids.forEach((id) => {
+        if (!newB2bOrdersSeenRef.current!.has(id)) {
+          const o: any = (store.orders || []).find((x: any) => String(x.id) === id);
+          const num = o?.orderNumber ? `#${String(o.orderNumber).padStart(4, '0')} · ` : '';
+          const valor = Number(o?.valor || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+          triggerAlert('pedido', id, 'Novo pedido B2B no AçaíFood!', `${num}${valor} — pagamento confirmado. Separe o pedido.`);
+        }
+      });
+    }
+    newB2bOrdersSeenRef.current = ids;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [incomingB2bPaidKey, currentUser?.id]);
 
   const [mounted, setMounted] = useState(false);
 

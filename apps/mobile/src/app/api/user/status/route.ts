@@ -71,8 +71,15 @@ export async function POST(request: Request) {
     const adminActingOnOther = isAdmin && callerId !== userId;
     let previousStatus: string | null = null;
     if (adminActingOnOther) {
-      const { data: prev } = await adminSupabase.from('users').select('status').eq('id', userId).maybeSingle();
+      const { data: prev } = await adminSupabase.from('users').select('status, role, is_admin').eq('id', userId).maybeSingle();
       previousStatus = prev?.status ?? null;
+      const targetRole = String(prev?.role || '').toLowerCase();
+      if (status === 'blocked' && (prev?.is_admin === true || targetRole === 'admin' || targetRole === 'administrador')) {
+        return NextResponse.json({ error: 'Contas de administrador não podem ser bloqueadas por esta rota.' }, { status: 403 });
+      }
+    }
+    if (status === 'blocked' && callerId === userId) {
+      return NextResponse.json({ error: 'Você não pode bloquear a própria conta.' }, { status: 400 });
     }
 
     const cleanStatus = status === 'blocked' ? 'blocked' : (status === 'paused' ? 'paused' : 'active');

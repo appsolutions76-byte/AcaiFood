@@ -262,9 +262,15 @@ export function OrderChatModal({
           return [...prev, data as OrderMessage];
         });
         setTimeout(scrollToBottom, 100);
+      } else {
+        setInputText(content);
+        console.warn("Erro ao enviar mensagem:", error);
+        alert("Não foi possível enviar sua mensagem agora. Verifique sua conexão e tente novamente.");
       }
     } catch (err) {
+      setInputText(content);
       console.warn("Erro ao enviar mensagem:", err);
+      alert("Não foi possível enviar sua mensagem agora. Tente novamente.");
     } finally {
       setSending(false);
     }
@@ -303,8 +309,8 @@ export function OrderChatModal({
       const msgPayload = {
         order_id: orderId,
         sender_id: currentUserId,
-        sender_name: "🎧 Atendimento & Suporte",
-        sender_role: "admin",
+        sender_name: `${currentUserName || "Usuário"} (Ocorrência)`,
+        sender_role: currentUserRole || "cliente",
         content: systemMessage
       };
 
@@ -377,8 +383,7 @@ export function OrderChatModal({
                        sRole === "vendedor" ||
                        user?.role === "fornecedor" ||
                        (currentOrder && (currentOrder.fornecedorId === sId || (isB2B && currentOrder.origemId === sId) || (currentOrder as any)?.sellerStorefrontId === sId)) ||
-                       (isB2B && currentOrder?.lojaNome && sName === currentOrder.lojaNome.toLowerCase().trim()) ||
-                       sName.includes("bianca");
+                       (isB2B && currentOrder?.lojaNome && sName === currentOrder.lojaNome.toLowerCase().trim());
 
     if (isSupplier) {
       return { 
@@ -395,8 +400,7 @@ export function OrderChatModal({
                     sRole === "transporter" ||
                     user?.veiculo === "Caminhão" || 
                     user?.veiculo === "Caçamba" ||
-                    (isB2B && (currentOrder?.motoristaId === sId || (currentOrder?.motoristaNome && sName === currentOrder.motoristaNome.toLowerCase().trim()))) ||
-                    sName.includes("juliana");
+                    (isB2B && (currentOrder?.motoristaId === sId || (currentOrder?.motoristaNome && sName === currentOrder.motoristaNome.toLowerCase().trim())));
 
     if (isTruck) {
       return { 
@@ -426,9 +430,7 @@ export function OrderChatModal({
                     sRole === "batedeira" || 
                     sRole === "partner" || 
                     user?.role === "loja" ||
-                    (currentOrder && (currentOrder.lojaId === sId || (!isB2B && currentOrder.origemId === sId) || (isB2B && currentOrder.destinoId === sId))) ||
-                    sName.includes("ponto do açaí") ||
-                    sName.includes("ponto do acai");
+                    (currentOrder && (currentOrder.lojaId === sId || (!isB2B && currentOrder.origemId === sId) || (isB2B && currentOrder.destinoId === sId)));
 
     if (isStore) {
       return { 
@@ -448,15 +450,7 @@ export function OrderChatModal({
 
   const resolvedHeaderSubtitle = (() => {
     if (otherParticipantName) {
-      let roleLabel = otherParticipantRole;
-      const lowerName = otherParticipantName.toLowerCase();
-      if (lowerName.includes("ponto do açaí") || lowerName.includes("ponto do acai")) {
-        roleLabel = isB2B ? "Loja Compradora" : "Loja";
-      } else if (lowerName.includes("bianca")) {
-        roleLabel = "Fornecedor";
-      } else if (lowerName.includes("juliana")) {
-        roleLabel = isB2B ? "Transporte" : "Motoboy";
-      }
+      const roleLabel = otherParticipantRole;
       return `${roleLabel ? `[${roleLabel}] ` : ''}${otherParticipantName}`;
     }
     return isB2B 

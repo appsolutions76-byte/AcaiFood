@@ -3,6 +3,7 @@ import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
 import { authorizeRequest } from '@/lib/apiAuth';
 import { executeSubaccountPixPayout } from '@/lib/withdrawalApproval';
 import { reconcilePartnerWithdrawals } from '@/lib/partnerBalance';
+import { logAdminAction } from '@/lib/adminAudit';
 
 export const dynamic = 'force-dynamic';
 
@@ -49,6 +50,15 @@ export async function POST(request: Request) {
         }
       }
     }
+
+    await logAdminAction({
+      actorId: auth.profile?.id || auth.user?.id || null,
+      action: 'WITHDRAWALS_RECONCILE_ALL',
+      targetType: 'WITHDRAWAL_REQUEST',
+      targetId: 'batch',
+      afterState: { processedCount: results.length },
+      request
+    });
 
     return NextResponse.json({
       success: true,
