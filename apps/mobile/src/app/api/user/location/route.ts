@@ -8,7 +8,7 @@ export async function POST(request: Request) {
 
   try {
     const body = await request.json();
-    const { latitude, longitude, lat, lng, syncActiveOrders } = body;
+    const { latitude, longitude, lat, lng, syncActiveOrders, orderId } = body;
 
     const finalLat = Number(latitude ?? lat);
     const finalLng = Number(longitude ?? lng);
@@ -26,6 +26,44 @@ export async function POST(request: Request) {
 
     const userId = auth.user.id;
     const supabaseAdmin = getSupabaseAdmin();
+
+    // R77: atualização pontual de GPS APENAS para um pedido específico do cliente
+    // (ex.: está na casa de um amigo/trabalho), sem sobrescrever o endereço fixo de casa em users.
+    if (orderId !== undefined && orderId !== null && String(orderId).trim() !== '') {
+      const cleanOrderId = String(orderId).trim();
+      const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      if (!uuidRegex.test(cleanOrderId)) {
+        return NextResponse.json({ error: 'orderId inválido' }, { status: 400 });
+      }
+
+      const { data: updatedOrders, error: orderErr } = await supabaseAdmin
+        .from('orders')
+        .update({ delivery_lat: finalLat, delivery_lng: finalLng })
+        .eq('id', cleanOrderId)
+        .eq('buyer_id', userId)
+        .in('status', ['PENDING', 'AWAITING_PAYMENT', 'PAID', 'PREPARING', 'READY', 'SEARCHING_OPERATOR', 'DELIVERING'])
+        .select('id');
+
+      if (orderErr) {
+        console.error('Erro ao atualizar GPS do pedido:', orderErr);
+        return NextResponse.json({ error: orderErr.message }, { status: 500 });
+      }
+
+      if (!updatedOrders || updatedOrders.length === 0) {
+        return NextResponse.json(
+          { error: 'Pedido ativo não encontrado ou não pertence a este usuário.' },
+          { status: 404 }
+        );
+      }
+
+      return NextResponse.json({
+        success: true,
+        scope: 'order',
+        orderId: cleanOrderId,
+        latitude: finalLat,
+        longitude: finalLng
+      });
+    }
 
     // R45: grava também a hora da posição (mapa ao vivo do admin). Se a coluna ainda não existir
     // no banco, grava só a posição, como antes.
@@ -45,8 +83,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    // R76: quando o cliente atualiza o GPS manualmente, espelha nos pedidos ativos dele que já usavam GPS/perfil
-    // (não altera pedidos que estavam sem coordenada por terem "Outro Endereço" digitado)
+    // R76: quando o cliente solicita espelhamento explícito nos pedidos ativos baseados em GPS
     if (syncActiveOrders === true) {
       try {
         await supabaseAdmin
@@ -61,6 +98,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       success: true,
+      scope: 'profile',
       latitude: finalLat,
       longitude: finalLng
     });

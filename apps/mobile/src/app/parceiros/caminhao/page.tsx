@@ -55,6 +55,8 @@ export default function CaminhaoDashboard() {
     isRadarPreview?: boolean;
   }>({ open: false, origem: null, destino: null, motorista: null });
   const [activeTab, setActiveTab] = useState('radar');
+  const [gpsSignal, setGpsSignal] = useState<{ state: 'idle' | 'ok' | 'weak' | 'error'; accuracy?: number }>({ state: 'idle' });
+  const hasGoodFixRef = React.useRef(false);
   const [pinInputs, setPinInputs] = useState<Record<string, string>>({});
   const [partnerManualOpen, setPartnerManualOpen] = useState(false);
   const [isWithdrawing, setIsWithdrawing] = useState(false);
@@ -104,25 +106,51 @@ export default function CaminhaoDashboard() {
     return () => clearInterval(intervalId);
   }, [mounted, currentUser?.id, currentUser?.status]);
 
-  // Captura contínua do GPS em tempo real quando Online
+  // Captura contínua do GPS em tempo real quando Online (R77: filtro de precisão <= 100m + refresh ao voltar do Google Maps)
   useEffect(() => {
-    if (!mounted || !currentUser || currentUser.status === 'paused' || typeof window === 'undefined' || !navigator.geolocation) return;
+    if (!mounted || !currentUser || currentUser.status === 'paused' || typeof window === 'undefined' || !navigator.geolocation) {
+      setGpsSignal({ state: 'idle' });
+      return;
+    }
 
-    const watchId = navigator.geolocation.watchPosition(
-      (pos) => {
-        const { latitude, longitude } = pos.coords;
-        if (latitude && longitude) {
-          store.updateUserLocation(currentUser.id, latitude, longitude);
-        }
-      },
-      (err) => {
-        console.warn("Aviso de GPS do Caminhoneiro:", err.message);
-      },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 }
-    );
+    const handlePos = (pos: GeolocationPosition) => {
+      const { latitude, longitude, accuracy } = pos.coords;
+      const acc = Math.round(accuracy || 0);
+      if (!latitude || !longitude) return;
+      if (acc > 100 && hasGoodFixRef.current) {
+        setGpsSignal({ state: 'weak', accuracy: acc });
+        return;
+      }
+      if (acc <= 100) hasGoodFixRef.current = true;
+      setGpsSignal({ state: acc > 100 ? 'weak' : 'ok', accuracy: acc });
+      store.updateUserLocation(currentUser.id, latitude, longitude);
+    };
+
+    const handleErr = (err: GeolocationPositionError) => {
+      console.warn("Aviso de GPS do Caminhoneiro:", err.message);
+      setGpsSignal({ state: 'error' });
+    };
+
+    const watchId = navigator.geolocation.watchPosition(handlePos, handleErr, {
+      enableHighAccuracy: true,
+      timeout: 15000,
+      maximumAge: 10000,
+    });
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        navigator.geolocation.getCurrentPosition(handlePos, () => {}, {
+          enableHighAccuracy: true,
+          timeout: 8000,
+          maximumAge: 5000,
+        });
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
 
     return () => {
       navigator.geolocation.clearWatch(watchId);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [mounted, currentUser?.id, currentUser?.status]);
 
@@ -584,7 +612,17 @@ export default function CaminhaoDashboard() {
           if (currentUser?.id) store.updateStorePhoto(currentUser.id, url);
         }
       })}
-      locationText={currentUser.bairro ? `Base: ${currentUser.bairro}` : undefined}
+      locationText={`${currentUser.bairro ? `Base: ${currentUser.bairro}` : `Cidade: ${currentUser.cidade || 'Belém'}`}${
+        !isPaused
+          ? gpsSignal.state === 'ok'
+            ? ` • 🟢 GPS ativo (±${gpsSignal.accuracy ?? 0}m)`
+            : gpsSignal.state === 'weak'
+              ? ` • 🟡 GPS fraco (±${gpsSignal.accuracy ?? 0}m)`
+              : gpsSignal.state === 'error'
+                ? ' • 🔴 GPS sem permissão'
+                : ''
+          : ''
+      }`}
       pixKeyInfo={currentUser.cpfCnpj || currentUser.pixKey}
       statusLabel={isPaused ? 'Offline (Ficar Online)' : 'Online (Recebendo Fretes)'}
       isOnline={!isPaused}

@@ -19,6 +19,7 @@ import { PartnerWithdrawalSection } from "@/components/PartnerWithdrawalSection"
 import { PartnerDashboardLayout } from "@/components/PartnerDashboardLayout";
 import { SupportChatButton } from "@/components/SupportChatButton";
 import { LocationAlertModal } from "@/components/LocationAlertModal";
+import { StoreGpsConfirmCard } from "@/components/StoreGpsConfirmCard";
 import {
   getPrinterConfig,
   savePrinterConfig,
@@ -836,6 +837,17 @@ export default function FornecedorDashboard() {
         storeId={currentUser.id} 
         storeName={currentUser.name} 
         role="fornecedor" 
+      />
+
+      {/* R77: Confirmação de localização fixa do fornecedor/usina */}
+      <StoreGpsConfirmCard
+        userId={currentUser.id}
+        lat={currentUser.lat}
+        lng={currentUser.lng}
+        bairro={currentUser.bairro}
+        cidade={currentUser.cidade}
+        themeColor="emerald"
+        label="ponto de retirada"
       />
 
         {activeTab === 'geral' && (

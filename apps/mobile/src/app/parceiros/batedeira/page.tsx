@@ -41,6 +41,7 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { PartnerShareModal, StoreShareCard } from "@/components/PartnerShareModal";
 import { SupportChatButton } from "@/components/SupportChatButton";
 import { LocationAlertModal } from "@/components/LocationAlertModal";
+import { StoreGpsConfirmCard } from "@/components/StoreGpsConfirmCard";
 import {
   getPrinterConfig,
   savePrinterConfig,
@@ -1509,6 +1510,17 @@ export default function BatedeiraDashboard() {
             </button>
           </div>
         )}
+
+        {/* R77: Confirmação de localização fixa do estabelecimento (precisão + conferência no Google Maps) */}
+        <StoreGpsConfirmCard
+          userId={currentUser.id}
+          lat={currentUser.lat}
+          lng={currentUser.lng}
+          bairro={currentUser.bairro}
+          cidade={currentUser.cidade}
+          themeColor="purple"
+          label="estabelecimento"
+        />
         
         {/* Card de Divulgação e Cardápio Digital Próprio (Apenas Desktop - no mobile fica no menu do canto) */}
         <div className="hidden md:block">
