@@ -4,20 +4,29 @@
 // - Indicador "Tempo real conectado/desconectado"
 // - Botão para ativar as notificações do celular/computador
 // - Aviso grande na tela quando chega pedido (loja) ou corrida (motoboy)
+// R69: avisos push (chegam com o app fechado), botão de teste e repasse do push para o aviso na tela.
 
 import React, { useEffect, useState } from 'react';
-import { Bell, BellOff, X } from 'lucide-react';
+import { Bell, BellOff, BellRing, X } from 'lucide-react';
 import {
   getCurrentAlert,
   subscribeAlert,
   dismissAlert,
   getRealtimeStatus,
   subscribeRealtimeStatus,
-  notificationPermission,
-  requestNotificationPermission,
+  triggerAlert,
   type AppAlert,
   type RealtimeStatus,
 } from '@/lib/appNotify';
+import {
+  enablePush,
+  getPushState,
+  getLastPushState,
+  subscribePushState,
+  sendTestPush,
+  onPushMessage,
+  type PushState,
+} from '@/lib/pushClient';
 
 const RT_LABEL: Record<RealtimeStatus, { text: string; dot: string; box: string }> = {
   connected: { text: 'Tempo real conectado', dot: 'bg-emerald-500', box: 'border-emerald-500/40 text-emerald-700 dark:text-emerald-300 bg-emerald-500/10' },
@@ -29,21 +38,47 @@ const RT_LABEL: Record<RealtimeStatus, { text: string; dot: string; box: string 
 export function PartnerAlertCenter() {
   const [alert, setAlert] = useState<AppAlert | null>(null);
   const [rt, setRt] = useState<RealtimeStatus>('off');
-  const [perm, setPerm] = useState<string>('unsupported');
+  const [push, setPush] = useState<PushState>('off');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
     setAlert(getCurrentAlert());
     setRt(getRealtimeStatus());
-    setPerm(notificationPermission());
-    const offA = subscribeAlert(() => {
-      setAlert(getCurrentAlert());
-      setPerm(notificationPermission());
-    });
+    const offA = subscribeAlert(() => setAlert(getCurrentAlert()));
     const offR = subscribeRealtimeStatus(() => setRt(getRealtimeStatus()));
-    return () => { offA(); offR(); };
+    const offP = subscribePushState(() => setPush(getLastPushState()));
+
+    // Quem já tinha permitido as notificações é inscrito no push sem precisar tocar em nada
+    getPushState().then(() => enablePush({ silent: true })).catch(() => {});
+
+    // Push que chega com o app aberto: toca o som e mostra o aviso na tela
+    const offM = onPushMessage((p) => {
+      const kind = p?.kind === 'corrida' ? 'corrida' : p?.kind === 'pedido' ? 'pedido' : null;
+      if (!kind) return;
+      triggerAlert(kind, String(p.orderId || p.tag || Date.now()), String(p.title || ''), String(p.body || ''), { skipSystemNotification: true });
+    });
+    return () => { offA(); offR(); offP(); offM(); };
   }, []);
 
   const rtInfo = RT_LABEL[rt];
+
+  const activate = async () => {
+    setBusy(true);
+    setMsg(null);
+    const r = await enablePush();
+    setBusy(false);
+    if (r.ok) setMsg({ ok: true, text: 'Pronto! Você vai receber pedidos e corridas mesmo com o app fechado.' });
+    else if (r.error) setMsg({ ok: false, text: r.error });
+  };
+
+  const test = async () => {
+    setBusy(true);
+    setMsg(null);
+    const r = await sendTestPush();
+    setBusy(false);
+    setMsg({ ok: r.ok, text: r.message });
+  };
 
   return (
     <>
@@ -53,23 +88,49 @@ export function PartnerAlertCenter() {
           {rtInfo.text}
         </span>
 
-        {perm === 'default' && (
+        {push === 'off' && (
           <button
             type="button"
-            onClick={async () => { setPerm(await requestNotificationPermission()); }}
-            className="inline-flex items-center gap-1.5 text-[11px] font-black px-3 py-1 rounded-full bg-purple-600 hover:bg-purple-700 text-white shadow-sm cursor-pointer active:scale-95"
+            disabled={busy}
+            onClick={activate}
+            className="inline-flex items-center gap-1.5 text-[11px] font-black px-3 py-1 rounded-full bg-purple-600 hover:bg-purple-700 text-white shadow-sm cursor-pointer active:scale-95 disabled:opacity-60 animate-pulse"
           >
-            <Bell size={13} /> Ativar notificações de pedidos
+            <Bell size={13} /> {busy ? 'Ativando…' : 'Ativar avisos de pedidos (mesmo com app fechado)'}
           </button>
         )}
-        {perm === 'granted' && (
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1 rounded-full border border-purple-500/40 text-purple-700 dark:text-purple-300 bg-purple-500/10">
-            <Bell size={12} /> Notificações ativas
+        {push === 'on' && (
+          <>
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1 rounded-full border border-purple-500/40 text-purple-700 dark:text-purple-300 bg-purple-500/10">
+              <BellRing size={12} /> Avisos ativos, até com o app fechado
+            </span>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={test}
+              className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full border border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:border-purple-400 cursor-pointer active:scale-95 disabled:opacity-60"
+            >
+              {busy ? 'Enviando…' : 'Testar aviso'}
+            </button>
+          </>
+        )}
+        {push === 'denied' && (
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1 rounded-full border border-red-400/50 text-red-600 dark:text-red-400" title="Libere em: ícone ao lado do endereço → Notificações → Permitir">
+            <BellOff size={12} /> Notificações bloqueadas: libere nas configurações do site e recarregue
           </span>
         )}
-        {perm === 'denied' && (
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1 rounded-full border border-zinc-400/40 text-zinc-600 dark:text-zinc-400" title="Libere em: cadeado ao lado do endereço → Notificações → Permitir">
-            <BellOff size={12} /> Notificações bloqueadas no navegador
+        {push === 'ios-needs-install' && (
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1 rounded-full border border-amber-400/50 text-amber-700 dark:text-amber-300 bg-amber-500/10">
+            <Bell size={12} /> iPhone: toque em Compartilhar → &quot;Adicionar à Tela de Início&quot; e abra por lá para receber avisos
+          </span>
+        )}
+        {push === 'unsupported' && (
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1 rounded-full border border-zinc-400/40 text-zinc-600 dark:text-zinc-400">
+            <BellOff size={12} /> Este navegador não recebe avisos com o app fechado (use o Chrome)
+          </span>
+        )}
+        {msg && (
+          <span className={`text-[11px] font-semibold ${msg.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}>
+            {msg.text}
           </span>
         )}
       </div>

@@ -45,3 +45,39 @@ self.addEventListener('notificationclick', (event) => {
     })
   );
 });
+
+// R69: aviso push vindo do servidor (chega mesmo com o app fechado)
+self.addEventListener('push', (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch (_e) {
+    data = { title: 'AçaíFood', body: event.data ? event.data.text() : '' };
+  }
+  const title = data.title || 'AçaíFood';
+  const options = {
+    body: data.body || '',
+    tag: data.tag || undefined,
+    renotify: !!data.tag,
+    requireInteraction: data.kind !== 'teste',
+    icon: '/icon-192x192.png',
+    badge: '/icon-192x192.png',
+    vibrate: [300, 150, 300, 150, 600],
+    timestamp: Date.now(),
+    data: { url: data.url || '/', kind: data.kind || '', orderId: data.orderId || '' },
+  };
+  event.waitUntil(
+    Promise.all([
+      self.registration.showNotification(title, options),
+      // com o app aberto, avisa a página para tocar o som e mostrar o aviso na tela
+      self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+        list.forEach((client) => {
+          try { client.postMessage({ type: 'acaifood-push', payload: data }); } catch (_e) {}
+        });
+      }),
+    ])
+  );
+});
+
+// R69: o navegador trocou a inscrição (ex.: expirou); o app reinscreve ao abrir
+self.addEventListener('pushsubscriptionchange', () => {});
