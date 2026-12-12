@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getAuthHeaders } from '@/store/useAppStore';
 
 // Conformidade (contrato BaaS Asaas): subcontas, repasses, log de auditoria e SLA mensal.
@@ -101,7 +101,9 @@ export type ComplianceView = 'conta' | 'pagamentos' | 'subcontas' | 'repasses' |
 
 export function AdminComplianceSection({ showToast, showLegacy = false, view }: { showToast?: (msg: string) => void; showLegacy?: boolean; view?: ComplianceView }) {
   const [tab, setTab] = useState<SubTab>('subcontas');
-  const toast = useCallback((m: string) => { if (showToast) showToast(m); }, [showToast]);
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
+  const toast = useCallback((m: string) => { if (showToastRef.current) showToastRef.current(m); }, []);
 
   if (view) {
     return (

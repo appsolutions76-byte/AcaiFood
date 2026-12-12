@@ -43,11 +43,26 @@ export function TermsAcceptanceGate() {
 
   useEffect(() => {
     if (skip) return;
-    check();
+    let alive = true;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    const safeCheck = () => { if (alive) check(); };
+    safeCheck();
     const { data: sub } = supabase.auth.onAuthStateChange((event: string) => {
-      if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'SIGNED_OUT') check();
+      if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'SIGNED_OUT') {
+        // Adia para fora do lock interno do supabase-js (evita deadlock em getSession)
+        const t = setTimeout(() => {
+          const idx = timers.indexOf(t);
+          if (idx >= 0) timers.splice(idx, 1);
+          safeCheck();
+        }, 0);
+        timers.push(t);
+      }
     });
-    return () => { sub?.subscription?.unsubscribe?.(); };
+    return () => {
+      alive = false;
+      timers.forEach(clearTimeout);
+      sub?.subscription?.unsubscribe?.();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [skip]);
 
@@ -101,7 +116,15 @@ export function TermsAcceptanceGate() {
           <button
             type="button"
             className="text-xs text-zinc-500 underline"
-            onClick={async () => { await supabase.auth.signOut(); window.location.href = '/'; }}
+            onClick={async () => {
+              try { await supabase.auth.signOut(); } catch (_e) {}
+              try {
+                const { useAppStore } = await import('@/store/useAppStore');
+                useAppStore.getState().logout();
+              } catch (_e) {}
+              try { localStorage.removeItem('acaifood-storage-v4'); } catch (_e) {}
+              window.location.href = '/';
+            }}
           >
             Sair
           </button>

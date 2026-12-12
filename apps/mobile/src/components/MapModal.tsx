@@ -55,6 +55,7 @@ export function MapModal({ isOpen, onClose, origem, destino, motorista }: MapMod
 
     // Injetar JS do Leaflet
     const jsId = "leaflet-cdn-js";
+    let checkInterval: ReturnType<typeof setInterval> | null = null;
     if (!document.getElementById(jsId)) {
       const script = document.createElement("script");
       script.id = jsId;
@@ -67,14 +68,23 @@ export function MapModal({ isOpen, onClose, origem, destino, motorista }: MapMod
     } else {
       const script = document.getElementById(jsId) as HTMLScriptElement;
       if (script) {
-        const checkInterval = setInterval(() => {
+        let attempts = 0;
+        checkInterval = setInterval(() => {
+          attempts += 1;
           if ((window as any).L) {
             setLeafletLoaded(true);
-            clearInterval(checkInterval);
+            if (checkInterval) clearInterval(checkInterval);
+            checkInterval = null;
+          } else if (attempts >= 100) {
+            if (checkInterval) clearInterval(checkInterval);
+            checkInterval = null;
           }
         }, 100);
       }
     }
+    return () => {
+      if (checkInterval) clearInterval(checkInterval);
+    };
   }, [isOpen]);
 
   // 2. Destruir mapa e limpar referências quando o modal fechar

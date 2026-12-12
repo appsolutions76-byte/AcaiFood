@@ -108,9 +108,9 @@ export function AdminProfitSharingTab() {
       if (resP.ok) {
         setPartners(dataP.partners || []);
         setActiveCount(dataP.active_count || 0);
-        if (!selectedPartnerId && dataP.partners?.length > 0) {
+        if (dataP.partners?.length > 0) {
           const firstActive = dataP.partners.find((p: any) => p.active);
-          if (firstActive) setSelectedPartnerId(firstActive.id);
+          if (firstActive) setSelectedPartnerId((prev) => prev || firstActive.id);
         }
       }
 
@@ -126,7 +126,7 @@ export function AdminProfitSharingTab() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [selectedPartnerId]);
+  }, []);
 
   useEffect(() => {
     loadAll();

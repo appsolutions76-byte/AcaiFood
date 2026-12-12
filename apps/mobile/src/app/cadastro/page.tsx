@@ -27,7 +27,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import React, { Suspense, useEffect, useState } from "react";
+import React, { Suspense, useEffect, useRef, useState } from "react";
 
 function CadastroForm() {
   const router = useRouter();
@@ -571,9 +571,14 @@ function CadastroForm() {
     }
   };
 
+  const checkPixInFlightRef = useRef(false);
+
   const checkPixStatus = async (silent = false) => {
     const payId = pixData?.paymentId;
     if (!payId && !newUserId) return;
+    if (checkPixInFlightRef.current) return;
+    if (silent && typeof document !== "undefined" && document.hidden) return;
+    checkPixInFlightRef.current = true;
     if (!silent) setIsCheckingPayment(true);
     try {
       const url = newUserId
@@ -598,6 +603,7 @@ function CadastroForm() {
     } catch (_e) {
       if (!silent) alert("Erro ao checar status. Tente novamente.");
     } finally {
+      checkPixInFlightRef.current = false;
       if (!silent) setIsCheckingPayment(false);
     }
   };

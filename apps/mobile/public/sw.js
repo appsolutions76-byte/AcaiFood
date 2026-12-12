@@ -23,7 +23,9 @@ self.addEventListener('fetch', (event) => {
   if (event.request.mode !== 'navigate') return; // tudo que não é troca de página segue direto para a rede
   event.respondWith(
     fetch(event.request).catch(() =>
-      caches.open(OFFLINE_CACHE).then((cache) => cache.match(OFFLINE_URL))
+      caches.open(OFFLINE_CACHE)
+        .then((cache) => cache.match(OFFLINE_URL))
+        .then((cached) => cached || new Response('Sem conexão com a internet.', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } }))
     )
   );
 });
@@ -31,12 +33,18 @@ self.addEventListener('fetch', (event) => {
 // R68d: ao tocar na notificação de pedido/corrida, abre (ou traz para frente) o app no painel
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const url = (event.notification.data && event.notification.data.url) || '/';
+  const rawUrl = (event.notification.data && event.notification.data.url) || '/';
+  const url = typeof rawUrl === 'string' && rawUrl.startsWith('/') && !rawUrl.startsWith('//') ? rawUrl : '/';
   event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (list) => {
       for (const client of list) {
         if ('focus' in client) {
-          if ('navigate' in client) { try { client.navigate(url).catch(() => {}); } catch (_e) {} }
+          try {
+            const currentPath = new URL(client.url).pathname;
+            if ('navigate' in client && currentPath !== url) {
+              await client.navigate(url).catch(() => {});
+            }
+          } catch (_e) {}
           return client.focus();
         }
       }

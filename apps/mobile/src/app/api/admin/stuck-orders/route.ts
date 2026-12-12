@@ -22,7 +22,7 @@ export async function GET(request: Request) {
 
   const { data: orders, error } = await supabase
     .from('orders')
-    .select('id, order_number, status, order_type, total_amount, created_at, paid_at, ready_at, dispatch_called_at, driver_id, self_delivery, delivery_bairro, seller_storefront_id, buyer_id')
+    .select('id, order_number, status, order_type, total_amount, charged_amount, created_at, paid_at, ready_at, dispatch_called_at, driver_id, self_delivery, delivery_bairro, seller_storefront_id, buyer_id')
     .in('status', ['PAID', 'paid', 'READY', 'ready', 'SEARCHING_OPERATOR'])
     .gte('created_at', since)
     .order('created_at', { ascending: true })
@@ -47,7 +47,7 @@ export async function GET(request: Request) {
     const base = {
       id: o.id,
       orderNumber: o.order_number,
-      totalAmount: Number(o.total_amount || 0),
+      totalAmount: Number(o.total_amount ?? o.charged_amount ?? 0),
       storeName: sf.store_name || owner?.name || 'Loja',
       storePhone: owner?.phone || owner?.telefone || null,
       city: owner?.cidade || null,

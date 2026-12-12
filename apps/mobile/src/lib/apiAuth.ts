@@ -44,6 +44,7 @@ export interface AuthResult {
   source?: 'internal_secret' | 'cron_secret' | 'user_jwt';
   user?: any;
   profile?: any;
+  resolvedRole?: string;
   error?: string;
 }
 
@@ -157,7 +158,8 @@ export async function authorizeRequest(
               authorized: true,
               source: 'user_jwt',
               user,
-              profile
+              profile,
+              resolvedRole: userRole
             };
           }
         }

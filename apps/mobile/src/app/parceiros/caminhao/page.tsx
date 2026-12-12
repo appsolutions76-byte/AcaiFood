@@ -149,9 +149,10 @@ export default function CaminhaoDashboard() {
   useEffect(() => {
     if (!referralsEnabledForEffect || !currentUser?.id) return;
     supabase.rpc('get_my_referrals', { p_flow: null }).then(({ data }) => {
-      if (data?.success && Array.isArray(data.referrals)) {
+      const list = Array.isArray(data) ? data : (data?.success && Array.isArray(data.referrals) ? data.referrals : null);
+      if (list) {
         const ids = new Set<string>(
-          data.referrals
+          list
             .filter((r: any) => r.status === 'ACTIVE')
             .map((r: any) => String(r.partner_id))
         );

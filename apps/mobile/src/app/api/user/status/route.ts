@@ -50,7 +50,7 @@ export async function POST(request: Request) {
 
       // R62: Parceiros (loja, motorista, fornecedor) não podem ficar online (active) sem conta Asaas aprovada
       const userRole = String(currentDbUser?.role || auth.profile?.role || '').toLowerCase();
-      const isPartner = ['loja', 'motorista', 'fornecedor', 'partner'].includes(userRole);
+      const isPartner = ['loja', 'partner', 'batedeira', 'motorista', 'courier', 'motoboy', 'caminhao', 'driver', 'fornecedor', 'supplier'].includes(userRole);
       const isTryingToGetOnline = status === 'active';
 
       if (isPartner && isTryingToGetOnline) {

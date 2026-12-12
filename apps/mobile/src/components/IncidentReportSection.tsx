@@ -53,7 +53,8 @@ export function IncidentReportSection({
   onNavigateToSupport,
   initialSearchTerm = ''
 }: IncidentReportSectionProps) {
-  const [incidents, setIncidents] = useState<Incident[]>([]);
+  const [dbIncidents, setDbIncidents] = useState<Incident[]>([]);
+  const [autoStatusOverrides, setAutoStatusOverrides] = useState<Record<string, Incident['status']>>({});
   const [loading, setLoading] = useState(true);
   const [categoryFilter, setCategoryFilter] = useState<string>('TODAS');
   const [periodFilter, setPeriodFilter] = useState<string>('TODOS');
@@ -69,19 +70,20 @@ export function IncidentReportSection({
   const [newSeverity, setNewSeverity] = useState<Incident['severity']>('MEDIA');
   const [isSaving, setIsSaving] = useState(false);
 
-  // Carregar ocorrências do banco e agregar com ocorrências detectadas no sistema
+  // Carregar ocorrências do banco (limitado a 200 mais recentes; sem re-consultar a cada atualização de orders/users)
   const fetchIncidents = async () => {
     setLoading(true);
     try {
-      const { data: dbIncidents, error } = await supabase
+      const { data: dbRows, error } = await supabase
         .from('incident_logs')
         .select('*')
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false })
+        .limit(200);
 
       const loadedList: Incident[] = [];
 
-      if (!error && dbIncidents && dbIncidents.length > 0) {
-        dbIncidents.forEach((item: any) => {
+      if (!error && dbRows && dbRows.length > 0) {
+        dbRows.forEach((item: any) => {
           loadedList.push({
             id: item.id,
             userId: item.user_id,
@@ -100,55 +102,7 @@ export function IncidentReportSection({
         });
       }
 
-      // Agregação automática: Pedidos cancelados, disputas e usuários bloqueados
-      orders.forEach(o => {
-        if (o.status === 'cancelado') {
-          const u = o.clienteId ? users[o.clienteId] : null;
-          const exists = loadedList.some((i: any) => i.orderId === o.id && i.category === 'CANCELAMENTO');
-          if (!exists) {
-            loadedList.push({
-              id: `auto-cancel-${o.id}`,
-              userId: o.clienteId,
-              userName: o.clienteNome || u?.name || 'Cliente',
-              userRole: 'cliente',
-              userPhone: o.clienteTelefone || u?.telefone,
-              userEmail: u?.email,
-              orderId: o.id,
-              category: 'CANCELAMENTO',
-              title: `Cancelamento de Pedido #${String(o.id).substring(0, 8)}`,
-              description: `Pedido cancelado antes da entrega. Valor: R$ ${(o.valor || 0).toFixed(2)}. Loja: ${o.lojaNome || 'N/A'}.`,
-              severity: 'MEDIA',
-              status: 'RESOLVIDO',
-              createdAt: o.createdAt || new Date().toISOString()
-            });
-          }
-        }
-      });
-
-      // Usuários bloqueados pelo admin
-      Object.values(users).forEach(u => {
-        if (u.status === 'blocked') {
-          const exists = loadedList.some((i: any) => i.userId === u.id && i.category === 'BLOQUEIO_CONTA');
-          if (!exists) {
-            loadedList.push({
-              id: `auto-block-${u.id}`,
-              userId: u.id,
-              userName: u.name,
-              userRole: u.role,
-              userPhone: u.telefone,
-              userEmail: u.email,
-              category: 'BLOQUEIO_CONTA',
-              title: `Conta Suspensa/Bloqueada`,
-              description: `A conta de ${u.name} (${u.role}) encontra-se bloqueada administrativamente.`,
-              severity: 'ALTA',
-              status: 'EM_ANALISE',
-              createdAt: new Date().toISOString()
-            });
-          }
-        }
-      });
-
-      setIncidents(loadedList);
+      setDbIncidents(loadedList);
     } catch (e) {
       console.warn("Aviso ao carregar incidentes:", e);
     } finally {
@@ -158,7 +112,62 @@ export function IncidentReportSection({
 
   useEffect(() => {
     fetchIncidents();
-  }, [orders, users]);
+  }, []);
+
+  // Agregação em memória: pedidos cancelados + usuários bloqueados combinados com ocorrências do banco
+  const incidents = useMemo<Incident[]>(() => {
+    const loadedList: Incident[] = [...dbIncidents];
+
+    orders.forEach(o => {
+      if (o.status === 'cancelado') {
+        const u = o.clienteId ? users[o.clienteId] : null;
+        const exists = loadedList.some((i: any) => i.orderId === o.id && i.category === 'CANCELAMENTO');
+        if (!exists) {
+          const autoId = `auto-cancel-${o.id}`;
+          loadedList.push({
+            id: autoId,
+            userId: o.clienteId,
+            userName: o.clienteNome || u?.name || 'Cliente',
+            userRole: 'cliente',
+            userPhone: o.clienteTelefone || u?.telefone,
+            userEmail: u?.email,
+            orderId: o.id,
+            category: 'CANCELAMENTO',
+            title: `Cancelamento de Pedido #${String(o.id).substring(0, 8)}`,
+            description: `Pedido cancelado antes da entrega. Valor: R$ ${(o.valor || 0).toFixed(2)}. Loja: ${o.lojaNome || 'N/A'}.`,
+            severity: 'MEDIA',
+            status: autoStatusOverrides[autoId] || 'RESOLVIDO',
+            createdAt: o.createdAt || new Date().toISOString()
+          });
+        }
+      }
+    });
+
+    Object.values(users).forEach(u => {
+      if (u.status === 'blocked') {
+        const exists = loadedList.some((i: any) => i.userId === u.id && i.category === 'BLOQUEIO_CONTA');
+        if (!exists) {
+          const autoId = `auto-block-${u.id}`;
+          loadedList.push({
+            id: autoId,
+            userId: u.id,
+            userName: u.name,
+            userRole: u.role,
+            userPhone: u.telefone,
+            userEmail: u.email,
+            category: 'BLOQUEIO_CONTA',
+            title: `Conta Suspensa/Bloqueada`,
+            description: `A conta de ${u.name} (${u.role}) encontra-se bloqueada administrativamente.`,
+            severity: 'ALTA',
+            status: autoStatusOverrides[autoId] || 'EM_ANALISE',
+            createdAt: new Date().toISOString()
+          });
+        }
+      }
+    });
+
+    return loadedList;
+  }, [dbIncidents, orders, users, autoStatusOverrides]);
 
   useEffect(() => {
     if (initialSearchTerm !== undefined) {
@@ -265,7 +274,7 @@ export function IncidentReportSection({
   const handleUpdateStatus = async (id: string, newStatus: Incident['status']) => {
     try {
       if (id.startsWith('auto-')) {
-        setIncidents(prev => prev.map((i: any) => i.id === id ? { ...i, status: newStatus } : i));
+        setAutoStatusOverrides(prev => ({ ...prev, [id]: newStatus }));
         showToast(`Status atualizado para ${newStatus}`);
         return;
       }

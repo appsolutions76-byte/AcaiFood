@@ -51,6 +51,8 @@ export default function PartnerActivationGuard({ children, roleName }: PartnerAc
   const [isPaidSuccess, setIsPaidSuccess] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const inFlightRef = React.useRef(false);
+  const hasPixQrRef = React.useRef(false);
+  hasPixQrRef.current = Boolean(pixData?.pixQrCode);
 
   const checkStatus = useCallback(async (silent = false) => {
     if (!currentUser?.id) return;
@@ -76,7 +78,7 @@ export default function PartnerActivationGuard({ children, roleName }: PartnerAc
         if (data.activationEnabled && !data.userStatus?.isPaid) {
           setIsBlocked(true);
 
-          if (!pixData?.pixQrCode) {
+          if (!hasPixQrRef.current) {
             const payRes = await fetchWithTimeout('/api/asaas/activation', {
               method: 'POST',
               headers: authHeaders,
@@ -119,7 +121,7 @@ export default function PartnerActivationGuard({ children, roleName }: PartnerAc
       setIsLoading(false);
       if (!silent) setIsChecking(false);
     }
-  }, [currentUser?.id, currentUser?.name, currentUser?.email, currentUser?.cpfCnpj, currentUser?.telefone, pixData?.pixQrCode]);
+  }, [currentUser?.id, currentUser?.name, currentUser?.email, currentUser?.cpfCnpj, currentUser?.telefone]);
 
   useEffect(() => {
     const r = String(currentUser?.role || '').toLowerCase();

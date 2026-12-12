@@ -4,6 +4,7 @@ import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
 import { getAsaasApiKey, getAsaasBaseUrl } from '@/lib/asaasConfig';
 import { logAdminAction } from '@/lib/adminAudit';
 import { getOrderPaymentCtx } from '@/lib/paymentAccount';
+import { refundSellerSplitPayment } from '@/lib/sellerRefund';
 
 export const dynamic = 'force-dynamic';
 
@@ -298,35 +299,57 @@ export async function POST(request: Request) {
 
             if (['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH', 'DUNNING_RECEIVED'].includes(chargeStatus)) {
               // Estorno Pix no Asaas
-              const refundPayload: any = {
-                description: reason || 'Cancelamento e devolução solicitados pelo administrador'
-              };
-              // Modelo novo (cobrança da loja com split): estorno integral sem "value" desfaz o split
-              if (refundValue > 0 && orderCtx?.model !== 'SELLER_SPLIT') {
-                refundPayload.value = Number(refundValue.toFixed(2));
+              const sellerIssuer = (orderCtx as any)?.model === 'SELLER_SPLIT' ? (orderCtx as any)?.issuerPartnerId : null;
+              let refundOk = false;
+              let refData: any = {};
+              let refundErrMsg = '';
+              let finalRefundedValue = refundValue;
+
+              if (sellerIssuer) {
+                const r = await refundSellerSplitPayment({
+                  order,
+                  paymentId: order.asaas_payment_id,
+                  sellerCtx: { apiKey: ASAAS_API_KEY, baseUrl: ASAAS_URL },
+                  issuerPartnerId: sellerIssuer,
+                  description: reason || 'Cancelamento e devolução solicitados pelo administrador'
+                });
+                refundOk = r.ok;
+                refData = r.data || {};
+                refundErrMsg = r.ok ? '' : (r.error || 'Falha no estorno SELLER_SPLIT');
+                if (r.ok && r.refundedValue > 0) finalRefundedValue = r.refundedValue;
+              } else {
+                const refundPayload: any = {
+                  description: reason || 'Cancelamento e devolução solicitados pelo administrador'
+                };
+                if (refundValue > 0) {
+                  refundPayload.value = Number(refundValue.toFixed(2));
+                }
+                const refRes = await fetch(`${ASAAS_URL}/payments/${encodeURIComponent(order.asaas_payment_id)}/refund`, {
+                  method: 'POST',
+                  headers: { 'access_token': ASAAS_API_KEY, 'Content-Type': 'application/json' },
+                  body: JSON.stringify(refundPayload)
+                });
+                refData = await refRes.json().catch(() => ({}));
+                refundOk = refRes.ok && !refData.errors;
+                if (!refundOk) {
+                  refundErrMsg = refData.errors ? refData.errors.map((e: any) => e.description).join(', ') : (refData.message || JSON.stringify(refData));
+                }
               }
 
-              const refRes = await fetch(`${ASAAS_URL}/payments/${order.asaas_payment_id}/refund`, {
-                method: 'POST',
-                headers: { 'access_token': ASAAS_API_KEY, 'Content-Type': 'application/json' },
-                body: JSON.stringify(refundPayload)
-              });
-              const refData = await refRes.json().catch(() => ({}));
-              if (refRes.ok && !refData.errors) {
+              if (refundOk) {
                 asaasRefundStatus = 'REFUNDED';
-                asaasRefundMessage = `Estorno Pix de R$ ${refundValue.toFixed(2)} processado com sucesso no Asaas.`;
+                asaasRefundMessage = `Estorno Pix de R$ ${finalRefundedValue.toFixed(2)} processado com sucesso no Asaas.`;
                 await supabase.from('refund_history').insert({
                   order_id: order.id,
                   payment_id: order.asaas_payment_id,
-                  requested_value: refundValue,
+                  requested_value: finalRefundedValue,
                   asaas_refund_id: refData.id || null,
                   status: 'REFUNDED',
                   requested_by: adminUser?.id || null
                 });
               } else {
-                const msg = refData.errors ? refData.errors.map((e: any) => e.description).join(', ') : (refData.message || JSON.stringify(refData));
-                console.warn("Aviso ao solicitar estorno Asaas:", msg);
-                asaasRefundMessage = `Aviso Asaas: ${msg}`;
+                console.warn("Aviso ao solicitar estorno Asaas:", refundErrMsg);
+                asaasRefundMessage = `Aviso Asaas: ${refundErrMsg}`;
               }
             } else if (['PENDING', 'AWAITING_PAYMENT', 'AWAITING_RISK_ANALYSIS'].includes(chargeStatus)) {
               await fetch(`${ASAAS_URL}/payments/${order.asaas_payment_id}`, {

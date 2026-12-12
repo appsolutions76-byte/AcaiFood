@@ -2,6 +2,7 @@
 
 let audioCtx: AudioContext | null = null;
 let isAudioUnlocked = false;
+let audioUnlockBound = false;
 
 function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -25,8 +26,10 @@ function getAudioContext(): AudioContext | null {
  * Desbloqueia o áudio na primeira interação do usuário na tela
  */
 export function initAudioUnlock() {
-  if (typeof window === 'undefined' || isAudioUnlocked) return;
+  if (typeof window === 'undefined' || isAudioUnlocked || audioUnlockBound) return;
+  audioUnlockBound = true;
   const unlock = () => {
+    audioUnlockBound = false;
     const ctx = getAudioContext();
     if (ctx && ctx.state === 'suspended') {
       ctx.resume().then(() => {

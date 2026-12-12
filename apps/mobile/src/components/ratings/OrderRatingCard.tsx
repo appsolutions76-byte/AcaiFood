@@ -39,9 +39,18 @@ export function OrderRatingCard({
     return ["entregue", "received", "completed", "concluido", "concluído", "arquivado"].includes(st);
   })();
 
+  const refTimeStrForEffect = order?.receivedAt || order?.deliveredAt || order?.createdAt;
+  const isTooOldToFetch = (() => {
+    if (!refTimeStrForEffect || order?.driverRating) return false;
+    const ms = new Date(refTimeStrForEffect).getTime();
+    return !isNaN(ms) && Date.now() - ms > 30 * 86400 * 1000;
+  })();
+
   useEffect(() => {
-    if (!ratingsEnabled || !isCompleted || !order?.id || !viewerId) return;
+    if (!ratingsEnabled || !isCompleted || !order?.id || !viewerId || isTooOldToFetch) return;
+    let cancelled = false;
     supabase.rpc("get_order_ratings_for_me", { p_order_id: order.id }).then(({ data }) => {
+      if (cancelled) return;
       if (data?.success) {
         if (typeof data.rating_comments_enabled === "boolean") {
           setCommentsEnabled(data.rating_comments_enabled);
@@ -62,7 +71,8 @@ export function OrderRatingCard({
         setCommentDraft((prev) => ({ ...cDraft, ...prev }));
       }
     });
-  }, [ratingsEnabled, isCompleted, order?.id, viewerId]);
+    return () => { cancelled = true; };
+  }, [ratingsEnabled, isCompleted, order?.id, viewerId, isTooOldToFetch]);
 
   if (!ratingsEnabled || !isCompleted || !order || !viewerId) return null;
 

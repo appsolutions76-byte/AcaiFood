@@ -688,6 +688,9 @@ let lastFetchAllUsersTime = 0;
 const USERS_FETCH_MIN_GAP_MS = 4000;
 let usersTrailingTimer: ReturnType<typeof setTimeout> | null = null;
 let lojasTrailingTimer: ReturnType<typeof setTimeout> | null = null;
+let realtimeReconnectTimer: ReturnType<typeof setTimeout> | null = null;
+let sleepGraceTimer: ReturnType<typeof setTimeout> | null = null;
+let isLoggingOut = false;
 // Depois que o parceiro salva preço/descrição/subsídio, a busca periódica (4 s) pode trazer
 // o valor antigo do banco e desfazer a edição na tela. Durante esta janela mantemos o valor local.
 let priceEditLockUntil = 0;
@@ -863,7 +866,9 @@ export const useAppStore = create<AppState>()(
         // Perfil completo só do próprio usuário (users tem SELECT por coluna desde a migration 20261006030000)
         const { data: userProfile } = await supabase.rpc('get_my_profile_json');
         if (userProfile) {
-          if (userProfile.status === 'blocked') {
+          const stLower = String(userProfile.status || '').toLowerCase();
+          if (['blocked', 'bloqueado', 'suspended', 'suspenso'].includes(stLower)) {
+            supabase.auth.signOut().catch(() => {});
             alert('Conta bloqueada pelo administrador.');
             return false;
           }
@@ -938,9 +943,25 @@ export const useAppStore = create<AppState>()(
       },
 
       logout: () => {
+         isLoggingOut = true;
          get().stopAutoRefresh();
+         if (ordersDebounceTimer) { clearTimeout(ordersDebounceTimer); ordersDebounceTimer = null; }
+         if (usersRefetchTimer) { clearTimeout(usersRefetchTimer); usersRefetchTimer = null; }
+         if (usersTrailingTimer) { clearTimeout(usersTrailingTimer); usersTrailingTimer = null; }
+         if (lojasTrailingTimer) { clearTimeout(lojasTrailingTimer); lojasTrailingTimer = null; }
+         if (realtimeReconnectTimer) { clearTimeout(realtimeReconnectTimer); realtimeReconnectTimer = null; }
+         if (sleepGraceTimer) { clearTimeout(sleepGraceTimer); sleepGraceTimer = null; }
+         if (typeof window !== 'undefined') {
+           import('@/lib/pushClient').then(({ disablePush }) => disablePush()).catch(() => {});
+         }
          set({ currentUser: null });
-         supabase.removeAllChannels();
+         supabaseChannel = null;
+         realtimeChannelUserKey = '';
+         usersTrackingChannel = null;
+         usersTrackingKey = '';
+         setRealtimeStatus('off');
+         try { supabase.removeAllChannels(); } catch (_e) {}
+         setTimeout(() => { isLoggingOut = false; }, 100);
       },
 
       registerUser: async (data) => {
@@ -1220,19 +1241,15 @@ export const useAppStore = create<AppState>()(
           catalogLite = !!opts?.lite;
           
           get().fetchRates();
-          if (!catalogLite) get().fetchLojas(true);
-          get().fetchAllUsers(true);
           if (currentUser) {
+              // Usuário logado: fetchAllUsers já traz lojas, produtos e usuários em uma consulta só (sem duplicar com fetchLojas)
+              get().fetchAllUsers(true);
               // R68: depois de carregar os pedidos, ajusta quem acompanhar no mapa
               Promise.resolve(get().fetchOrders(currentUser.id)).then(() => syncUsersTracking()).catch(() => {});
+          } else if (!catalogLite) {
+              get().fetchLojas(true);
           }
           get().startAutoRefresh();
-
-          if (usersTrackingChannel) {
-              try { supabase.removeChannel(usersTrackingChannel); } catch (_e) {}
-              usersTrackingChannel = null;
-              usersTrackingKey = '';
-          }
 
           // R68d: remove o canal antigo de verdade (unsubscribe sozinho deixa o canal no cliente
           // e o próximo supabase.channel() com o mesmo nome podia reaproveitar um canal fechando)
@@ -1243,6 +1260,11 @@ export const useAppStore = create<AppState>()(
           const chState = String(supabaseChannel?.state || '');
           if (supabaseChannel && realtimeChannelUserKey === rtKeyNow && (chState === 'joined' || chState === 'joining')) {
               return;
+          }
+          if (usersTrackingChannel) {
+              try { supabase.removeChannel(usersTrackingChannel); } catch (_e) {}
+              usersTrackingChannel = null;
+              usersTrackingKey = '';
           }
           const previousChannel = supabaseChannel;
           supabaseChannel = null;
@@ -1258,8 +1280,8 @@ export const useAppStore = create<AppState>()(
               if (usersRefetchTimer) return;
               usersRefetchTimer = setTimeout(() => {
                   usersRefetchTimer = null;
-                  if (!catalogLite) get().fetchLojas(true);
-                  get().fetchAllUsers(true);
+                  if (get().currentUser) get().fetchAllUsers(true);
+                  else if (!catalogLite) get().fetchLojas(true);
               }, 15000);
           };
 
@@ -1421,12 +1443,29 @@ export const useAppStore = create<AppState>()(
               channel = channel.on('postgres_changes', { event: '*', schema: 'public', table: 'users' }, usersHandler);
           }
 
+          const thisChannel = channel;
           channel = channel.subscribe((status: string, err?: any) => {
-              if (status === 'SUBSCRIBED') setRealtimeStatus('connected');
-              else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+              // Ignora eventos tardios (ex.: CLOSED) de um canal antigo já substituído
+              if (supabaseChannel !== thisChannel) return;
+              if (status === 'SUBSCRIBED') {
+                  if (realtimeReconnectTimer) { clearTimeout(realtimeReconnectTimer); realtimeReconnectTimer = null; }
+                  setRealtimeStatus('connected');
+              } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
                   console.warn('[Realtime] canal com problema:', status, err?.message || err || '');
                   setRealtimeStatus('error');
-              } else if (status === 'CLOSED') setRealtimeStatus('off');
+                  if (!isSleeping && !realtimeReconnectTimer && (typeof document === 'undefined' || !document.hidden)) {
+                      realtimeReconnectTimer = setTimeout(() => {
+                          realtimeReconnectTimer = null;
+                          if (!isSleeping && (typeof document === 'undefined' || !document.hidden)) {
+                              supabaseChannel = null;
+                              realtimeChannelUserKey = '';
+                              try { useAppStore.getState().startRealtime({ lite: catalogLite }); } catch (_e) {}
+                          }
+                      }, 5000);
+                  }
+              } else if (status === 'CLOSED') {
+                  setRealtimeStatus('off');
+              }
           });
 
           supabaseChannel = channel;
@@ -1442,10 +1481,10 @@ export const useAppStore = create<AppState>()(
         if (!force && now - lastFetchLojasTime < 10000 && Object.keys(get().users || {}).length > 0) {
             return;
         }
-        // R70b: trava anti-loop (mesma regra da lista de usuários)
+        // R70b: trava anti-loop (vale também para !force quando state.users ainda está vazio)
         const sinceLastLojas = now - lastFetchLojasTime;
-        if (force && sinceLastLojas < USERS_FETCH_MIN_GAP_MS) {
-            if (!lojasTrailingTimer) {
+        if (sinceLastLojas < USERS_FETCH_MIN_GAP_MS) {
+            if (force && !lojasTrailingTimer) {
                 lojasTrailingTimer = setTimeout(() => {
                     lojasTrailingTimer = null;
                     get().fetchLojas(true);
@@ -1517,12 +1556,15 @@ export const useAppStore = create<AppState>()(
                       isPaused = false;
                     }
 
+                    const prevStore = state.users?.[dbUser.id];
                     const storeStatus: 'active' | 'paused' | 'blocked' = isBlocked ? 'blocked' : (isPaused ? 'paused' : 'active');
                     const userObj: User = {
                         id: dbUser.id,
                         role: 'loja',
                         name: sf?.store_name || dbUser.name,
-                        email: dbUser.email,
+                        email: dbUser.email || prevStore?.email,
+                        telefone: (dbUser as any).telefone || (dbUser as any).phone || prevStore?.telefone || '',
+                        endereco: (dbUser as any).endereco || (dbUser as any).address || prevStore?.endereco || '',
                         cidade: dbUser.cidade,
                         bairro: dbUser.bairro,
                         lat: dbUser.latitude || 0,
@@ -1530,6 +1572,7 @@ export const useAppStore = create<AppState>()(
                         icon: '🏪',
                         photo: sfMeta.storePhoto || (sf?.logo_url && !sf.logo_url.startsWith('{') ? sf.logo_url : undefined),
                         status: storeStatus,
+                        storefrontId: sf?.id || prevStore?.storefrontId,
                         priceB2B: sf?.price_b2b ?? 140,
                         priceB2C: {
                             popular: sf?.price_b2c_popular ?? 20,
@@ -1611,12 +1654,11 @@ export const useAppStore = create<AppState>()(
         if (!force && now - lastFetchAllUsersTime < 12000 && Object.keys(get().users || {}).length > 0) {
             return;
         }
-        // R70b: trava anti-loop. Mesmo "forçada", a lista de usuários é buscada no máximo
-        // 1 vez a cada 4 s por aparelho; o pedido que chegar antes vira UMA recarga no fim do intervalo.
-        // (Um aparelho em loop pedia a lista ~22 vezes por segundo e deixava o app lento para todos.)
+        // R70b: trava anti-loop. Mesmo "forçada" (ou com state.users vazio), a lista de usuários
+        // é buscada no máximo 1 vez a cada 4 s por aparelho; o pedido que chegar antes vira UMA recarga no fim do intervalo.
         const sinceLastUsers = now - lastFetchAllUsersTime;
-        if (force && sinceLastUsers < USERS_FETCH_MIN_GAP_MS) {
-            if (!usersTrailingTimer) {
+        if (sinceLastUsers < USERS_FETCH_MIN_GAP_MS) {
+            if (force && !usersTrailingTimer) {
                 usersTrailingTimer = setTimeout(() => {
                     usersTrailingTimer = null;
                     get().fetchAllUsers(true);
@@ -4052,9 +4094,10 @@ export const useAppStore = create<AppState>()(
          }));
 
          try {
+            const headers = await getAuthHeaders();
             await fetch('/api/orders/rate-driver', {
                method: 'POST',
-               headers: { 'Content-Type': 'application/json' },
+               headers,
                body: JSON.stringify({ orderId, rating: cleanRating, comment: (comment || '').trim() })
             });
          } catch (e) {
@@ -4174,9 +4217,10 @@ export const useAppStore = create<AppState>()(
                        .slice(0, PENDING_PIX_MAX_PER_CYCLE);
                      if (pendingOrders.length > 0) {
                          lastPendingPixCheckAt = nowMs;
+                         const authHeaders = await getAuthHeaders();
                          for (const pOrder of pendingOrders) {
                              try {
-                                 const res = await fetch(`/api/asaas/status?orderId=${pOrder.id}`);
+                                 const res = await fetch(`/api/asaas/status?orderId=${encodeURIComponent(pOrder.id)}`, { headers: authHeaders });
                                  if (res.ok) {
                                      const data = await res.json();
                                      if (data.isPaid) {
@@ -4192,26 +4236,28 @@ export const useAppStore = create<AppState>()(
                      console.warn("Erro ao buscar pedidos no auto-refresh:", eOrders);
                  }
 
-                 // Disparo Automático por Horário Programado (payout_time)
-                 try {
-                   const targetPayoutTime = get().rates?.payout_time || '22:00';
-                   const now = new Date();
-                   const currentHHMM = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-                   if (currentHHMM === targetPayoutTime) {
-                     const todayStr = now.toISOString().split('T')[0];
-                     if (lastSweepDate !== todayStr) {
-                       lastSweepDate = todayStr;
-                       console.log(`⏰ Horário de varredura programada atingido (${targetPayoutTime})! Executando payout-sweep...`);
-                       getAuthHeaders().then(headers => {
-                         fetch('/api/asaas/sweep', { method: 'POST', headers })
-                           .then(r => r.json())
-                           .then(data => console.log("✅ Varredura automática executada:", data))
-                           .catch(err => console.warn("Aviso auto-sweep por horário:", err));
-                       }).catch(err => console.warn("Exceção de auth no auto-sweep:", err));
+                 // Disparo Automático por Horário Programado (payout_time) — apenas para sessão de admin
+                 if (String(currentUser.role || '').toLowerCase() === 'admin') {
+                   try {
+                     const targetPayoutTime = get().rates?.payout_time || '22:00';
+                     const now = new Date();
+                     const currentHHMM = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+                     if (currentHHMM === targetPayoutTime) {
+                       const todayStr = now.toISOString().split('T')[0];
+                       if (lastSweepDate !== todayStr) {
+                         lastSweepDate = todayStr;
+                         console.log(`⏰ Horário de varredura programada atingido (${targetPayoutTime})! Executando payout-sweep...`);
+                         getAuthHeaders().then(headers => {
+                           fetch('/api/asaas/sweep', { method: 'POST', headers })
+                             .then(r => r.json())
+                             .then(data => console.log("✅ Varredura automática executada:", data))
+                             .catch(err => console.warn("Aviso auto-sweep por horário:", err));
+                         }).catch(err => console.warn("Exceção de auth no auto-sweep:", err));
+                       }
                      }
+                   } catch(eSweep) {
+                     console.warn("Erro na checagem de horário da varredura:", eSweep);
                    }
-                 } catch(eSweep) {
-                   console.warn("Erro na checagem de horário da varredura:", eSweep);
                  }
                } finally {
                  autoRefreshInFlight = false;
@@ -4231,28 +4277,28 @@ export const useAppStore = create<AppState>()(
       name: 'acaifood-storage-v4',
       // Exclui campos sensíveis do localStorage (senhas não devem ser persistidas)
       partialize: (state) => {
-        const { users, currentUser, ...rest } = state;
+        const { users, currentUser, clearPassword: _clearPwd, ...rest } = state as any;
         // Strip all sensitive fields from persisted users
-        const meId = currentUser?.id;
         const safeUsers = Object.fromEntries(
-          Object.entries(users || {}).map(([k, u]) => {
+          Object.entries(users || {}).map(([k, u]: [string, any]) => {
             const base = { ...u, password: undefined, cpfCnpj: undefined, pixKey: undefined, asaasWalletId: undefined };
-            // R41: fotos embutidas dos outros usuários não vão para o navegador (voltam do servidor)
-            return [k, k === meId ? base : slimUserForPersist(base)];
+            // R41: fotos embutidas não duplicam no navegador (voltam do servidor)
+            return [k, slimUserForPersist(base)];
           })
         ) as typeof users;
         const safeCurrentUser = currentUser ? { ...currentUser, password: undefined } : null;
-        // Strip sensitive payment/security data from persisted orders
+        // Strip sensitive payment/security data from persisted orders (inclui pickupPin e deliveryPin)
         const safeOrders = (rest.orders || []).map((o: any) => ({
           ...o,
           deliveryPin: undefined,
+          pickupPin: undefined,
           pixQrCode: undefined,
           pixCopiaECola: undefined,
-
           invoiceUrl: undefined,
         }));
         return {
           ...rest,
+          clearPassword: undefined,
           rates: stripSecretKeys(rest.rates),
           cities: stripSecretsFromCities(rest.cities),
           orders: safeOrders,
@@ -4271,7 +4317,16 @@ export const useAppStore = create<AppState>()(
           (state as any).cities = stripSecretsFromCities(state.cities);
 
           if (state.currentUser && state.currentUser.id) {
-            setTimeout(() => {
+            setTimeout(async () => {
+              try {
+                // Valida se a sessão Supabase ainda existe (ex.: após R71 "Deslogar todas as contas" com o app fechado)
+                const { data: { session } } = await supabase.auth.getSession();
+                if (!session) {
+                  useAppStore.getState().logout();
+                  try { localStorage.removeItem('acaifood-storage-v4'); } catch (_e) {}
+                  return;
+                }
+              } catch (_e) {}
               if (typeof state.setupRealtime === 'function') state.setupRealtime(state.currentUser!.id);
               if (typeof state.fetchOrders === 'function') state.fetchOrders(state.currentUser!.id);
               if (typeof state.startAutoRefresh === 'function') state.startAutoRefresh();
@@ -4295,6 +4350,12 @@ const IDLE_TIMEOUT_MS = 15 * 60 * 1000; // 15 minutos de inatividade
 function putAppToSleep() {
   if (isSleeping) return;
   isSleeping = true;
+  if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
+  if (ordersDebounceTimer) { clearTimeout(ordersDebounceTimer); ordersDebounceTimer = null; }
+  if (usersRefetchTimer) { clearTimeout(usersRefetchTimer); usersRefetchTimer = null; }
+  if (usersTrailingTimer) { clearTimeout(usersTrailingTimer); usersTrailingTimer = null; }
+  if (lojasTrailingTimer) { clearTimeout(lojasTrailingTimer); lojasTrailingTimer = null; }
+  if (realtimeReconnectTimer) { clearTimeout(realtimeReconnectTimer); realtimeReconnectTimer = null; }
   const store = useAppStore.getState();
   if (typeof store.stopAutoRefresh === 'function') {
     store.stopAutoRefresh();
@@ -4317,15 +4378,19 @@ function putAppToSleep() {
 }
 
 // R71: "Deslogar todas as contas" (botão do admin). O admin grava um horário em app_control;
-// todo aparelho aberto ANTES desse horário sai da conta e recarrega a página, já com a versão nova do app.
+// todo aparelho logado aberto ANTES desse horário sai da conta e recarrega a página, já com a versão nova do app.
 // Confere a cada 60 s e ao voltar para o app. O horário do servidor evita erro de relógio do celular.
 if (typeof window !== 'undefined') {
   const pageLoadedAt = Date.now();
   let serverOffsetMs: number | null = null;
   let forceLogoutRunning = false;
   const checkForceLogout = async () => {
-    if (forceLogoutRunning) return;
+    if (forceLogoutRunning || isSleeping) return;
     if (typeof document !== 'undefined' && document.hidden) return;
+    const me = useAppStore.getState().currentUser;
+    // Visitante anônimo ou quem está preenchendo /login ou /cadastro não é redirecionado
+    if (!me) return;
+    if (String(me.role || '').toLowerCase() === 'admin') return; // quem apertou o botão fica
     forceLogoutRunning = true;
     try {
       const { data, error } = await supabase.rpc('get_app_control');
@@ -4337,8 +4402,7 @@ if (typeof window !== 'undefined') {
       if (!Number.isFinite(forceAt)) return;
       const loadedAtServer = pageLoadedAt + (serverOffsetMs || 0);
       if (forceAt <= loadedAtServer) return;
-      const me = useAppStore.getState().currentUser;
-      if (me && String(me.role || '').toLowerCase() === 'admin') return; // quem apertou o botão fica
+      try { const { disablePush } = await import('@/lib/pushClient'); await disablePush(); } catch (_e) {}
       try { await supabase.auth.signOut({ scope: 'local' }); } catch (_e) {}
       try { useAppStore.getState().logout(); } catch (_e) {}
       try { localStorage.removeItem('acaifood-storage-v4'); } catch (_e) {}
@@ -4362,24 +4426,31 @@ if (typeof window !== 'undefined') {
     const id = state.currentUser?.id || null;
     if (id === lastRealtimeUserId) return;
     lastRealtimeUserId = id;
-    if (!realtimeStartedOnce || isSleeping) return;
+    if (isLoggingOut || !realtimeStartedOnce || isSleeping) return;
     setTimeout(() => {
+      if (isLoggingOut || isSleeping) return;
       try { useAppStore.getState().startRealtime({ lite: catalogLite }); } catch (_e) {}
     }, 0);
   });
 }
 
 function wakeUpApp() {
+  if (sleepGraceTimer) { clearTimeout(sleepGraceTimer); sleepGraceTimer = null; }
   if (!isSleeping) return;
   isSleeping = false;
+  if (!realtimeStartedOnce) return; // não abre Realtime em páginas públicas como /login ou /cadastro
   const store = useAppStore.getState();
   if (typeof store.startRealtime === 'function') {
     store.startRealtime({ lite: catalogLite });
   }
 }
 
+let lastIdleResetAt = 0;
 function resetIdleTimer() {
   if (typeof window === 'undefined') return;
+  const now = Date.now();
+  if (!isSleeping && now - lastIdleResetAt < 2000) return;
+  lastIdleResetAt = now;
   if (isSleeping) {
     wakeUpApp();
   }
@@ -4396,10 +4467,24 @@ if (typeof window !== 'undefined') {
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
-      putAppToSleep();
+      // Aguarda 45 s antes de dormir: alternar de aba rapidamente não derruba o Realtime
+      if (!sleepGraceTimer) {
+        sleepGraceTimer = setTimeout(() => {
+          sleepGraceTimer = null;
+          if (document.hidden) putAppToSleep();
+        }, 45000);
+      }
     } else {
       wakeUpApp();
       resetIdleTimer();
+    }
+  });
+
+  window.addEventListener('online', () => {
+    if (realtimeStartedOnce && !isSleeping && String(supabaseChannel?.state || '') !== 'joined') {
+      supabaseChannel = null;
+      realtimeChannelUserKey = '';
+      try { useAppStore.getState().startRealtime({ lite: catalogLite }); } catch (_e) {}
     }
   });
 

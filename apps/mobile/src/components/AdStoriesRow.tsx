@@ -96,8 +96,7 @@ export function AdStoriesRow({ city, onSelectStore }: AdStoriesRowProps) {
       setProgress((prev) => {
         if (prev >= 100) {
           clearInterval(timer);
-          setActiveStory(null);
-          return 0;
+          return 100;
         }
         return prev + step;
       });
@@ -105,6 +104,13 @@ export function AdStoriesRow({ city, onSelectStore }: AdStoriesRowProps) {
 
     return () => clearInterval(timer);
   }, [activeStory]);
+
+  useEffect(() => {
+    if (activeStory && progress >= 100) {
+      setActiveStory(null);
+      setProgress(0);
+    }
+  }, [activeStory, progress]);
 
   if (stories.length === 0) return null;
 

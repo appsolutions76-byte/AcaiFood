@@ -31,7 +31,7 @@ export async function GET(request: Request) {
     }
 
     const user = auth.profile;
-    const role = getAppRole(user.role);
+    const role = auth.resolvedRole || getAppRole(user.role);
     const adminSupabase = getSupabaseAdmin();
 
     // R56: Consulta de saque para parceiro afiliado
@@ -184,9 +184,15 @@ export async function POST(request: Request) {
     }
 
     const user = auth.profile;
-    const role = getAppRole(user.role);
+    const role = auth.resolvedRole || getAppRole(user.role);
     const adminSupabase = getSupabaseAdmin();
     const body = await request.json().catch(() => ({}));
+
+    // Conta bloqueada/suspensa pela moderação não pode solicitar nem receber saque
+    const userStatusAll = String(user.status || '').toLowerCase();
+    if (['blocked', 'bloqueado', 'suspended', 'suspenso'].includes(userStatusAll)) {
+      return NextResponse.json({ error: 'Sua conta está bloqueada ou suspensa. Fale com o suporte.' }, { status: 403 });
+    }
 
     // R56: Solicitação de saque de parceiro afiliado
     if (role === 'afiliado') {

@@ -58,7 +58,7 @@ export async function GET(request: Request) {
     }
 
     const points = rows
-      .filter(u => String(u.status || '').toLowerCase() !== 'blocked')
+      .filter(u => !['blocked', 'bloqueado', 'suspended', 'suspenso'].includes(String(u.status || '').toLowerCase()))
       .map(u => {
         const lat = Number(u.latitude);
         const lng = Number(u.longitude);

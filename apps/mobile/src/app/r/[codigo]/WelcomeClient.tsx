@@ -44,7 +44,6 @@ export default function WelcomeClient({ partnerName, referralCode, cookieDays = 
       setCountdown((prev) => {
         if (prev <= 1) {
           clearInterval(timer);
-          router.push(signupHref);
           return 0;
         }
         return prev - 1;
@@ -52,7 +51,13 @@ export default function WelcomeClient({ partnerName, referralCode, cookieDays = 
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [referralCode, router, cookieDays, signupHref]);
+  }, [referralCode, cookieDays]);
+
+  useEffect(() => {
+    if (countdown === 0) {
+      router.push(signupHref);
+    }
+  }, [countdown, router, signupHref]);
 
   const handleCopyCode = async () => {
     try {

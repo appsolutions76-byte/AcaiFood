@@ -25,7 +25,8 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const targetAffiliateId = searchParams.get('affiliate_id');
 
-    if (auth.profile?.role === 'admin' && targetAffiliateId) {
+    const isAdmin = String(auth.profile?.role || '').toLowerCase() === 'admin' || auth.profile?.is_admin === true;
+    if (isAdmin && targetAffiliateId) {
       query = query.eq('id', targetAffiliateId);
     } else {
       query = query.eq('user_id', userId);

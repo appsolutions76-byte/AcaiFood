@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useRef, useState, useCallback } from "react";
 import { supabase } from "@/lib/supabase";
 import { useAppStore } from "@/store/useAppStore";
 import { RatingBadge } from "@/components/ratings/RatingBadge";
@@ -42,6 +42,8 @@ export function DriverReferralsSection({
   const [searching, setSearching] = useState(false);
   const [savingMode, setSavingMode] = useState(false);
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const onReferralsChangedRef = useRef(onReferralsChanged);
+  onReferralsChangedRef.current = onReferralsChanged;
 
   useEffect(() => {
     if (currentUser?.serve_mode) {
@@ -56,14 +58,14 @@ export function DriverReferralsSection({
       const { data, error } = await supabase.rpc("get_my_referrals", { p_flow: flow });
       if (!error && Array.isArray(data)) {
         setReferrals(data);
-        if (onReferralsChanged) onReferralsChanged(data);
+        if (onReferralsChangedRef.current) onReferralsChangedRef.current(data);
       }
     } catch (e) {
       console.warn("Aviso ao carregar indicações do motorista:", e);
     } finally {
       setLoading(false);
     }
-  }, [currentUser?.id, flow, onReferralsChanged]);
+  }, [currentUser?.id, flow]);
 
   const searchPartners = useCallback(
     async (q: string) => {

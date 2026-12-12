@@ -296,7 +296,6 @@ export default function StorefrontPage() {
     if (!mounted) return;
     
     if (currentUser) {
-      store.startRealtime();
       const hasStoreQuery = typeof window !== 'undefined' && Boolean(
         window.location.search.includes('loja=') || 
         window.location.search.includes('store=') || 
@@ -2423,7 +2422,8 @@ export default function StorefrontPage() {
                               <button 
                                 onClick={async () => {
                                   try {
-                                    const res = await fetch(`/api/asaas/status?orderId=${o.id}`);
+                                    const { getAuthHeaders } = await import('@/lib/supabase');
+                                    const res = await fetch(`/api/asaas/status?orderId=${o.id}`, { headers: await getAuthHeaders() });
                                     if (res.ok) {
                                       const data = await res.json();
                                       if (data.isPaid) {

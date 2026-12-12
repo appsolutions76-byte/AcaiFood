@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { getAuthHeaders } from '@/store/useAppStore';
 
 /**
@@ -61,7 +61,9 @@ export function PayoutModesPanel({ showToast, onChanged }: { showToast?: (m: str
   const [time, setTime] = useState('18:00');
   const [holds, setHolds] = useState<Hold[]>([]);
   const [saving, setSaving] = useState(false);
-  const toast = useCallback((m: string) => { if (showToast) showToast(m); else alert(m); }, [showToast]);
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
+  const toast = useCallback((m: string) => { if (showToastRef.current) showToastRef.current(m); else alert(m); }, []);
 
   const load = useCallback(async () => {
     try {

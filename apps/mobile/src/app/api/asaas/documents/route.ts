@@ -6,6 +6,8 @@ import { saveAccountStatus } from '@/lib/asaasAccountStatus';
 
 export const dynamic = 'force-dynamic';
 
+const ASAAS_DOC_ID_RE = /^[a-zA-Z0-9_-]{4,100}$/;
+
 export async function GET(request: Request) {
   const auth = await authorizeRequest(request, ['admin', 'loja', 'fornecedor', 'motorista']);
   if (!auth.authorized) return unauthorizedResponse(auth.error);
@@ -15,7 +17,7 @@ export async function GET(request: Request) {
     const callerId = auth.user?.id || auth.profile?.id;
     const targetUserId = searchParams.get('userId') || callerId;
 
-    const isAdmin = auth.source === 'internal_secret' || String(auth.profile?.role || '').toLowerCase() === 'admin';
+    const isAdmin = auth.source === 'internal_secret' || String(auth.profile?.role || '').toLowerCase() === 'admin' || auth.profile?.is_admin === true;
     if (!isAdmin && callerId !== targetUserId) {
       return NextResponse.json({ error: 'Você só pode consultar os documentos da sua própria conta.' }, { status: 403 });
     }
@@ -125,7 +127,7 @@ export async function POST(request: Request) {
     const docType = (formData.get('type') as string) || 'IDENTIFICATION';
     const file = (formData.get('documentFile') as Blob) || (formData.get('file') as Blob | null);
 
-    const isAdmin = auth.source === 'internal_secret' || String(auth.profile?.role || '').toLowerCase() === 'admin';
+    const isAdmin = auth.source === 'internal_secret' || String(auth.profile?.role || '').toLowerCase() === 'admin' || auth.profile?.is_admin === true;
     const callerId = auth.user?.id || auth.profile?.id;
     if (!isAdmin && callerId !== targetUserId) {
       return NextResponse.json({ error: 'Você só pode enviar documentos para sua própria conta.' }, { status: 403 });
@@ -133,6 +135,10 @@ export async function POST(request: Request) {
 
     if (!documentId || !file) {
       return NextResponse.json({ error: 'documentId e arquivo (documentFile) são obrigatórios' }, { status: 400 });
+    }
+    const cleanDocId = String(documentId).trim();
+    if (!ASAAS_DOC_ID_RE.test(cleanDocId)) {
+      return NextResponse.json({ error: 'documentId inválido' }, { status: 400 });
     }
 
     if (file.size > 10 * 1024 * 1024) {
@@ -156,7 +162,7 @@ export async function POST(request: Request) {
     asaasFormData.append('documentFile', file);
     asaasFormData.append('type', docType);
 
-    const uploadRes = await fetch(`${ASAAS_URL}/myAccount/documents/${documentId}`, {
+    const uploadRes = await fetch(`${ASAAS_URL}/myAccount/documents/${encodeURIComponent(cleanDocId)}`, {
       method: 'POST',
       headers: {
         'access_token': secretRow.asaas_account_api_key

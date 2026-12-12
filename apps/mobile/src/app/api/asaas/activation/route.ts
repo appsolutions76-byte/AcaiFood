@@ -3,8 +3,29 @@ import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
 import { authorizeRequest, unauthorizedResponse } from '@/lib/apiAuth';
 import { getAsaasApiKey, getAsaasBaseUrl } from '@/lib/asaasConfig';
 import { getFounderQuotaStatus, isStoreRole, isCourierRole, normalizeCity } from '@/lib/founderQuota';
+import { validateCpfCnpjDigits } from '@/lib/pix';
 
 export const dynamic = 'force-dynamic';
+
+const ASAAS_PAY_ID_RE = /^[a-zA-Z0-9_-]{6,80}$/;
+const preSignupRateMap = new Map<string, { count: number; resetAt: number }>();
+
+function checkPreSignupRate(key: string): boolean {
+  const now = Date.now();
+  if (preSignupRateMap.size > 500) {
+    for (const [k, v] of preSignupRateMap) {
+      if (v.resetAt <= now) preSignupRateMap.delete(k);
+    }
+  }
+  const cur = preSignupRateMap.get(key);
+  if (!cur || cur.resetAt <= now) {
+    preSignupRateMap.set(key, { count: 1, resetAt: now + 60_000 });
+    return true;
+  }
+  if (cur.count >= 8) return false;
+  cur.count += 1;
+  return true;
+}
 
 export async function GET(request: Request) {
   try {
@@ -16,6 +37,10 @@ export async function GET(request: Request) {
 
     // Se for verificação direta de pagamento por paymentId (usado no fluxo de pré-cadastro antes de criar a conta)
     if (!userId && paymentId) {
+      const cleanPayId = String(paymentId).trim();
+      if (!ASAAS_PAY_ID_RE.test(cleanPayId)) {
+        return NextResponse.json({ error: 'paymentId inválido' }, { status: 400 });
+      }
       const ASAAS_API_KEY = await getAsaasApiKey();
       const ASAAS_URL = getAsaasBaseUrl(ASAAS_API_KEY);
 
@@ -24,12 +49,17 @@ export async function GET(request: Request) {
       }
 
       try {
-        const payRes = await fetch(`${ASAAS_URL}/payments/${paymentId}`, {
+        const payRes = await fetch(`${ASAAS_URL}/payments/${encodeURIComponent(cleanPayId)}`, {
           headers: { 'access_token': ASAAS_API_KEY, 'Content-Type': 'application/json' }
         });
 
         if (payRes.ok) {
           const payData = await payRes.json();
+          const extRef = String(payData?.externalReference || '');
+          // Só expõe cobranças de ativação de pré-cadastro (nunca pedidos ou recursos alheios)
+          if (!extRef.startsWith('ACTIVATE_CPF_')) {
+            return NextResponse.json({ error: 'Cobrança de ativação não encontrada' }, { status: 404 });
+          }
           const isPaid = payData?.status === 'RECEIVED' || payData?.status === 'CONFIRMED';
           return NextResponse.json({
             success: true,
@@ -80,7 +110,7 @@ export async function GET(request: Request) {
     if (!auth.authorized) return unauthorizedResponse(auth.error);
 
     const callerId = auth.user?.id || auth.profile?.id;
-    const isAdmin = auth.source === 'internal_secret' || String(auth.profile?.role || '').toLowerCase() === 'admin';
+    const isAdmin = auth.source === 'internal_secret' || String(auth.profile?.role || '').toLowerCase() === 'admin' || auth.profile?.is_admin === true;
     if (!isAdmin && callerId !== userId) {
       return NextResponse.json({ error: 'Você só pode consultar os dados da sua própria ativação.' }, { status: 403 });
     }
@@ -90,12 +120,12 @@ export async function GET(request: Request) {
     // Obter dados do usuário para papel e cidade
     const { data: user } = await supabase
       .from('users')
-      .select('id, name, role, cidade, asaas_wallet_id, asaas_account_id, status')
+      .select('id, name, role, cidade, cpf_cnpj, asaas_wallet_id, asaas_account_id, status')
       .eq('id', userId)
       .maybeSingle();
 
-    const effectiveRole = queryRole || user?.role;
-    const effectiveCity = queryCity || user?.cidade;
+    const effectiveRole = isAdmin ? (queryRole || user?.role) : (user?.role || queryRole);
+    const effectiveCity = isAdmin ? (queryCity || user?.cidade) : (user?.cidade || queryCity);
 
     const quota = await getFounderQuotaStatus({
       userId,
@@ -119,18 +149,35 @@ export async function GET(request: Request) {
       const ASAAS_URL = getAsaasBaseUrl(ASAAS_API_KEY);
 
       if (!isPaid && ASAAS_API_KEY) {
+        const cleanPayId = paymentId ? String(paymentId).trim() : '';
+        if (cleanPayId && !ASAAS_PAY_ID_RE.test(cleanPayId)) {
+          return NextResponse.json({ error: 'paymentId inválido' }, { status: 400 });
+        }
         try {
-          const searchUrl = paymentId 
-            ? `${ASAAS_URL}/payments/${paymentId}`
-            : `${ASAAS_URL}/payments?externalReference=ACTIVATE_${userId}`;
-          
+          const searchUrl = cleanPayId
+            ? `${ASAAS_URL}/payments/${encodeURIComponent(cleanPayId)}`
+            : `${ASAAS_URL}/payments?externalReference=${encodeURIComponent(`ACTIVATE_${userId}`)}`;
+
           const res = await fetch(searchUrl, {
             headers: { 'access_token': ASAAS_API_KEY, 'Content-Type': 'application/json' }
           });
           if (res.ok) {
             const payData = await res.json();
-            const paymentList = Array.isArray(payData?.data) ? payData.data : [payData];
-            if (paymentList.some((p: any) => p && (p.status === 'RECEIVED' || p.status === 'CONFIRMED'))) {
+            const paymentList = Array.isArray(payData?.data) ? payData.data : (payData?.id ? [payData] : []);
+            const userCleanCpf = String(user.cpf_cnpj || '').replace(/\D/g, '');
+            const expectedRefs = new Set<string>([`ACTIVATE_${userId}`]);
+            if (userCleanCpf.length === 11 || userCleanCpf.length === 14) {
+              expectedRefs.add(`ACTIVATE_CPF_${userCleanCpf}`);
+            }
+            const hasValidPaid = paymentList.some((p: any) => {
+              if (!p || (p.status !== 'RECEIVED' && p.status !== 'CONFIRMED')) return false;
+              const ref = String(p.externalReference || '').trim();
+              if (!expectedRefs.has(ref)) return false;
+              const val = Number(p.value || 0);
+              if (effectiveFee > 0 && val < effectiveFee - 0.05) return false;
+              return true;
+            });
+            if (hasValidPaid) {
               isPaid = true;
               await supabase
                 .from('users')
@@ -185,10 +232,15 @@ export async function POST(request: Request) {
       const payerName = String(bodyName || '').trim();
       const payerEmail = String(bodyEmail || '').trim();
 
-      if (!payerName || !payerEmail || !(cleanCpf.length === 11 || cleanCpf.length === 14)) {
+      if (!payerName || !payerEmail || !validateCpfCnpjDigits(cleanCpf)) {
         return NextResponse.json({
           error: 'Informe nome, e-mail e CPF/CNPJ válidos para gerar a ativação.'
         }, { status: 400 });
+      }
+
+      const clientIp = (request.headers.get('x-forwarded-for') || request.headers.get('x-real-ip') || 'unknown').split(',')[0].trim();
+      if (!checkPreSignupRate(`ip:${clientIp}`) || !checkPreSignupRate(`cpf:${cleanCpf}`)) {
+        return NextResponse.json({ error: 'Muitas tentativas em sequência. Aguarde um minuto e tente novamente.' }, { status: 429 });
       }
 
       // Checa a cota para o perfil e cidade solicitados
@@ -326,7 +378,7 @@ export async function POST(request: Request) {
     if (!auth.authorized) return unauthorizedResponse(auth.error);
 
     const callerId = auth.user?.id || auth.profile?.id;
-    const isAdmin = auth.source === 'internal_secret' || String(auth.profile?.role || '').toLowerCase() === 'admin';
+    const isAdmin = auth.source === 'internal_secret' || String(auth.profile?.role || '').toLowerCase() === 'admin' || auth.profile?.is_admin === true;
     if (!isAdmin && callerId !== userId) {
       return NextResponse.json({ error: 'Você só pode ativar seu próprio cadastro.' }, { status: 403 });
     }
@@ -339,8 +391,9 @@ export async function POST(request: Request) {
       .eq('id', userId)
       .maybeSingle();
 
-    const effectiveRole = bodyRole || user?.role;
-    const effectiveCity = bodyCity || user?.cidade;
+    // Usuário comum não pode trocar papel/cidade pelo body para cair em cota gratuita de outra categoria
+    const effectiveRole = isAdmin ? (bodyRole || user?.role) : (user?.role || bodyRole);
+    const effectiveCity = isAdmin ? (bodyCity || user?.cidade) : (user?.cidade || bodyCity);
 
     const quota = await getFounderQuotaStatus({
       userId,
@@ -356,7 +409,7 @@ export async function POST(request: Request) {
     let isForceAdmin = false;
     if (forceFounder) {
       const authAdmin = await authorizeRequest(request, ['admin']);
-      if (authAdmin.authorized && (authAdmin.profile?.role === 'admin' || authAdmin.profile?.role === 'ADMIN' || authAdmin.source === 'internal_secret')) {
+      if (authAdmin.authorized && (String(authAdmin.profile?.role || '').toLowerCase() === 'admin' || authAdmin.profile?.is_admin === true || authAdmin.source === 'internal_secret')) {
         isForceAdmin = true;
       }
     }

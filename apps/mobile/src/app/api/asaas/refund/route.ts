@@ -10,6 +10,7 @@ import { logAdminAction } from '@/lib/adminAudit';
 export const dynamic = 'force-dynamic';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ASAAS_PAY_ID_RE = /^[a-zA-Z0-9_-]{6,80}$/;
 
 export async function POST(request: Request) {
   try {
@@ -42,7 +43,14 @@ export async function POST(request: Request) {
     let isSellerSplit = false;
     let sellerIssuerId: string | null = null;
 
+    const callerId = auth.user?.id || auth.profile?.id;
+    const userRole = String(auth.profile?.role || '').toLowerCase();
+    const isAdmin = auth.source === 'internal_secret' || auth.source === 'cron_secret' || userRole === 'admin' || auth.profile?.is_admin === true;
+
     let asaasPaymentId = paymentId ? String(paymentId).trim() : '';
+    if (asaasPaymentId && !ASAAS_PAY_ID_RE.test(asaasPaymentId)) {
+      return NextResponse.json({ error: 'ID de cobrança Asaas inválido.' }, { status: 400 });
+    }
     let targetOrder: any = null;
     const cleanOrderId = orderId ? String(orderId).trim() : '';
     const isUUID = cleanOrderId ? UUID_REGEX.test(cleanOrderId) : false;
@@ -63,7 +71,7 @@ export async function POST(request: Request) {
     }
 
     // Se o cleanOrderId for na verdade um paymentId do Asaas (começa com pay_ ou cbr_)
-    if (!asaasPaymentId && (cleanOrderId.startsWith('pay_') || cleanOrderId.startsWith('cbr_'))) {
+    if (!asaasPaymentId && (cleanOrderId.startsWith('pay_') || cleanOrderId.startsWith('cbr_')) && ASAAS_PAY_ID_RE.test(cleanOrderId)) {
       asaasPaymentId = cleanOrderId;
     }
 
@@ -84,8 +92,13 @@ export async function POST(request: Request) {
       }
     }
 
-    if (targetOrder?.asaas_payment_id && !asaasPaymentId) {
-      asaasPaymentId = targetOrder.asaas_payment_id;
+    // Usuário não-admin nunca pode injetar paymentId diferente do vinculado ao pedido
+    if (targetOrder) {
+      if (targetOrder.asaas_payment_id) {
+        asaasPaymentId = targetOrder.asaas_payment_id;
+      } else if (!isAdmin) {
+        asaasPaymentId = '';
+      }
     }
 
     // Cobrança emitida na subconta da loja (modelo novo): consulta e estorno com a chave dela
@@ -121,9 +134,6 @@ export async function POST(request: Request) {
     }
 
     // 4. Validação de segurança e permissão de cancelamento por papel e fase (Fase 1.1 e 1.2)
-    const callerId = auth.user?.id || auth.profile?.id;
-    const userRole = String(auth.profile?.role || '').toLowerCase();
-    const isAdmin = auth.source === 'internal_secret' || auth.source === 'cron_secret' || userRole === 'admin' || auth.profile?.is_admin === true;
 
     // 1.1 Se nenhum pedido for encontrado por UUID nem paymentId, apenas Administrador tem permissão
     if (!targetOrder && !isAdmin) {
@@ -199,8 +209,9 @@ export async function POST(request: Request) {
     let refundMessage = '';
 
     // 6. Se localizamos a cobrança no Asaas, verificar seu status atual antes de estornar
-    if (asaasPaymentId) {
-      const payRes = await fetch(`${ASAAS_URL}/payments/${asaasPaymentId}`, {
+    if (asaasPaymentId && ASAAS_PAY_ID_RE.test(asaasPaymentId)) {
+      const encodedPayId = encodeURIComponent(asaasPaymentId);
+      const payRes = await fetch(`${ASAAS_URL}/payments/${encodedPayId}`, {
         headers: { 'access_token': REQ_KEY, 'Content-Type': 'application/json' }
       });
 
@@ -209,6 +220,9 @@ export async function POST(request: Request) {
         console.warn("Aviso ao consultar cobrança no Asaas:", payErr);
       } else {
         const payObj = await payRes.json();
+        if (targetOrder && !isAdmin && payObj?.externalReference && String(payObj.externalReference) !== String(targetOrder.id)) {
+          return NextResponse.json({ error: 'A cobrança informada não corresponde a este pedido.' }, { status: 403 });
+        }
         const asaasChargeStatus = String(payObj?.status || '').toUpperCase();
         const origValue = Number(payObj?.value || targetOrder?.charged_amount || targetOrder?.total_amount || 0);
 
@@ -273,7 +287,7 @@ export async function POST(request: Request) {
             if (r.ok) refundValue = r.refundedValue;
             console.log(`[Asaas Refund] SELLER_SPLIT pedido ${targetOrder?.id}: ok=${r.ok} comissão devolvida=${r.splitRefunded} tarifa coberta=${r.feeCovered}${r.error ? ' erro=' + r.error : ''}`);
           } else {
-            const refundRes = await fetch(`${ASAAS_URL}/payments/${asaasPaymentId}/refund`, {
+            const refundRes = await fetch(`${ASAAS_URL}/payments/${encodedPayId}/refund`, {
               method: 'POST',
               headers: {
                 'access_token': REQ_KEY,
@@ -332,7 +346,7 @@ export async function POST(request: Request) {
         // CASO B: Cobrança Pendente (Ainda não paga pelo cliente) -> Cancelar cobrança no Asaas
         else if (['PENDING', 'AWAITING_PAYMENT', 'AWAITING_RISK_ANALYSIS'].includes(asaasChargeStatus)) {
           try {
-            await fetch(`${ASAAS_URL}/payments/${asaasPaymentId}`, {
+            await fetch(`${ASAAS_URL}/payments/${encodedPayId}`, {
               method: 'DELETE',
               headers: { 'access_token': REQ_KEY }
             });

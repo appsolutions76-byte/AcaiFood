@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { timingSafeEqual } from 'crypto';
 import {
   decideTransferValidation,
   getTransferValidationConfig,
@@ -15,14 +16,21 @@ export const dynamic = 'force-dynamic';
  * Resposta exigida pelo Asaas: {"status":"APPROVED"} ou {"status":"REFUSED","refuseReason":"..."}.
  * O token é aceito só no header (asaas-access-token), nunca na URL.
  */
+function safeEqual(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  const ba = Buffer.from(a, 'utf8');
+  const bb = Buffer.from(b, 'utf8');
+  if (ba.length !== bb.length) return false;
+  return timingSafeEqual(ba, bb);
+}
+
 function tokenOk(request: Request): boolean {
-  const allowed = new Set(
-    [process.env.ASAAS_TRANSFER_VALIDATION_TOKEN, process.env.ASAAS_WEBHOOK_TOKEN, process.env.ASAAS_WEBHOOK_TOKEN_PREVIOUS]
-      .filter(Boolean)
-      .map((t) => String(t).trim())
-  );
+  const allowed = [process.env.ASAAS_TRANSFER_VALIDATION_TOKEN, process.env.ASAAS_WEBHOOK_TOKEN, process.env.ASAAS_WEBHOOK_TOKEN_PREVIOUS]
+    .filter(Boolean)
+    .map((t) => String(t).trim())
+    .filter(Boolean);
   const got = String(request.headers.get('asaas-access-token') || '').trim();
-  return allowed.size > 0 && !!got && allowed.has(got);
+  return allowed.length > 0 && !!got && allowed.some((expected) => safeEqual(got, expected));
 }
 
 export async function POST(request: Request) {

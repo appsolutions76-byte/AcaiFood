@@ -16,6 +16,11 @@ export async function POST(request: Request) {
 
   const userId = auth.user.id as string;
   const now = Date.now();
+  if (lastTestAt.size > 200) {
+    for (const [k, ts] of lastTestAt) {
+      if (now - ts >= 60_000) lastTestAt.delete(k);
+    }
+  }
   if (now - (lastTestAt.get(userId) || 0) < 15000) {
     return NextResponse.json({ error: 'Aguarde alguns segundos para testar de novo' }, { status: 429 });
   }

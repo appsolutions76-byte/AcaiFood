@@ -110,6 +110,8 @@ async function showSystemNotification(title: string, body: string, tag: string) 
   } catch (_e) {}
 }
 
+let titleStopTimer: ReturnType<typeof setTimeout> | null = null;
+
 function startTitleFlash(text: string) {
   if (typeof document === 'undefined') return;
   stopTitleFlash();
@@ -120,10 +122,14 @@ function startTitleFlash(text: string) {
     document.title = on ? `🔔 ${text}` : originalTitle;
   }, 1000);
   // para sozinho em 60 s
-  setTimeout(stopTitleFlash, 60000);
+  titleStopTimer = setTimeout(stopTitleFlash, 60000);
 }
 
 function stopTitleFlash() {
+  if (titleStopTimer) {
+    clearTimeout(titleStopTimer);
+    titleStopTimer = null;
+  }
   if (titleTimer) {
     clearInterval(titleTimer);
     titleTimer = null;
@@ -139,6 +145,11 @@ function stopTitleFlash() {
 export function triggerAlert(kind: AlertKind, key: string, title: string, body: string, opts?: { skipSystemNotification?: boolean }) {
   if (typeof window === 'undefined') return;
   const now = Date.now();
+  if (seenKeys.size > 100) {
+    for (const [k, ts] of seenKeys) {
+      if (now - ts >= ALERT_DEDUPE_MS) seenKeys.delete(k);
+    }
+  }
   const dedupeKey = `${kind}:${key}`;
   const last = seenKeys.get(dedupeKey);
   if (last && now - last < ALERT_DEDUPE_MS) return;

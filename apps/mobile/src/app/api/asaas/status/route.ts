@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
-import { isAuthorizedRequest, unauthorizedResponse } from '@/lib/apiAuth';
+import { authorizeRequest, unauthorizedResponse } from '@/lib/apiAuth';
 import { getOrderPaymentCtx, getRootCtx } from '@/lib/paymentAccount';
 import { refundSellerSplitPayment } from '@/lib/sellerRefund';
 import { syncOrderRefund } from '@/lib/refundRecord';
@@ -10,25 +10,65 @@ import { reconcileSettlement } from '@/lib/orderSettlements';
 export const dynamic = 'force-dynamic';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ASAAS_PAY_ID_RE = /^[a-zA-Z0-9_-]{6,80}$/;
 
 export async function GET(request: Request) {
   try {
+    const auth = await authorizeRequest(request, ['admin', 'loja', 'fornecedor', 'motorista', 'cliente']);
+    if (!auth.authorized) {
+      return unauthorizedResponse(auth.error || 'Faça login para consultar o status do pagamento.');
+    }
+
     const { searchParams } = new URL(request.url);
-    const paymentId = searchParams.get('paymentId');
-    const orderId = searchParams.get('orderId');
+    const rawPaymentId = searchParams.get('paymentId');
+    const rawOrderId = searchParams.get('orderId');
+    const paymentId = rawPaymentId ? rawPaymentId.trim() : null;
+    const orderId = rawOrderId ? rawOrderId.trim() : null;
+
+    if (paymentId && !ASAAS_PAY_ID_RE.test(paymentId)) {
+      return NextResponse.json({ isPaid: false, error: 'paymentId inválido' }, { status: 400 });
+    }
+    if (orderId && !UUID_RE.test(orderId)) {
+      return NextResponse.json({ isPaid: false, error: 'orderId inválido' }, { status: 400 });
+    }
+    if (!orderId && !paymentId) {
+      return NextResponse.json({ isPaid: false, error: 'orderId ou paymentId é obrigatório' }, { status: 400 });
+    }
+
+    const callerId = auth.user?.id || auth.profile?.id;
+    const isAdmin = auth.source === 'internal_secret' || auth.source === 'cron_secret' || String(auth.profile?.role || '').toLowerCase() === 'admin' || auth.profile?.is_admin === true;
 
     // Conta que emitiu a cobrança do pedido: conta raiz (modelo antigo) ou subconta da loja
     let ctxOrder: any = null;
     try {
       const sb = getSupabaseAdmin();
-      if (orderId && UUID_RE.test(orderId)) {
-        const { data } = await sb.from('orders').select('id, pricing_snapshot').eq('id', orderId).maybeSingle();
+      if (orderId) {
+        const { data } = await sb.from('orders').select('id, buyer_id, driver_id, seller_storefront_id, pricing_snapshot').eq('id', orderId).maybeSingle();
         ctxOrder = data;
       } else if (paymentId) {
-        const { data } = await sb.from('orders').select('id, pricing_snapshot').eq('asaas_payment_id', paymentId).maybeSingle();
+        const { data } = await sb.from('orders').select('id, buyer_id, driver_id, seller_storefront_id, pricing_snapshot').eq('asaas_payment_id', paymentId).maybeSingle();
         ctxOrder = data;
       }
     } catch (_e) {}
+
+    if (!isAdmin) {
+      if (!ctxOrder) {
+        return NextResponse.json({ isPaid: false, error: 'Pedido não encontrado' }, { status: 404 });
+      }
+      let isOwner = ctxOrder.buyer_id === callerId || ctxOrder.driver_id === callerId;
+      if (!isOwner && ctxOrder.seller_storefront_id && callerId) {
+        const { data: sf } = await getSupabaseAdmin()
+          .from('storefronts')
+          .select('partner_id')
+          .eq('id', ctxOrder.seller_storefront_id)
+          .maybeSingle();
+        if (sf?.partner_id === callerId) isOwner = true;
+      }
+      if (!isOwner) {
+        return NextResponse.json({ isPaid: false, error: 'Sem permissão para consultar este pedido' }, { status: 403 });
+      }
+    }
+
     const payCtx = ctxOrder ? await getOrderPaymentCtx(ctxOrder) : await getRootCtx();
     const ASAAS_API_KEY = payCtx?.apiKey || '';
     const ASAAS_URL = payCtx?.baseUrl || '';
@@ -93,14 +133,14 @@ export async function GET(request: Request) {
 
     // 2. Se forneceu paymentId e chave Asaas existe no ambiente, consulta diretamente no Asaas
     if (paymentId && ASAAS_API_KEY) {
-      const data = await fetchAsaasPayment(`/payments/${paymentId}`);
+      const data = await fetchAsaasPayment(`/payments/${encodeURIComponent(paymentId)}`);
       if (data && data.id) {
         const status = data.status;
         const isPaid = status === 'RECEIVED' || status === 'CONFIRMED' || status === 'RECEIVED_IN_CASH' || status === 'DUNNING_RECEIVED' || status === 'PAYMENT_RECEIVED' || status === 'PAYMENT_CONFIRMED';
 
         // A cobrança precisa ser do próprio pedido (externalReference). Cobrança sem referência
         // ou de outro pedido nunca marca pedido como pago (auditoria A4).
-        const refMatches = Boolean(data.externalReference) && (!orderId || data.externalReference === orderId);
+        const refMatches = Boolean(data.externalReference) && (!orderId || data.externalReference === orderId) && (!ctxOrder?.id || data.externalReference === ctxOrder.id);
         if (isPaid && refMatches && supabaseUrl && supabaseKey) {
           const targetOrderId = data.externalReference;
           if (targetOrderId) {
@@ -117,19 +157,21 @@ export async function GET(request: Request) {
               const isValueValid = (expectedAmt !== null && paidAmt !== null && Math.abs(expectedAmt - paidAmt) <= 0.05);
 
               if (isValueValid && dbOrder && ['PENDING', 'pendente', 'aguardando_pagamento', 'AWAITING_PAYMENT'].includes(dbOrder.status)) {
-                await supabase.from('orders').update({
+                const { data: transitioned } = await supabase.from('orders').update({
                   status: 'PAID',
                   paid_at: new Date().toISOString(),
                   asaas_payment_id: data.id,
                   asaas_charge_status: status
-                }).eq('id', targetOrderId);
+                }).eq('id', targetOrderId).in('status', ['PENDING', 'pendente', 'aguardando_pagamento', 'AWAITING_PAYMENT']).select('id');
 
-                try { await supabase.rpc('generate_delivery_pin', { p_order_id: targetOrderId }); } catch (_e) {}
-                try { await supabase.rpc('generate_pickup_pin', { p_order_id: targetOrderId }); } catch (_e) {}
-                // R35: novo aviso em tempo real depois dos PINs, para a loja não ver "Indisponível"
-                try { await supabase.from('orders').update({ asaas_charge_status: status }).eq('id', targetOrderId); } catch (_e) {}
-                // Coleta de caroço não tem loja vendedora: paga, já vai para o radar dos caminhões
-                try { await supabase.from('orders').update({ status: 'READY', ready_at: new Date().toISOString() }).eq('id', targetOrderId).eq('order_type', 'COLETA').eq('status', 'PAID'); } catch (_e) {}
+                if (transitioned && transitioned.length > 0) {
+                  try { await supabase.rpc('generate_delivery_pin', { p_order_id: targetOrderId }); } catch (_e) {}
+                  try { await supabase.rpc('generate_pickup_pin', { p_order_id: targetOrderId }); } catch (_e) {}
+                  // R35: novo aviso em tempo real depois dos PINs, para a loja não ver "Indisponível"
+                  try { await supabase.from('orders').update({ asaas_charge_status: status }).eq('id', targetOrderId); } catch (_e) {}
+                  // Coleta de caroço não tem loja vendedora: paga, já vai para o radar dos caminhões
+                  try { await supabase.from('orders').update({ status: 'READY', ready_at: new Date().toISOString() }).eq('id', targetOrderId).eq('order_type', 'COLETA').eq('status', 'PAID'); } catch (_e) {}
+                }
               } else if (dbOrder && isValueValid) {
                 await supabase.from('orders').update({
                   asaas_payment_id: data.id,
@@ -182,19 +224,21 @@ export async function GET(request: Request) {
             && String(paidPayment.externalReference || '') === String(orderId);
 
           if (isValueValid && dbOrder && ['PENDING', 'pendente', 'aguardando_pagamento', 'AWAITING_PAYMENT'].includes(dbOrder.status)) {
-            await supabase.from('orders').update({
+            const { data: transitioned } = await supabase.from('orders').update({
               status: 'PAID',
               paid_at: new Date().toISOString(),
               asaas_payment_id: paidPayment.id,
               asaas_charge_status: paidPayment.status
-            }).eq('id', orderId);
+            }).eq('id', orderId).in('status', ['PENDING', 'pendente', 'aguardando_pagamento', 'AWAITING_PAYMENT']).select('id');
 
-            try { await supabase.rpc('generate_delivery_pin', { p_order_id: orderId }); } catch (_e) {}
-            try { await supabase.rpc('generate_pickup_pin', { p_order_id: orderId }); } catch (_e) {}
-            // R35: novo aviso em tempo real depois dos PINs, para a loja não ver "Indisponível"
-            try { await supabase.from('orders').update({ asaas_charge_status: paidPayment.status }).eq('id', orderId); } catch (_e) {}
-            // Coleta de caroço não tem loja vendedora: paga, já vai para o radar dos caminhões
-            try { await supabase.from('orders').update({ status: 'READY', ready_at: new Date().toISOString() }).eq('id', orderId).eq('order_type', 'COLETA').eq('status', 'PAID'); } catch (_e) {}
+            if (transitioned && transitioned.length > 0) {
+              try { await supabase.rpc('generate_delivery_pin', { p_order_id: orderId }); } catch (_e) {}
+              try { await supabase.rpc('generate_pickup_pin', { p_order_id: orderId }); } catch (_e) {}
+              // R35: novo aviso em tempo real depois dos PINs, para a loja não ver "Indisponível"
+              try { await supabase.from('orders').update({ asaas_charge_status: paidPayment.status }).eq('id', orderId); } catch (_e) {}
+              // Coleta de caroço não tem loja vendedora: paga, já vai para o radar dos caminhões
+              try { await supabase.from('orders').update({ status: 'READY', ready_at: new Date().toISOString() }).eq('id', orderId).eq('order_type', 'COLETA').eq('status', 'PAID'); } catch (_e) {}
+            }
           } else if (dbOrder && isValueValid) {
             await supabase.from('orders').update({
               asaas_payment_id: paidPayment.id,

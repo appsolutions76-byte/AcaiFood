@@ -70,7 +70,10 @@ export function AdminStuckOrdersAlert() {
 
   useEffect(() => {
     load();
-    const t = setInterval(load, 30000);
+    const t = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      load();
+    }, 30000);
     const onFocus = () => load();
     window.addEventListener('focus', onFocus);
     const offP = subscribePushState(() => setPush(getLastPushState()));

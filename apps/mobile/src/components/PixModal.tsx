@@ -81,14 +81,17 @@ export function PixModal({ data, onClose, onPaymentConfirmed }: PixModalProps) {
     let active = true;
     let inFlight = false;
 
-    const checkStatus = async () => {
+    const checkStatus = async (fromInterval = false) => {
       if (!active || inFlight) return;
+      if (fromInterval && typeof document !== 'undefined' && document.hidden) return;
       inFlight = true;
       try {
+        const { getAuthHeaders } = await import('@/lib/supabase');
+        const headers = await getAuthHeaders();
         const query = paymentId
-          ? `paymentId=${paymentId}&orderId=${orderId}`
-          : `orderId=${orderId}`;
-        const res = await fetch(`/api/asaas/status?${query}`, { cache: 'no-store' });
+          ? `paymentId=${encodeURIComponent(paymentId)}&orderId=${encodeURIComponent(orderId)}`
+          : `orderId=${encodeURIComponent(orderId)}`;
+        const res = await fetch(`/api/asaas/status?${query}`, { cache: 'no-store', headers });
         if (res.ok) {
           const resData = await res.json();
           if (resData.isPaid && active) {
@@ -102,9 +105,9 @@ export function PixModal({ data, onClose, onPaymentConfirmed }: PixModalProps) {
       }
     };
 
-    // 2. Checagem periódica ativa a cada 2.5s
+    // 2. Checagem periódica ativa a cada 2.5s (pausa com aba oculta; onReturn checa na volta)
     checkStatus();
-    const interval = setInterval(checkStatus, 2500);
+    const interval = setInterval(() => checkStatus(true), 2500);
 
     // 3. Ao voltar do app do banco, confere na hora (sem esperar o próximo ciclo)
     const onReturn = () => {
@@ -116,8 +119,10 @@ export function PixModal({ data, onClose, onPaymentConfirmed }: PixModalProps) {
 
     // 4. Escuta via Supabase Realtime do pedido específico
     let channel: any = null;
+    let supabaseClientRef: any = null;
     import('@/lib/supabase').then(({ supabase }) => {
       if (!active) return;
+      supabaseClientRef = supabase;
       channel = supabase.channel(`pix-modal-${orderId}`)
         .on(
           'postgres_changes',
@@ -137,7 +142,11 @@ export function PixModal({ data, onClose, onPaymentConfirmed }: PixModalProps) {
       clearInterval(interval);
       document.removeEventListener('visibilitychange', onReturn);
       window.removeEventListener('focus', onReturn);
-      if (channel) channel.unsubscribe();
+      if (channel && supabaseClientRef) {
+        try { supabaseClientRef.removeChannel(channel); } catch (_e) {}
+      } else if (channel) {
+        channel.unsubscribe();
+      }
     };
   }, [data.open, data.orderId, data.paymentId, isPaid, confirmPaid]);
 

@@ -127,55 +127,69 @@ export async function getPushState(): Promise<PushState> {
   }
 }
 
+let enablePushInFlight: Promise<{ ok: boolean; state: PushState; error?: string }> | null = null;
+
 /**
  * Liga os avisos neste aparelho (pede permissão se precisar).
  * `silent`: não pede permissão; só inscreve se ela já foi dada (usado ao abrir o app).
  */
 export async function enablePush(opts?: { silent?: boolean }): Promise<{ ok: boolean; state: PushState; error?: string }> {
-  if (!supported()) {
-    const s: PushState = isIos() && !isStandalone() ? 'ios-needs-install' : 'unsupported';
-    emit(s);
-    return { ok: false, state: s, error: s === 'ios-needs-install' ? 'No iPhone, adicione o AçaíFood à Tela de Início para receber avisos.' : 'Este navegador não recebe avisos push.' };
-  }
-
-  let permission = Notification.permission;
-  if (permission !== 'granted') {
-    if (opts?.silent || permission === 'denied') {
-      const s: PushState = permission === 'denied' ? 'denied' : 'off';
+  if (enablePushInFlight) return enablePushInFlight;
+  enablePushInFlight = (async (): Promise<{ ok: boolean; state: PushState; error?: string }> => {
+    if (!supported()) {
+      const s: PushState = isIos() && !isStandalone() ? 'ios-needs-install' : 'unsupported';
       emit(s);
-      return { ok: false, state: s };
+      return { ok: false, state: s, error: s === 'ios-needs-install' ? 'No iPhone, adicione o AçaíFood à Tela de Início para receber avisos.' : 'Este navegador não recebe avisos push.' };
     }
-    try { permission = await Notification.requestPermission(); } catch (_e) {}
+
+    let permission = Notification.permission;
     if (permission !== 'granted') {
-      const s: PushState = permission === 'denied' ? 'denied' : 'off';
-      emit(s);
-      return { ok: false, state: s, error: 'Permissão de notificação não concedida.' };
+      if (opts?.silent || permission === 'denied') {
+        const s: PushState = permission === 'denied' ? 'denied' : 'off';
+        emit(s);
+        return { ok: false, state: s };
+      }
+      try { permission = await Notification.requestPermission(); } catch (_e) {}
+      if (permission !== 'granted') {
+        const s: PushState = permission === 'denied' ? 'denied' : 'off';
+        emit(s);
+        return { ok: false, state: s, error: 'Permissão de notificação não concedida.' };
+      }
     }
-  }
 
-  const reg = await getRegistration();
-  if (!reg || !reg.pushManager) { emit('off'); return { ok: false, state: 'off', error: 'Não foi possível preparar o aparelho para avisos.' }; }
+    const reg = await getRegistration();
+    if (!reg || !reg.pushManager) { emit('off'); return { ok: false, state: 'off', error: 'Não foi possível preparar o aparelho para avisos.' }; }
 
-  const key = await getServerKey();
-  if (!key) { emit('off'); return { ok: false, state: 'off', error: 'Servidor de avisos indisponível. Tente mais tarde.' }; }
+    const key = await getServerKey();
+    if (!key) { emit('off'); return { ok: false, state: 'off', error: 'Servidor de avisos indisponível. Tente mais tarde.' }; }
 
-  try {
-    let sub = await reg.pushManager.getSubscription();
-    if (sub && !sameKey(sub.options?.applicationServerKey as ArrayBuffer | null, key)) {
-      await sub.unsubscribe().catch(() => {});
-      sub = null;
+    let createdHere = false;
+    try {
+      let sub = await reg.pushManager.getSubscription();
+      if (sub && !sameKey(sub.options?.applicationServerKey as ArrayBuffer | null, key)) {
+        await sub.unsubscribe().catch(() => {});
+        sub = null;
+      }
+      if (!sub) {
+        sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key as BufferSource });
+        createdHere = true;
+      }
+      const saved = await saveOnServer(sub);
+      if (!saved) {
+        if (createdHere) await sub.unsubscribe().catch(() => {});
+        emit('off');
+        return { ok: false, state: 'off', error: 'Não foi possível salvar o aparelho. Verifique a internet.' };
+      }
+      emit('on');
+      return { ok: true, state: 'on' };
+    } catch (e: any) {
+      emit('off');
+      return { ok: false, state: 'off', error: String(e?.message || 'Falha ao ativar os avisos') };
     }
-    if (!sub) {
-      sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key as BufferSource });
-    }
-    const saved = await saveOnServer(sub);
-    if (!saved) { emit('off'); return { ok: false, state: 'off', error: 'Não foi possível salvar o aparelho. Verifique a internet.' }; }
-    emit('on');
-    return { ok: true, state: 'on' };
-  } catch (e: any) {
-    emit('off');
-    return { ok: false, state: 'off', error: String(e?.message || 'Falha ao ativar os avisos') };
-  }
+  })().finally(() => {
+    enablePushInFlight = null;
+  });
+  return enablePushInFlight;
 }
 
 /** Desliga os avisos neste aparelho. */
@@ -199,7 +213,7 @@ export async function sendTestPush(delaySeconds = 0): Promise<{ ok: boolean; mes
     const res = await fetch('/api/push/test', {
       method: 'POST',
       headers,
-      keepalive: delaySeconds === 0,
+      keepalive: true,
       body: JSON.stringify({ url: typeof window !== 'undefined' ? window.location.pathname : '/', delaySeconds }),
     });
     const json = await res.json().catch(() => ({}));
