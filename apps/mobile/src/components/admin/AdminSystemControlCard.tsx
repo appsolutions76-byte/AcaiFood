@@ -11,6 +11,7 @@ import {
   BellRing,
   Radio,
   AlertTriangle,
+  Sparkles,
 } from 'lucide-react';
 import { getAuthHeaders } from '@/lib/supabase';
 import { APP_SHORT_BUILD_ID, type AppMode, type PresenceRoleBucket } from '@/lib/appVersion';
@@ -24,10 +25,18 @@ interface DeviceStatsResponse {
   shortBuildId?: string;
   warning?: string;
   sessions?: {
+    stats_version?: number;
+    window_days?: number;
     total: number;
     unique_users: number;
     active_24h: number;
+    sessions_24h?: number;
+    stale_sessions?: number;
+    total_all_sessions?: number;
+    admin_total_sessions?: number;
+    admin_extra_sessions?: number;
     by_role: RoleCounts;
+    sessions_by_role?: RoleCounts;
   } | null;
   push?: {
     total: number;
@@ -47,7 +56,15 @@ const ROLE_LABELS: Array<{ key: PresenceRoleBucket; label: string; emoji: string
   { key: 'visitante', label: 'Visitantes', emoji: '👀' },
 ];
 
-function RolePills({ counts }: { counts?: RoleCounts | null }) {
+function RolePills({
+  counts,
+  sessionsByRole,
+  unitLabel,
+}: {
+  counts?: RoleCounts | null;
+  sessionsByRole?: RoleCounts | null;
+  unitLabel?: string;
+}) {
   if (!counts) return null;
   const nonZero = ROLE_LABELS.filter((r) => Number(counts[r.key] || 0) > 0);
   if (nonZero.length === 0) {
@@ -55,14 +72,23 @@ function RolePills({ counts }: { counts?: RoleCounts | null }) {
   }
   return (
     <div className="flex flex-wrap gap-1.5 mt-2">
-      {nonZero.map((r) => (
-        <span
-          key={r.key}
-          className="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700"
-        >
-          {r.emoji} {r.label}: <strong className="text-zinc-950 dark:text-white">{counts[r.key]}</strong>
-        </span>
-      ))}
+      {nonZero.map((r) => {
+        const val = Number(counts[r.key] || 0);
+        const sessVal = sessionsByRole ? Number(sessionsByRole[r.key] || 0) : 0;
+        const tooltip =
+          sessVal > val
+            ? `${val} ${unitLabel || 'conta(s)'} única(s) · ${sessVal} sessões ativas`
+            : undefined;
+        return (
+          <span
+            key={r.key}
+            title={tooltip}
+            className="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700"
+          >
+            {r.emoji} {r.label}: <strong className="text-zinc-950 dark:text-white">{val}</strong>
+          </span>
+        );
+      })}
     </div>
   );
 }
@@ -90,6 +116,8 @@ export function AdminSystemControlCard() {
 
   const [deviceStats, setDeviceStats] = useState<DeviceStatsResponse | null>(null);
   const [loadingStats, setLoadingStats] = useState<boolean>(false);
+  const [cleaningAdminSessions, setCleaningAdminSessions] = useState<boolean>(false);
+  const [cleanupNotice, setCleanupNotice] = useState<string | null>(null);
 
   const loadAll = useCallback(async () => {
     setLoadingStats(true);
@@ -196,6 +224,43 @@ export function AdminSystemControlCard() {
       setFeedback('Erro de conexão com o servidor.');
     } finally {
       setSavingMode(null);
+    }
+  };
+
+  const handleCleanupOwnAdminSessions = async () => {
+    if (cleaningAdminSessions) return;
+    const ok = window.confirm(
+      'LIMPAR MINHAS SESSÕES ANTIGAS DE ADMIN?\n\n' +
+        '• Encerra apenas os logins antigos/extras da SUA conta de Admin em outras abas ou navegadores.\n' +
+        '• Este aparelho atual continua logado normalmente.\n' +
+        '• Lojas, fornecedores, motoboys, caminhões e clientes NÃO serão desconectados.'
+    );
+    if (!ok) return;
+
+    setCleaningAdminSessions(true);
+    setCleanupNotice(null);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch('/api/admin/cleanup-admin-sessions', {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.success) {
+        setCleanupNotice(`⚠️ ${json?.error || 'Falha ao limpar sessões antigas do Admin.'}`);
+        return;
+      }
+      const deleted = Number(json.deleted_sessions || 0);
+      setCleanupNotice(
+        deleted > 0
+          ? `✅ ${deleted} sessão(ões) antiga(s) do Admin encerrada(s). Apenas este aparelho ficou ativo.`
+          : '✅ Nenhuma sessão extra do Admin encontrada — apenas este aparelho está conectado.'
+      );
+      await loadAll();
+    } catch {
+      setCleanupNotice('⚠️ Erro de conexão ao limpar sessões antigas do Admin.');
+    } finally {
+      setCleaningAdminSessions(false);
     }
   };
 
@@ -375,35 +440,88 @@ export function AdminSystemControlCard() {
           <RolePills counts={livePresence.byRole} />
         </div>
 
-        {/* Card 2: Celulares logados (auth.sessions) */}
-        <div className="rounded-2xl border border-purple-200 dark:border-purple-900/60 bg-white dark:bg-zinc-900 p-4 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
-              <Smartphone className="w-4 h-4 text-purple-500" />
-              Celulares logados
-            </span>
-            {deviceStats?.sessions && (
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
-                24h: {deviceStats.sessions.active_24h}
+        {/* Card 2: Contas logadas (R81: destaque em contas únicas + filtro 7 dias + limpeza de sessões do Admin) */}
+        <div className="rounded-2xl border border-purple-200 dark:border-purple-900/60 bg-white dark:bg-zinc-900 p-4 shadow-sm flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
+                <Smartphone className="w-4 h-4 text-purple-500" />
+                {deviceStats?.sessions?.stats_version === 2
+                  ? `Contas logadas (${deviceStats.sessions.window_days || 7}d)`
+                  : 'Contas logadas'}
               </span>
+              {deviceStats?.sessions && (
+                <span
+                  className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800 shrink-0"
+                  title={
+                    deviceStats.sessions.sessions_24h !== undefined
+                      ? `${deviceStats.sessions.active_24h} conta(s) única(s) · ${deviceStats.sessions.sessions_24h} sessão(ões) nas últimas 24h`
+                      : 'Sessões ativas nas últimas 24h'
+                  }
+                >
+                  24h: {deviceStats.sessions.active_24h}
+                </span>
+              )}
+            </div>
+            {deviceStats?.sessions ? (
+              <>
+                <div className="mt-1.5 flex items-baseline gap-2 flex-wrap">
+                  <span className="text-3xl font-black text-zinc-950 dark:text-white">
+                    {deviceStats.sessions.unique_users}
+                  </span>
+                  <span className="text-xs text-zinc-500 dark:text-zinc-400">
+                    conta(s) única(s) · {deviceStats.sessions.total} sessão(ões)
+                  </span>
+                </div>
+                {deviceStats.sessions.stats_version === 2 ? (
+                  Number(deviceStats.sessions.stale_sessions || 0) > 0 && (
+                    <p className="text-[10px] text-zinc-400 mt-0.5">
+                      +{deviceStats.sessions.stale_sessions} sessão(ões) antiga(s) (&gt;{deviceStats.sessions.window_days || 7}d) ignorada(s)
+                    </p>
+                  )
+                ) : (
+                  <p className="text-[10px] text-amber-600 dark:text-amber-400 mt-0.5">
+                    Pílulas ainda exibem sessões brutas — rode a migration SQL R81 para agrupar por conta única.
+                  </p>
+                )}
+                <RolePills
+                  counts={deviceStats.sessions.by_role}
+                  sessionsByRole={deviceStats.sessions.sessions_by_role}
+                  unitLabel="conta(s)"
+                />
+              </>
+            ) : (
+              <p className="text-xs text-zinc-400 mt-3">
+                {deviceStats?.warning || (loadingStats ? 'Carregando sessões...' : 'Sem dados ainda')}
+              </p>
             )}
           </div>
-          {deviceStats?.sessions ? (
-            <>
-              <div className="mt-1.5 flex items-baseline gap-2">
-                <span className="text-3xl font-black text-zinc-950 dark:text-white">
-                  {deviceStats.sessions.total}
+
+          {/* Botão rápido para encerrar apenas sessões extras antigas do próprio Admin */}
+          {deviceStats?.sessions && (
+            <div className="mt-3 pt-2.5 border-t border-zinc-100 dark:border-zinc-800/80 space-y-1.5">
+              <button
+                type="button"
+                disabled={cleaningAdminSessions}
+                onClick={handleCleanupOwnAdminSessions}
+                className="w-full text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-purple-50 hover:bg-purple-100 dark:bg-purple-950/50 dark:hover:bg-purple-900/50 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800/80 flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+                title="Encerra apenas suas sessões antigas de Admin, mantendo este aparelho conectado e sem desconectar lojas, motoboys ou clientes"
+              >
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {cleaningAdminSessions
+                    ? 'Limpando sessões do Admin...'
+                    : Number(deviceStats.sessions.admin_extra_sessions || 0) > 0
+                      ? `Limpar ${deviceStats.sessions.admin_extra_sessions} sessão(ões) antiga(s) do Admin`
+                      : 'Limpar minhas outras sessões (Admin)'}
                 </span>
-                <span className="text-xs text-zinc-500 dark:text-zinc-400">
-                  sessões ({deviceStats.sessions.unique_users} contas únicas)
-                </span>
-              </div>
-              <RolePills counts={deviceStats.sessions.by_role} />
-            </>
-          ) : (
-            <p className="text-xs text-zinc-400 mt-3">
-              {deviceStats?.warning || (loadingStats ? 'Carregando sessões...' : 'Sem dados ainda')}
-            </p>
+              </button>
+              {cleanupNotice && (
+                <p className="text-[10px] font-semibold text-zinc-600 dark:text-zinc-300 leading-snug">
+                  {cleanupNotice}
+                </p>
+              )}
+            </div>
           )}
         </div>
 
