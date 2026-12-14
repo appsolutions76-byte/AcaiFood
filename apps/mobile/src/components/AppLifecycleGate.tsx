@@ -193,13 +193,14 @@ export function AppLifecycleGate() {
   }, [reloading]);
 
   const checkNewBuild = useCallback(
-    async (reason: 'init' | 'visibility' | 'interval') => {
+    async (reason: 'init' | 'visibility' | 'interval' | 'broadcast', _hintedBuildId?: string | null) => {
       if (typeof window === 'undefined') return;
       // Em ambiente local de desenvolvimento não dispara auto-reload
       if (!APP_BUILD_ID || APP_BUILD_ID === 'dev' || APP_BUILD_ID.startsWith('local-')) return;
 
       const now = Date.now();
-      if (reason !== 'init' && now - lastVersionCheckRef.current < 120000) return;
+      // Em 'broadcast' (disparado pelo Admin) ou 'init', ignora o cooldown de 2 min
+      if (reason !== 'init' && reason !== 'broadcast' && now - lastVersionCheckRef.current < 120000) return;
       lastVersionCheckRef.current = now;
 
       try {
@@ -219,13 +220,14 @@ export function AppLifecycleGate() {
           navigator.serviceWorker.getRegistration().then((r) => r?.update()).catch(() => {});
         }
 
-        // Ao voltar para o app do segundo plano e sem interação ativa: atualiza silenciosamente sem deslogar
-        if (reason === 'visibility' && !isUserBusyInteracting(pathname)) {
+        // Ao voltar do segundo plano OU ao receber sinal imediato do Admin (R82) sem interação ativa:
+        // atualiza silenciosamente na hora SEM deslogar o usuário
+        if ((reason === 'visibility' || reason === 'broadcast') && !isUserBusyInteracting(pathname)) {
           await applyCleanUpdate(serverBuild);
           return;
         }
 
-        // Caso contrário, exibe banner discreto para atualizar com 1 toque (sem perder login)
+        // Caso contrário (ex.: modal Pix, checkout ou formulário aberto), exibe banner de 1 toque (sem perder login)
         setUpdateAvailable(serverBuild);
         setDismissedUpdate(false);
       } catch {
@@ -234,6 +236,11 @@ export function AppLifecycleGate() {
     },
     [pathname, applyCleanUpdate]
   );
+
+  const checkNewBuildRef = useRef(checkNewBuild);
+  useEffect(() => {
+    checkNewBuildRef.current = checkNewBuild;
+  }, [checkNewBuild]);
 
   useEffect(() => {
     const tInit = setTimeout(() => checkNewBuild('init'), 15000);
@@ -304,6 +311,11 @@ export function AppLifecycleGate() {
         try {
           publishPresenceState(ch.presenceState() as any, true);
         } catch {}
+      });
+      // R82: escuta comando "Atualizar celulares (sem deslogar)" enviado pelo Admin
+      ch.on('broadcast', { event: 'force_refresh' }, (msg: any) => {
+        const hinted = typeof msg?.payload?.targetBuildId === 'string' ? msg.payload.targetBuildId : null;
+        checkNewBuildRef.current('broadcast', hinted);
       });
       ch.subscribe((status) => {
         if (status === 'SUBSCRIBED') {

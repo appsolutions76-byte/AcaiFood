@@ -118,6 +118,8 @@ export function AdminSystemControlCard() {
   const [loadingStats, setLoadingStats] = useState<boolean>(false);
   const [cleaningAdminSessions, setCleaningAdminSessions] = useState<boolean>(false);
   const [cleanupNotice, setCleanupNotice] = useState<string | null>(null);
+  const [broadcastingUpdate, setBroadcastingUpdate] = useState<boolean>(false);
+  const [broadcastNotice, setBroadcastNotice] = useState<string | null>(null);
 
   const loadAll = useCallback(async () => {
     setLoadingStats(true);
@@ -268,6 +270,44 @@ export function AdminSystemControlCard() {
   const onCurrentVersion = livePresence.byBuild[currentBuild] || 0;
   const onOlderVersion = Math.max(0, livePresence.total - onCurrentVersion);
 
+  const handleBroadcastSoftUpdate = async () => {
+    if (broadcastingUpdate) return;
+    const oldInfo =
+      onOlderVersion > 0
+        ? `• Há ${onOlderVersion} aparelho(s) aberto(s) em versão antiga agora.\n`
+        : '• Todos os aparelhos abertos em versão antiga serão atualizados.\n';
+    const ok = window.confirm(
+      'ATUALIZAR CELULARES AGORA (SEM DESLOGAR)?\n\n' +
+        oldInfo +
+        '• Ninguém será deslogado (não pede senha de novo).\n' +
+        '• Quem estiver livre na tela recarrega automaticamente na hora.\n' +
+        '• Quem estiver no meio de um Pix, checkout ou chat recebe um aviso de 1 toque sem perder o pedido.'
+    );
+    if (!ok) return;
+
+    setBroadcastingUpdate(true);
+    setBroadcastNotice(null);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch('/api/admin/broadcast-update', {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.success) {
+        setBroadcastNotice(`⚠️ ${json?.error || 'Falha ao disparar atualização para os celulares.'}`);
+        return;
+      }
+      setBroadcastNotice(
+        `✅ Sinal enviado (v.${json.shortBuildId || currentBuild})! Celulares em versão antiga estão atualizando sem perder o login.`
+      );
+    } catch {
+      setBroadcastNotice('⚠️ Erro de conexão ao enviar sinal de atualização.');
+    } finally {
+      setBroadcastingUpdate(false);
+    }
+  };
+
   return (
     <div className="space-y-4 mb-6">
       {/* BLOCO 1: CONTROLE STOP / PARAR APP (2 NÍVEIS) */}
@@ -411,33 +451,64 @@ export function AdminSystemControlCard() {
       {/* BLOCO 2: CELULARES LOGADOS & EM USO AGORA */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         {/* Card 1: Em uso agora (ao vivo - Realtime Presence) */}
-        <div className="rounded-2xl border border-emerald-200 dark:border-emerald-900/60 bg-white dark:bg-zinc-900 p-4 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
-              <Radio className={`w-4 h-4 ${livePresence.connected ? 'text-emerald-500 animate-pulse' : 'text-zinc-400'}`} />
-              Em uso agora (ao vivo)
-            </span>
-            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-              v.{currentBuild}
-            </span>
+        <div className="rounded-2xl border border-emerald-200 dark:border-emerald-900/60 bg-white dark:bg-zinc-900 p-4 shadow-sm flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
+                <Radio className={`w-4 h-4 ${livePresence.connected ? 'text-emerald-500 animate-pulse' : 'text-zinc-400'}`} />
+                Em uso agora (ao vivo)
+              </span>
+              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                v.{currentBuild}
+              </span>
+            </div>
+            <div className="mt-1.5 flex items-baseline gap-2">
+              <span className="text-3xl font-black text-zinc-950 dark:text-white">{livePresence.total}</span>
+              <span className="text-xs text-zinc-500 dark:text-zinc-400">
+                aparelho(s) aberto(s) · {livePresence.pwaCount} no app instalado
+              </span>
+            </div>
+            {livePresence.total > 0 && (
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1">
+                Versão atual: <strong className="text-emerald-600 dark:text-emerald-400">{onCurrentVersion}</strong>
+                {onOlderVersion > 0 && (
+                  <>
+                    {' · '}Versão antiga: <strong className="text-amber-600 dark:text-amber-400">{onOlderVersion}</strong>
+                  </>
+                )}
+              </p>
+            )}
+            <RolePills counts={livePresence.byRole} />
           </div>
-          <div className="mt-1.5 flex items-baseline gap-2">
-            <span className="text-3xl font-black text-zinc-950 dark:text-white">{livePresence.total}</span>
-            <span className="text-xs text-zinc-500 dark:text-zinc-400">
-              aparelho(s) aberto(s) · {livePresence.pwaCount} no app instalado
-            </span>
+
+          {/* R82: Botão de atualização imediata sem deslogar ninguém */}
+          <div className="mt-3 pt-2.5 border-t border-zinc-100 dark:border-zinc-800/80 space-y-1.5">
+            <button
+              type="button"
+              disabled={broadcastingUpdate}
+              onClick={handleBroadcastSoftUpdate}
+              className={`w-full text-[11px] font-bold px-2.5 py-1.5 rounded-xl flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-50 border ${
+                onOlderVersion > 0
+                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-500 shadow-sm'
+                  : 'bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/80'
+              }`}
+              title="Atualiza na hora todos os celulares abertos em versão antiga sem deslogar ninguém e sem interromper Pix/checkout"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${broadcastingUpdate ? 'animate-spin' : ''}`} />
+              <span>
+                {broadcastingUpdate
+                  ? 'Enviando atualização...'
+                  : onOlderVersion > 0
+                    ? `Atualizar ${onOlderVersion} celular(es) (sem deslogar)`
+                    : 'Atualizar celulares (sem deslogar)'}
+              </span>
+            </button>
+            {broadcastNotice && (
+              <p className="text-[10px] font-semibold text-zinc-600 dark:text-zinc-300 leading-snug">
+                {broadcastNotice}
+              </p>
+            )}
           </div>
-          {livePresence.total > 0 && (
-            <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1">
-              Versão atual: <strong className="text-emerald-600 dark:text-emerald-400">{onCurrentVersion}</strong>
-              {onOlderVersion > 0 && (
-                <>
-                  {' · '}Versão antiga: <strong className="text-amber-600 dark:text-amber-400">{onOlderVersion}</strong>
-                </>
-              )}
-            </p>
-          )}
-          <RolePills counts={livePresence.byRole} />
         </div>
 
         {/* Card 2: Contas logadas (R81: destaque em contas únicas + filtro 7 dias + limpeza de sessões do Admin) */}
