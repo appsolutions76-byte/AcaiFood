@@ -38,11 +38,11 @@ export default function LandingPage() {
     },
     {
       q: "Como o AçaíFood evita golpes de pedidos e entregas falsas?",
-      a: "Através da tecnologia de Duplo PIN de 4 dígitos. A entrega só é concluída e o dinheiro só é liberado para o entregador quando o recebedor digita o código individual gerado pelo sistema."
+      a: "Através da tecnologia de Duplo PIN de 4 dígitos: o PIN de Balcão valida a retirada na loja e o PIN de Entrega (exclusivo do cliente/recebedor) é informado presencialmente ao entregador, que digita o código no app para concluir a entrega e liberar o pagamento."
     },
     {
       q: "Existe taxa de mensalidade ou anuidade fixa para parceiros?",
-      a: "Zero mensalidade fixa! Você só paga uma pequena taxa sobre as vendas ou fretes que forem efetivamente concluídos com sucesso. Cadastro 100% gratuito."
+      a: "Zero mensalidade fixa! Você só paga comissão sobre as vendas ou fretes efetivamente concluídos com sucesso. Para clientes o cadastro é 100% gratuito; para parceiros há Vagas Fundador gratuitas por cidade e categoria e, após esgotadas, aplica-se apenas a taxa única de ativação via Pix configurada para a praça (padrão R$ 15,00)."
     },
     {
       q: "Como funciona a coleta ecológica de caroço por caçamba?",
@@ -50,7 +50,7 @@ export default function LandingPage() {
     },
     {
       q: "Como funciona o Programa de Afiliados?",
-      a: "Você divulga seu link exclusivo (/r/SEUCODIGO). Ganha bônus por batedeiras homologadas, bônus por novos clientes no 1º pedido e comissão contínua sobre as vendas realizadas durante a vigência do contrato."
+      a: "O ingresso ocorre por convite nominal com aceite do Termo de Ciência dinâmico. Você divulga seu link exclusivo (/r/SEUCODIGO) e ganha comissão recorrente sobre pedidos pagos e entregues com PIN durante a vigência a contar da ativação — além de bônus opcionais por Batedeira (1ª venda concluída) e Entregador (1ª corrida concluída), quando habilitados no seu contrato. Cadastros inativos não geram crédito."
     }
   ];
 
@@ -351,7 +351,7 @@ export default function LandingPage() {
                         <Truck size={16} className="text-blue-400" />
                         <div>
                           <p className="font-bold text-white text-[11px]">Caminhão de Carga</p>
-                          <p className="text-[9px] text-zinc-500">Frete por km/peso e romaneio</p>
+                          <p className="text-[9px] text-zinc-500">Frete por km/taxa fixa e romaneio</p>
                         </div>
                       </div>
                       <Play size={12} className="text-blue-400 fill-blue-400" />
@@ -560,7 +560,7 @@ export default function LandingPage() {
                 </Link>
               </div>
               <p className="text-xs text-zinc-300">
-                Elimine atravessadores vendendo latas e sacas diretamente no painel B2B das batedeiras. Pagamento custodiado e acionamento de caminhão de carga pesada.
+                Elimine atravessadores vendendo latas e sacas diretamente no painel B2B das batedeiras. Pagamento Pix direto na sua subconta Asaas (saldo reservado até o PIN) e acionamento de caminhão de carga pesada.
               </p>
             </div>
           )}
@@ -574,7 +574,7 @@ export default function LandingPage() {
                 </Link>
               </div>
               <p className="text-xs text-zinc-300">
-                Radar sob demanda: só chame corridas já prontas na loja. Rota automática no Google Maps, repasse imediato após o PIN do cliente e saques via Pix.
+                Radar sob demanda: aceite apenas corridas já prontas na loja. Rota automática no Google Maps, repasse imediato na sua subconta Asaas após o PIN do cliente e saques via Pix.
               </p>
             </div>
           )}
@@ -588,20 +588,20 @@ export default function LandingPage() {
                 </Link>
               </div>
               <p className="text-xs text-zinc-300">
-                Divulgue o AçaíFood com seu link exclusivo (<code className="text-purple-300 font-mono">/r/SEUCODIGO</code>). Ganhe bônus por lojas homologadas, bônus por novos clientes e comissão contínua sobre as vendas!
+                Ingresso por convite nominal: divulgue seu link exclusivo (<code className="text-purple-300 font-mono">/r/SEUCODIGO</code>) e ganhe comissão recorrente em pedidos concluídos com PIN (custeada 100% pela fatia da plataforma), além de bônus opcionais por batedeiras e entregadores ativos!
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 text-xs text-zinc-300">
                 <div className="p-2.5 bg-zinc-950 rounded-xl border border-zinc-800">
                   <span className="font-bold text-purple-400">🏪 Bônus por Batedeira</span>
-                  <p className="text-[11px] text-zinc-400 mt-0.5">R$ fixo por ponto homologado.</p>
+                  <p className="text-[11px] text-zinc-400 mt-0.5">Opcional, pago após a 1ª venda concluída com PIN.</p>
                 </div>
                 <div className="p-2.5 bg-zinc-950 rounded-xl border border-zinc-800">
-                  <span className="font-bold text-pink-400">🥣 Bônus por Cliente</span>
-                  <p className="text-[11px] text-zinc-400 mt-0.5">Pago no 1º pedido concluído.</p>
+                  <span className="font-bold text-pink-400">🛵 Bônus por Entregador</span>
+                  <p className="text-[11px] text-zinc-400 mt-0.5">Opcional, pago após a 1ª entrega concluída com PIN.</p>
                 </div>
                 <div className="p-2.5 bg-zinc-950 rounded-xl border border-zinc-800">
                   <span className="font-bold text-emerald-400">📈 Comissão Recorrente</span>
-                  <p className="text-[11px] text-zinc-400 mt-0.5">% contínua por até 6 meses.</p>
+                  <p className="text-[11px] text-zinc-400 mt-0.5">% contínua durante a vigência (padrão 6 meses da ativação).</p>
                 </div>
               </div>
             </div>
@@ -620,7 +620,7 @@ export default function LandingPage() {
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="bg-zinc-950 p-3.5 rounded-xl border border-purple-900/30 space-y-1.5">
               <MapPin size={20} className="text-purple-400" />
-              <h3 className="font-bold text-white text-xs">GPS Haversine</h3>
+              <h3 className="font-bold text-white text-xs">Rotas OSRM & GPS</h3>
               <p className="text-[11px] text-zinc-400">Cálculo de km real por ruas, sem valores abusivos de frete.</p>
             </div>
 
@@ -718,7 +718,10 @@ export default function LandingPage() {
             <p className="font-bold text-zinc-300">AçaíFood © 2026 — O Marketplace Definitivo do Açaí</p>
             <p className="text-[11px] text-zinc-500">Conectando a cadeia do fruto com tecnologia de alta performance.</p>
           </div>
-          <div className="flex items-center gap-3 text-xs">
+          <div className="flex items-center gap-3 text-xs flex-wrap justify-center">
+            <Link href="/termos-de-uso" className="hover:text-purple-400 underline transition">
+              Termos de Uso
+            </Link>
             <Link href="/politica-de-privacidade" className="hover:text-purple-400 underline transition">
               Privacidade
             </Link>

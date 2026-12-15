@@ -68,7 +68,7 @@ export const VIDEO_CATALOG: VideoItem[] = [
     badge: 'Frete Pesado (Caminhão)',
     role: 'Carga Pesada & Ribeirinha',
     durationSeconds: 42,
-    description: 'Transporte de lotes e toneladas de fruto colhido de açaí. Frete calculado automaticamente por km e peso, manifesto digital e liberação de pagamento na doca.',
+    description: 'Transporte de lotes e toneladas de fruto colhido de açaí. Frete calculado automaticamente por km (ou taxa fixa da cidade), romaneio digital e liberação do pagamento na doca após o PIN.',
     ctaText: 'Cadastrar Meu Caminhão',
     ctaLink: '/parceiros',
     colorScheme: 'blue',
@@ -104,7 +104,7 @@ export const VIDEO_CATALOG: VideoItem[] = [
     badge: 'Mercado do Fruto',
     role: 'Produtores & Batedeiras',
     durationSeconds: 45,
-    description: 'Negociação direta de latas de fruto entre produtores ribeirinhos e batedeiras com pagamento em escrow protegido e frete conectado.',
+    description: 'Negociação direta de latas de fruto entre produtores e batedeiras com Pix direto na subconta Asaas (saldo reservado até o PIN) e frete conectado.',
     ctaText: 'Acessar Mercado de Frutos',
     ctaLink: '/parceiros',
     colorScheme: 'emerald',
@@ -344,7 +344,7 @@ export function InteractiveVideoModal({ initialVideoId, isOpen, onClose }: Inter
           speakNarration("No portão, Carlos informa o PIN quatro oito dois um.");
         } else if (currentSceneIdx === 4) {
           setTimeout(() => playSoundEffect('order_bell'), 200);
-          speakNarration("Seu Manoel compra frutos do Zé Ribeirinho com pagamento protegido.");
+          speakNarration("Seu Manoel compra frutos do Zé Ribeirinho com Pix direto na subconta Asaas e saldo reservado até a entrega.");
         } else if (currentSceneIdx === 5) {
           setTimeout(() => playSoundEffect('truck_horn'), 200);
           speakNarration("Tião caminhoneiro encosta na doca e pede o PIN da loja.");
@@ -601,7 +601,7 @@ export function InteractiveVideoModal({ initialVideoId, isOpen, onClose }: Inter
                           {currentTime >= 14 && currentTime < 26 && "👨‍🍳 'Pedido aprovado no Asaas! Comanda impressa!'"}
                           {currentTime >= 26 && currentTime < 38 && "🏍️ 'Cheguei na loja, bag pronta e lacrada na mão!'"}
                           {currentTime >= 38 && currentTime < 50 && "🔑 'Meu PIN é 4821!' ➔ 'Entrega liberada, valeu!'"}
-                          {currentTime >= 50 && currentTime < 62 && "🌿 'Comprei 50 latas do Zé Ribeirinho em custódia!'"}
+                          {currentTime >= 50 && currentTime < 62 && "🌿 'Comprei 50 latas do Zé Ribeirinho via Pix Asaas com saldo reservado!'"}
                           {currentTime >= 62 && currentTime < 68 && "🚚 'Opa Seu Manoel, cheguei com a carga! Qual o PIN?'"}
                           {currentTime >= 68 && currentTime < 74 && "🔐 'PIN 9354 validado!' ➔ Frete de R$ 280,00 no bolso!"}
                           {currentTime >= 74 && currentTime < 81 && "♻️ 'Hora de dar destino ecológico ao caroço batido!'"}
@@ -674,7 +674,7 @@ export function InteractiveVideoModal({ initialVideoId, isOpen, onClose }: Inter
                           <div className="flex justify-between"><span>PEDIDO #1084</span><span>Carlos E.</span></div>
                           <div className="font-bold text-purple-900">1L AÇAÍ GROSSO C/ FARINHA</div>
                           <div className="bg-zinc-900 text-yellow-300 p-1 rounded font-black text-center mt-1">
-                            🔐 PIN CLIENTE: [ 4 8 2 1 ]
+                            🔑 PIN BALCÃO (RETIRADA): [ 7 2 1 9 ]
                           </div>
                         </div>
                       </div>
@@ -740,14 +740,14 @@ export function InteractiveVideoModal({ initialVideoId, isOpen, onClose }: Inter
                           </div>
                           <div className="bg-emerald-950/80 border border-emerald-500/50 p-2.5 rounded-2xl rounded-tl-none shadow text-xs text-white max-w-[230px]">
                             <span className="font-black text-emerald-300 block text-[10px]">Zé Ribeirinho (Produtor do Fruto):</span>
-                            "Colhi 50 latas de açaí chumbinho graúdo nas ilhas! O Manoel já comprou tudo no B2B com escrow!"
+                            "Colhi 50 latas de açaí chumbinho graúdo nas ilhas! O Manoel já pagou no B2B direto na minha subconta Asaas!"
                           </div>
                         </div>
 
                         <div className="bg-zinc-900 border border-purple-500/40 p-2.5 rounded-2xl space-y-1.5 text-xs">
                           <div className="flex justify-between items-center text-white font-bold">
                             <span>Lote #8942: 50 Latas (700 kg)</span>
-                            <span className="text-emerald-400">Escrow Protegido</span>
+                            <span className="text-emerald-400">Reservado no Asaas</span>
                           </div>
                           <div className="bg-purple-950/60 p-2 rounded-xl flex justify-between items-center text-[10px]">
                             <span className="text-purple-300 font-bold">🔑 PIN da Loja do Seu Manoel:</span>
@@ -894,7 +894,7 @@ export function InteractiveVideoModal({ initialVideoId, isOpen, onClose }: Inter
                         {currentTime < 14 && "📱 Cliente escolhe açaí artesanal e paga com PIX automático."}
                         {currentTime >= 14 && currentTime < 26 && "🖨️ Batedeira aceita com 1 toque e impressora térmica emite a comanda."}
                         {currentTime >= 26 && currentTime < 38 && "🏍️ Alerta toca no motoboy, que pilota até a loja e retira a bag térmica."}
-                        {currentTime >= 38 && currentTime < 50 && "🔑 Cliente digita o PIN [4821]. Pedido entregue e motoboy pago!"}
+                        {currentTime >= 38 && currentTime < 50 && "🔑 Cliente informa o PIN [4821] e o motoboy valida no app. Entrega concluída e frete pago!"}
                         {currentTime >= 50 && currentTime < 62 && "🍇 Batedeira compra 50 latas de fruto direto do produtor ribeirinho."}
                         {currentTime >= 62 && currentTime < 74 && "🚚 Doca: Loja informa o PIN [9354] ao caminhoneiro para validar descarga!"}
                         {currentTime >= 74 && currentTime < 83 && "♻️ Batedeira aciona o botão 'Solicitar Coleta de Caroço residual'."}
@@ -937,7 +937,7 @@ export function InteractiveVideoModal({ initialVideoId, isOpen, onClose }: Inter
                           <div className="font-bold text-center border-b border-zinc-400 pb-0.5">*** AÇAÍFOOD COMANDA ***</div>
                           <div>PEDIDO: #1084 • CLIENTE: Carlos E.</div>
                           <div className="font-bold">ITEM: 1L Açaí Grosso + Farinha</div>
-                          <div className="text-purple-900 font-bold">PIN SEGURANÇA: [ 4 8 2 1 ]</div>
+                          <div className="text-purple-900 font-bold">PIN BALCÃO (RETIRADA): [ 7 2 1 9 ]</div>
                         </div>
                       </div>
                     )}
@@ -985,8 +985,8 @@ export function InteractiveVideoModal({ initialVideoId, isOpen, onClose }: Inter
                           <div className="text-white font-bold">50 Latas de Açaí Chumbinho (700 kg)</div>
                           <div className="text-[10px] text-zinc-400">Fornecedor: Produtor Ribeirinho • Igarapé-Miri</div>
                           <div className="flex items-center justify-between pt-1 border-t border-zinc-800">
-                            <span className="text-[10px] text-zinc-400">Custódia Asaas:</span>
-                            <span className="text-[11px] text-emerald-400 font-bold">Escrow Protegido</span>
+                            <span className="text-[10px] text-zinc-400">Subconta Fornecedor:</span>
+                            <span className="text-[11px] text-emerald-400 font-bold">Saldo Reservado até o PIN</span>
                           </div>
                           <div className="bg-purple-950/60 p-2 rounded-lg border border-purple-700/50 flex justify-between items-center">
                             <span className="text-[10px] text-purple-300 font-bold">🔑 PIN da Loja Compradora:</span>
@@ -1225,7 +1225,7 @@ export function InteractiveVideoModal({ initialVideoId, isOpen, onClose }: Inter
                         {currentTime >= 31 && "Etapa 4: Descarga na Doca & Frete Pago"}
                       </div>
                       <p className="text-xs text-white font-bold mt-0.5">
-                        {currentTime < 10 && "🚚 Carga de latas disponível com cálculo automático por tonelada e km."}
+                        {currentTime < 10 && "🚚 Carga de latas disponível com cálculo automático por km ou taxa fixa da cidade."}
                         {currentTime >= 10 && currentTime < 20 && "📋 Conferência de 50 latas de fruto chumbinho e lacre de segurança."}
                         {currentTime >= 20 && currentTime < 31 && "🛣️ Viagem monitorada com rastreio de frota em tempo real."}
                         {currentTime >= 31 && "💰 Descarga confirmada pelo comprador e frete liberado imediatamente!"}
@@ -1388,11 +1388,11 @@ export function InteractiveVideoModal({ initialVideoId, isOpen, onClose }: Inter
                       <div className="bg-zinc-900 border border-amber-500/50 rounded-2xl p-4 space-y-2 relative overflow-hidden">
                         <div className="flex items-center gap-2 text-amber-400 text-xs font-bold">
                           <Printer size={16} className="animate-spin" />
-                          <span>Imprimindo Cupom Fiscal / Ordem...</span>
+                          <span>Imprimindo Comanda de Preparo...</span>
                         </div>
                         <div className="bg-amber-100 text-zinc-900 p-3 rounded-lg font-mono text-[10px] space-y-1 shadow-md border border-amber-300 transform -translate-y-1 transition-transform">
                           <div className="text-center font-bold text-xs border-b border-zinc-400 pb-1">
-                            *** AÇAÍFOOD DELIVERY ***
+                            *** AÇAÍFOOD COMANDA ***
                           </div>
                           <div className="flex justify-between">
                             <span>PEDIDO: #1084</span>
@@ -1404,7 +1404,7 @@ export function InteractiveVideoModal({ initialVideoId, isOpen, onClose }: Inter
                             ITEM: 1L Açaí Médio + Tapioca
                           </div>
                           <div className="text-center font-bold text-xs pt-1 text-purple-900">
-                            PIN DE ENTREGA: [ 4 8 2 1 ]
+                            PIN DE RETIRADA (BALCÃO): [ 7 2 1 9 ]
                           </div>
                         </div>
                       </div>
@@ -1453,7 +1453,7 @@ export function InteractiveVideoModal({ initialVideoId, isOpen, onClose }: Inter
                       </div>
                       <p className="text-xs text-white font-bold mt-0.5">
                         {currentTime < 9 && "📍 Mostra as batedeiras batendo açaí fresquinho perto de você."}
-                        {currentTime >= 9 && currentTime < 18 && "🥣 Escolha: Popular, Médio ou Grosso, com farinha ou sem."}
+                        {currentTime >= 9 && currentTime < 18 && "🥣 5 padrões: Popular, Médio, Grosso, Branco e Congelado + pratos."}
                         {currentTime >= 18 && currentTime < 27 && "⚡ Pagamento aprovado em 2 segundos pelo Banco Central."}
                         {currentTime >= 27 && "🔒 Validação segura do PIN no portão ao receber a tigela."}
                       </p>
@@ -1485,11 +1485,13 @@ export function InteractiveVideoModal({ initialVideoId, isOpen, onClose }: Inter
 
                     {currentTime >= 9 && currentTime < 18 && (
                       <div className="bg-zinc-900 border border-pink-600/50 rounded-2xl p-3.5 space-y-2.5">
-                        <div className="text-xs font-bold text-white">Escolha a Consistência:</div>
-                        <div className="grid grid-cols-3 gap-1.5 text-center text-[11px]">
-                          <div className="p-2 rounded-xl bg-zinc-950 text-zinc-400 border border-zinc-800">Popular</div>
-                          <div className="p-2 rounded-xl bg-pink-600 text-white font-bold shadow-md">Médio ✓</div>
-                          <div className="p-2 rounded-xl bg-zinc-950 text-zinc-400 border border-zinc-800">Grosso</div>
+                        <div className="text-xs font-bold text-white">Os 5 Tipos de Açaí (1L):</div>
+                        <div className="grid grid-cols-3 gap-1.5 text-center text-[10px]">
+                          <div className="p-1.5 rounded-xl bg-zinc-950 text-zinc-400 border border-zinc-800">Popular</div>
+                          <div className="p-1.5 rounded-xl bg-pink-600 text-white font-bold shadow-md">Médio ✓</div>
+                          <div className="p-1.5 rounded-xl bg-zinc-950 text-zinc-400 border border-zinc-800">Grosso</div>
+                          <div className="p-1.5 rounded-xl bg-zinc-950 text-zinc-400 border border-zinc-800">🥥 Branco</div>
+                          <div className="col-span-2 p-1.5 rounded-xl bg-teal-950/60 text-teal-300 border border-teal-800/60">❄️ Congelado p/ Viagem</div>
                         </div>
                         <div className="bg-zinc-950 p-2 rounded-xl text-[11px] space-y-1">
                           <div className="flex justify-between text-zinc-300">
@@ -1572,8 +1574,8 @@ export function InteractiveVideoModal({ initialVideoId, isOpen, onClose }: Inter
                       <p className="text-xs text-white font-bold mt-0.5">
                         {currentTime < 12 && "🍇 Produtores cadastram safra de latas colhidas do dia."}
                         {currentTime >= 12 && currentTime < 24 && "🤝 Batedeiras garantem insumo de alta qualidade sem intermediários."}
-                        {currentTime >= 24 && currentTime < 36 && "🚚 Caminhão parceiro calcula frete automático por peso e km."}
-                        {currentTime >= 36 && "💰 Pagamento liberado do escrow direto na conta do fornecedor."}
+                        {currentTime >= 24 && currentTime < 36 && "🚚 Caminhão parceiro calcula frete automático por km ou taxa fixa da cidade."}
+                        {currentTime >= 36 && "💰 Após o PIN, saldo reservado vira livre na subconta do fornecedor e frete vai ao motorista."}
                       </p>
                     </div>
                   </div>
@@ -1602,8 +1604,8 @@ export function InteractiveVideoModal({ initialVideoId, isOpen, onClose }: Inter
                             <span className="font-bold text-white">30 Latas</span>
                           </div>
                           <div className="flex justify-between text-zinc-300">
-                            <span>Garantia de Pagamento:</span>
-                            <span className="text-emerald-400 font-bold">Escrow Protegido</span>
+                            <span>Segurança do Pagamento:</span>
+                            <span className="text-emerald-400 font-bold">Reservado no Asaas</span>
                           </div>
                         </div>
                         <button className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2 rounded-xl text-xs transition">
