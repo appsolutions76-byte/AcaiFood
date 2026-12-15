@@ -27,6 +27,21 @@ export async function GET(request: Request) {
       return NextResponse.json({ valid: false, error: 'Convite inválido, já utilizado ou expirado.' }, { status: 200 });
     }
 
+    const { data: cfgRow } = await supabase
+      .from('platform_config')
+      .select('value')
+      .eq('key', 'affiliate_referral_rules')
+      .maybeSingle();
+
+    const affDefaultsObj = cfgRow?.value?.affiliate_defaults?.[affiliate.id] || {};
+    const configuredBases = new Set<string>(Object.values(affDefaultsObj).map(String));
+    const commissionBasis: 'platform_revenue' | 'net_revenue' | 'mixed' =
+      configuredBases.size === 0
+        ? 'platform_revenue'
+        : configuredBases.size === 1
+          ? (Array.from(configuredBases)[0] === 'net_revenue' ? 'net_revenue' : 'platform_revenue')
+          : 'mixed';
+
     return NextResponse.json({
       valid: true,
       partner: {
@@ -39,6 +54,7 @@ export async function GET(request: Request) {
         bonus_per_store: Number(affiliate.bonus_per_store || 0),
         bonus_per_courier: Number(affiliate.bonus_per_client || 0),
         bonus_per_client: Number(affiliate.bonus_per_client || 0),
+        commission_basis: commissionBasis,
       },
     });
   } catch (error: any) {

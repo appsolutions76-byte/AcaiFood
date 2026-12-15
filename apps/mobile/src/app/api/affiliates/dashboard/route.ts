@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
 import { authorizeRequest, unauthorizedResponse } from '@/lib/apiAuth';
+import { CURRENT_TERMS_VERSION } from '@/lib/legalVersions';
 
 export const dynamic = 'force-dynamic';
 
@@ -132,7 +133,7 @@ export async function GET(request: Request) {
     const totalEarned = Number(affiliate.total_earned || 0);
     const availableBalance = Math.max(0, Number((totalEarned - totalWithdrawn).toFixed(2)));
 
-    // 6. Verificar se o parceiro já aceitou o Termo de Parceria e Ciência
+    // 6. Verificar se o parceiro já aceitou a versão vigente do Termo de Parceria e Ciência
     // Checa tanto em terms_acceptances quanto no registro oficial em partner_affiliates.notes
     const { data: termsAcceptance } = affiliate.user_id
       ? await supabase
@@ -140,15 +141,30 @@ export async function GET(request: Request) {
           .select('accepted_at, version')
           .eq('user_id', affiliateUserId)
           .eq('document', 'affiliate_partnership_terms')
+          .eq('version', CURRENT_TERMS_VERSION)
           .order('accepted_at', { ascending: false })
           .limit(1)
           .maybeSingle()
       : { data: null };
 
     const notesText = String(affiliate.notes || '');
-    const notesMatch = notesText.match(/Termo v[^\s]+ aceito em ([^\s)]+)/);
+    const escapedVersion = CURRENT_TERMS_VERSION.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const notesMatch = notesText.match(new RegExp(`Termo v${escapedVersion} aceito em ([^\\s)]+)`));
     const termsAccepted = !!termsAcceptance || !!notesMatch;
     const termsAcceptedAt = termsAcceptance?.accepted_at || (notesMatch ? notesMatch[1] : null);
+
+    // Determinar resumo da base de cálculo configurada para este afiliado
+    const affDefaultsObj = rules?.affiliate_defaults?.[affiliate.id] || {};
+    const configuredBases = new Set<string>([
+      ...Object.values(affDefaultsObj).map(String),
+      ...referrals.map((r: any) => String(r.commission_basis || 'platform_revenue')),
+    ]);
+    const commissionBasisSummary: 'platform_revenue' | 'net_revenue' | 'mixed' =
+      configuredBases.size === 0
+        ? 'platform_revenue'
+        : configuredBases.size === 1
+          ? (Array.from(configuredBases)[0] === 'net_revenue' ? 'net_revenue' : 'platform_revenue')
+          : 'mixed';
 
     return NextResponse.json({
       success: true,
@@ -176,6 +192,7 @@ export async function GET(request: Request) {
         commission_months: affiliate.commission_months,
         commission_start: affiliate.commission_start,
         withdrawal_mode: affiliate.withdrawal_mode,
+        commission_basis: commissionBasisSummary,
       },
     });
   } catch (error: any) {

@@ -691,7 +691,7 @@ function CadastroForm() {
               <strong>4. Prestação de Serviços Financeiros:</strong> Os serviços
               financeiros e de pagamentos disponibilizados por meio da presente
               plataforma, incluindo abertura e manutenção de conta de pagamento,
-              processamento de transações, emissão de boletos, transferências,
+              processamento de transações, emissão de cobranças Pix, transferências,
               pagamentos e demais movimentações de valores, são prestados pelo{" "}
               <strong>
                 ASAAS GESTÃO FINANCEIRA INSTITUIÇÃO DE PAGAMENTO S.A.
@@ -734,19 +734,21 @@ function CadastroForm() {
               (split) sobre as vendas e o frete intermediados.
             </p>
             <p>
-              <strong>3.1 Recebimento e corridas:</strong> O cliente paga o Pix
+              <strong>3.1 Recebimento, corridas e contas vinculadas:</strong> O cliente paga o Pix
               diretamente na sua conta Asaas (venda + frete). A comissão do
               AçaíFood é separada automaticamente pelo Asaas no mesmo Pix.
-              Quando você chama uma corrida, qualquer entregador cadastrado pode
-              aceitar; depois do PIN de entrega, o app paga automaticamente a
+              Depois do PIN de entrega, o app paga automaticamente a
               corrida da sua conta para a do entregador. Pedidos não entregues e
-              corridas a pagar ficam reservados no seu saldo.
+              corridas a pagar ficam reservados no seu saldo. Caso você possua
+              mais de uma conta no app com o mesmo CPF/CNPJ, elas podem ser
+              vinculadas à mesma subconta Asaas mediante aprovação da conta principal.
+              Mantenha a localização GPS fixa do seu estabelecimento confirmada no painel.
             </p>
             <p>
               <strong>4. Prestação de Serviços Financeiros:</strong> Os serviços
               financeiros e de pagamentos disponibilizados por meio da presente
               plataforma, incluindo abertura e manutenção de conta de pagamento,
-              processamento de transações, emissão de boletos, transferências,
+              processamento de transações, emissão de cobranças Pix, transferências,
               pagamentos e demais movimentações de valores, são prestados pelo{" "}
               <strong>
                 ASAAS GESTÃO FINANCEIRA INSTITUIÇÃO DE PAGAMENTO S.A.
@@ -791,16 +793,17 @@ function CadastroForm() {
               trajeto. Conduza com prudência.
             </p>
             <p>
-              <strong>3.1 Recebimento:</strong> Você aceita corridas de qualquer
-              loja. Depois que digita o PIN de entrega do cliente, o valor da
-              corrida é transferido automaticamente da conta Asaas da loja para
-              a sua. O saque vai para chave Pix do seu CPF.
+              <strong>3.1 Recebimento:</strong> Você atua de forma autônoma e pode
+              aceitar corridas disponíveis no radar da sua cidade. Depois que digita
+              o PIN de entrega do destinatário, o valor líquido da corrida é transferido
+              automaticamente para a sua conta Asaas. O saque vai exclusivamente para
+              chave Pix do seu CPF/CNPJ (mesma titularidade).
             </p>
             <p>
               <strong>4. Prestação de Serviços Financeiros:</strong> Os serviços
               financeiros e de pagamentos disponibilizados por meio da presente
               plataforma, incluindo abertura e manutenção de conta de pagamento,
-              processamento de transações, emissão de boletos, transferências,
+              processamento de transações, emissão de cobranças Pix, transferências,
               pagamentos e demais movimentações de valores, são prestados pelo{" "}
               <strong>
                 ASAAS GESTÃO FINANCEIRA INSTITUIÇÃO DE PAGAMENTO S.A.

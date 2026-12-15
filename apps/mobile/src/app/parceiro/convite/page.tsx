@@ -35,6 +35,7 @@ function ConviteAfiliadoForm() {
     bonus_per_store?: number;
     bonus_per_courier?: number;
     bonus_per_client?: number;
+    commission_basis?: 'platform_revenue' | 'net_revenue' | 'mixed';
   } | null>(null);
   const [tokenError, setTokenError] = useState('');
 
@@ -124,6 +125,7 @@ function ConviteAfiliadoForm() {
           bairro: bairro.trim() || 'Centro',
           how_will_promote: howWillPromote.trim(),
           password,
+          agreed_terms: true,
         }),
       });
 
@@ -166,12 +168,10 @@ function ConviteAfiliadoForm() {
               Ir para o Início
             </Link>
             <a
-              href="https://wa.me/5591981234567?text=Olá,%20preciso%20de%20ajuda%20com%20meu%20convite%20de%20parceiro%20AçaíFood"
-              target="_blank"
-              rel="noopener noreferrer"
+              href="mailto:appsolutions76@gmail.com?subject=Ajuda%20com%20convite%20de%20parceiro%20A%C3%A7a%C3%ADFood"
               className="block w-full py-3 px-4 rounded-xl bg-zinc-800 hover:bg-zinc-700 font-medium text-xs text-zinc-300 transition text-center"
             >
-              Falar com o Suporte
+              Falar com o Suporte (appsolutions76@gmail.com)
             </a>
           </div>
         </div>
@@ -192,7 +192,7 @@ function ConviteAfiliadoForm() {
           </p>
           <div className="bg-zinc-800/80 border border-zinc-700 rounded-2xl p-4 text-xs text-zinc-400 mb-6 text-left space-y-1.5">
             <p>• Seu código de indicação preliminar: <strong className="text-purple-300 font-mono">{partnerData?.referral_code}</strong></p>
-            <p>• Sua conta será ativada pelo administrador após a configuração dos bônus e subconta.</p>
+            <p>• Sua conta será ativada pelo administrador após a conferência das regras da parceria e da sua chave Pix de mesma titularidade.</p>
             <p>• Você já pode acessar a plataforma para acompanhar o status.</p>
           </div>
           <Link
@@ -370,6 +370,12 @@ function ConviteAfiliadoForm() {
                 const storeBonus = Number(partnerData?.bonus_per_store || 0);
                 const courierBonus = Number(partnerData?.bonus_per_courier ?? partnerData?.bonus_per_client ?? 0);
                 const months = partnerData?.commission_months || 6;
+                const basisLabel =
+                  partnerData?.commission_basis === 'net_revenue'
+                    ? 'da receita líquida do indicado'
+                    : partnerData?.commission_basis === 'mixed'
+                      ? 'conforme base por indicado'
+                      : 'da taxa da plataforma';
                 return (
                   <div className="space-y-2 text-center text-xs">
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -378,12 +384,12 @@ function ConviteAfiliadoForm() {
                         <strong className="text-purple-300 font-black text-base my-0.5">
                           {((partnerData?.commission_pct || 0.015) * 100).toFixed(1)}%
                         </strong>
-                        <span className="block text-[9px] text-zinc-500">da taxa da plataforma</span>
+                        <span className="block text-[9px] text-zinc-500">{basisLabel}</span>
                       </div>
                       <div className="bg-zinc-900/80 p-3 rounded-xl border border-zinc-800 flex flex-col items-center justify-center">
                         <span className="block text-[10px] text-zinc-400">Vigência</span>
                         <strong className="text-white font-black text-base my-0.5">{months} meses</strong>
-                        <span className="block text-[9px] text-zinc-500">por cada indicado</span>
+                        <span className="block text-[9px] text-zinc-500">a contar da ativação</span>
                       </div>
                       <div className="bg-zinc-950/85 p-3 rounded-xl border border-zinc-800 flex flex-col justify-between">
                         <div>
@@ -392,7 +398,7 @@ function ConviteAfiliadoForm() {
                         </div>
                         <div className="mt-1.5 pt-1.5 border-t border-zinc-800/80">
                           <span className="block text-[9px] text-zinc-500 uppercase tracking-wider">
-                            Acumulado em {months}m
+                            Total acumulado
                           </span>
                           <strong className="text-base font-black text-emerald-400">R$ 0,00</strong>
                         </div>

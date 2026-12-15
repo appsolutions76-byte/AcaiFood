@@ -35,9 +35,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Cadastro de parceiro afiliado não encontrado' }, { status: 404 });
     }
 
-    // 2. Registrar aceite de forma definitiva e auditável em partner_affiliates.notes
+    // 2. Registrar aceite da versão vigente de forma definitiva e auditável em partner_affiliates.notes
     const existingNotes = String(affiliate.notes || '');
-    const alreadyInNotes = /Termo v[^\s]+ aceito em /.test(existingNotes);
+    const alreadyInNotes = existingNotes.includes(`Termo v${CURRENT_TERMS_VERSION} aceito em `);
     const stamp = `Termo v${CURRENT_TERMS_VERSION} aceito em ${nowIso} (IP: ${ip || 'N/A'})`;
 
     if (!alreadyInNotes) {

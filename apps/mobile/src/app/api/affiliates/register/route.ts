@@ -7,10 +7,17 @@ export const dynamic = 'force-dynamic';
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { token, name, email, phone, how_will_promote, password, cidade, bairro, endereco } = body;
+    const { token, name, email, phone, how_will_promote, password, cidade, bairro, endereco, agreed_terms } = body;
 
     if (!token || typeof token !== 'string') {
       return NextResponse.json({ error: 'Token de convite não informado' }, { status: 400 });
+    }
+
+    if (agreed_terms !== true) {
+      return NextResponse.json(
+        { error: 'É obrigatório ler e concordar com o Termo de Ciência e Parceria Comercial para concluir o cadastro.' },
+        { status: 400 }
+      );
     }
 
     if (!email || !password || !name) {

@@ -92,9 +92,9 @@ export function AdminManualModal({ isOpen, onClose }: AdminManualModalProps) {
               </div>
               <div className="bg-zinc-50 dark:bg-zinc-950 p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 text-xs space-y-1.5">
                 <p className="font-bold text-zinc-800 dark:text-white mb-2">🖥️ Abas do painel (cada uma com subabas):</p>
-                <p>📊 <strong>Visão Geral</strong>: Resumo do período (pedidos, receita com <em>taxas de vendas</em> e <em>taxas de transporte</em> separadas, bruta e líquida, faturamento dos parceiros) · <strong>🗺️ Mapa ao vivo</strong> (localização geográfica de batedeiras, motoboys e pedidos com filtro por praça).</p>
-                <p>🛒 <strong>Pedidos</strong>: Histórico de pedidos (rotas, comprovantes, baixa de contingência) · Ocorrências.</p>
-                <p>👥 <strong>Parceiros</strong>: <strong>🚦 Funil de Cadastro & WhatsApp</strong> · Usuários · Parceiros Afiliados · Sócios Investidores · Ativações · Subcontas Asaas e contas vinculadas.</p>
+                <p>📊 <strong>Visão Geral</strong>: <strong>Resumo</strong> (controle operacional STOP em 2 níveis, contas logadas 7d, Push ativo, botão <em>Atualizar celulares</em> sem deslogar, alerta de pedidos parados, pedidos e receita com <em>taxas de vendas</em> e <em>taxas de transporte</em> separadas, bruta e líquida, faturamento dos parceiros) · <strong>🧭 Estrutura AçaíFood</strong> (mapa visual da arquitetura) · <strong>🗺️ Mapa ao vivo</strong> (batedeiras, fornecedores, motoboys e caminhões com filtro por praça, protegido por LGPD).</p>
+                <p>🛒 <strong>Pedidos</strong>: Histórico de pedidos (número 4 dígitos por batedeira, rotas, comprovantes, <strong>Raio-X Asaas somente leitura</strong>, estornos e baixa de contingência) · Ocorrências.</p>
+                <p>👥 <strong>Parceiros</strong>: <strong>🚦 Funil de Cadastro & WhatsApp</strong> · Usuários (com geração de senha provisória) · Parceiros Afiliados · Sócios Investidores · Ativações (cotas fundador por cidade e categoria) · Subcontas Asaas, pendências de documentos e contas vinculadas.</p>
                 <p>💰 <strong>Financeiro</strong>: Saques · Notas do mês (valor da nota por parceiro) · Repasses dos pedidos · Conta da plataforma (saldo Asaas).</p>
                 <p>🎧 <strong>Suporte</strong> e 📢 <strong>Anúncios</strong>: Atendimento em tempo real e publicidade.</p>
                 <p>⚙️ <strong>Configurações</strong>: Pagamentos (modelo de cobrança, tarifa nos estornos, validação de saques) · Cidades e taxas · Simulador · Auditoria (log, SLA e requisições ao Asaas).</p>
@@ -126,7 +126,7 @@ export function AdminManualModal({ isOpen, onClose }: AdminManualModalProps) {
                 <p>• <strong>Cotas Separadas por Categoria:</strong> As vagas gratuitas subsidiadas e as taxas de ativação Pix são 100% independentes entre <strong>Batedeiras & Lojas</strong> (estabelecimentos) e <strong>Motoboys & Entregadores</strong> (pilotos).</p>
                 <p>• <strong>⚙️ Ajuste Independente por Cidade:</strong> Na tabela <em>Ocupação de Vagas por Cidade / Praça</em>, clique em <strong>⚙️ Ajustar</strong> em qualquer linha (ex: Belém, Afuá, Portel) para abrir o modal de personalização da praça. Você pode definir vagas gratuitas e valores de taxa Pix exclusivos para aquele município. Cidades com regras próprias exibem o selo <strong>✨ Personalizada</strong> e podem ter o padrão restaurado com 1 clique.</p>
                 <p>• <strong>Filtragem de Vagas:</strong> O seletor no topo da aba permite filtrar os cartões de ocupação por cidade ou visualizar o panorama consolidado de todas as praças.</p>
-                <p>• <strong>🔒 Blindagem Anti-Cadastro Fantasma:</strong> Quando as vagas gratuitas de uma categoria em determinada cidade se esgotam, o formulário de cadastro (<code>/cadastro</code>) gera a cobrança Pix Asaas e <strong>somente cria a conta do parceiro no banco após o Pix ser confirmado</strong>. Isso impede cadastros fantasmas que visualizavam o QR Code sem pagar.</p>
+                <p>• <strong>🔒 Blindagem Anti-Cadastro Fantasma & Proteção de Custo Asaas (R66/R66b):</strong> A subconta Asaas (custo de R$ 12,90 por abertura) só é aberta gratuitamente se houver vaga gratuita reservada na categoria/cidade do parceiro (gravada na aprovação Asaas). Esgotadas as vagas gratuitas, o formulário de cadastro (<code>/cadastro</code>) gera a cobrança Pix Asaas e <strong>somente cria a conta e libera a subconta após a confirmação do Pix</strong>.</p>
                 <p>• <strong>Chave Geral:</strong> A opção <em>Status Geral da Cobrança de Ativação</em> permite pausar globalmente a cobrança Pix quando desejar que novos cadastros entrem 100% gratuitos.</p>
               </div>
 
@@ -152,7 +152,7 @@ export function AdminManualModal({ isOpen, onClose }: AdminManualModalProps) {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div className="p-2.5 rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50/50 dark:bg-red-950/30">
                     <span className="font-bold text-red-900 dark:text-red-300">⚠️ 1. Pagou & Travado (Sem Asaas)</span>
-                    <p className="text-zinc-600 dark:text-zinc-400 text-[11px] mt-0.5">Parceiros com ativação confirmada (taxa de R$ 15 paga ou cota grátis), mas que ainda não possuem subconta criada no Asaas. Estão com status <strong>Offline (Incompleto)</strong>.</p>
+                    <p className="text-zinc-600 dark:text-zinc-400 text-[11px] mt-0.5">Parceiros com ativação confirmada (taxa da praça paga ou cota grátis), mas que ainda não possuem subconta criada no Asaas. Estão com status <strong>Offline (Incompleto)</strong>.</p>
                   </div>
 
                   <div className="p-2.5 rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50/50 dark:bg-amber-950/30">
@@ -172,12 +172,12 @@ export function AdminManualModal({ isOpen, onClose }: AdminManualModalProps) {
 
                   <div className="p-2.5 rounded-lg border border-orange-200 dark:border-orange-900/60 bg-orange-50/50 dark:bg-orange-950/30">
                     <span className="font-bold text-orange-900 dark:text-orange-300">💳 5. Falta Ativação (Pix Pendente)</span>
-                    <p className="text-zinc-600 dark:text-zinc-400 text-[11px] mt-0.5">Usuários que tentaram se cadastrar fora da cota grátis e ainda não pagaram o Pix da taxa de R$ 15,00. O botão de WhatsApp envia lembrete com a chave Pix de ativação.</p>
+                    <p className="text-zinc-600 dark:text-zinc-400 text-[11px] mt-0.5">Usuários que tentaram se cadastrar fora da cota grátis e ainda não pagaram o Pix da taxa de ativação da cidade (padrão R$ 15,00). O botão de WhatsApp envia lembrete de ativação.</p>
                   </div>
 
                   <div className="p-2.5 rounded-lg border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/50 dark:bg-emerald-950/30">
                     <span className="font-bold text-emerald-900 dark:text-emerald-300">✅ 6. Liberados (Online OK)</span>
-                    <p className="text-zinc-600 dark:text-zinc-400 text-[11px] mt-0.5">Subconta Asaas 100% aprovada. O sistema separa visualmente quem pagou a taxa (<strong>Taxa Paga R$ 15</strong>) de quem usou a vaga pioneira (<strong>Cota Grátis</strong>).</p>
+                    <p className="text-zinc-600 dark:text-zinc-400 text-[11px] mt-0.5">Subconta Asaas 100% aprovada. O sistema separa visualmente quem pagou a taxa (<strong>Taxa Paga</strong>) de quem usou a vaga pioneira (<strong>Cota Grátis</strong>).</p>
                   </div>
                 </div>
               </div>
@@ -224,12 +224,11 @@ export function AdminManualModal({ isOpen, onClose }: AdminManualModalProps) {
 
               <div className="bg-emerald-50 dark:bg-emerald-950/40 p-4 rounded-xl border border-emerald-200 dark:border-emerald-800 text-xs space-y-2">
                 <p className="font-bold text-emerald-900 dark:text-emerald-300 flex items-center gap-1.5">
-                  <DollarSign size={15} /> Liquidação Manual e em Lote:
+                  <DollarSign size={15} /> Liquidação no Modelo Padrão vs. Funções Antigas (Legado):
                 </p>
                 <p className="text-emerald-800 dark:text-emerald-300">
-                  • <strong>Individual:</strong> Clique em <em>"💸 Pagar e Zerar"</em> no card do parceiro para enviar o Pix e quitar os pedidos concluídos.<br/>
-                  • <strong>Liquidação Geral em Lote:</strong> No topo da aba, selecione <em>"🌐 Todas as Cidades"</em> e clique em <em>"⚡ Pagar Todos (Geral)"</em>.<br/>
-                  • <strong>Liquidação por Cidade:</strong> Selecione a cidade desejada e liquide apenas os parceiros daquela praça específica.
+                  • <strong>Padrão atual (<code>SELLER_SPLIT</code>):</strong> cada parceiro já recebe na própria subconta Asaas e solicita resgates pela aba <strong>💰 Financeiro → Saques</strong>.<br/>
+                  • <strong>Modo Legado (<code>🗂️ Funções antigas</code> no topo):</strong> os botões de liquidação manual em lote (<em>&quot;💸 Pagar e Zerar&quot;</em> e <em>&quot;⚡ Pagar Todos&quot;</em>) e a aba <em>Conciliação Pix (antigo)</em> ficam ocultos por padrão e existem apenas para encerrar eventuais saldos do modelo <code>ROOT</code> anterior.
                 </p>
               </div>
 
@@ -237,6 +236,7 @@ export function AdminManualModal({ isOpen, onClose }: AdminManualModalProps) {
                 <p className="font-bold text-zinc-900 dark:text-white mb-2">📋 Controles Operacionais de Usuários:</p>
                 <p>✅ <strong>Ativar</strong>: Permite operar e receber pedidos normalmente.</p>
                 <p>⏸️ <strong>Pausar</strong>: Desativa temporariamente a visibilidade da loja ou entregador.</p>
+                <p>🔑 <strong>Senha Provisória</strong>: Gera senha temporária de recuperação com troca obrigatória no próximo login.</p>
                 <p>🚫 <strong>Bloquear</strong>: Bloqueia acesso à conta e cancela sessões ativas.</p>
                 <p>🗑️ <strong>Excluir Conta</strong>: Remove o usuário do banco e encerra a subconta Asaas vinculada.</p>
               </div>
@@ -253,9 +253,9 @@ export function AdminManualModal({ isOpen, onClose }: AdminManualModalProps) {
                 <p>1. <strong>Saldo livre:</strong> O parceiro só saca o saldo livre da sua conta Asaas. Ficam reservados: pedidos pagos ainda não entregues (para estorno) e corridas que a loja ainda deve aos entregadores.</p>
                 <p>2. <strong>Aprovação:</strong> Ao clicar em <em>"✅ Aprovar"</em> (ou no modo automático, se ativado), o app pede ao Asaas um <strong>Pix a partir da conta do próprio parceiro</strong> para a chave cadastrada. A chave tem de ser <strong>CPF ou CNPJ do mesmo titular</strong>; outras chaves são bloqueadas.</p>
                 <p>3. <strong>Confirmação:</strong> O saque fica <code>Em Processamento</code> até o Asaas confirmar a transferência (webhook). Só então vira <code>PAGO</code>. Se o Asaas recusar, o saque volta como falho e o saldo continua na conta do parceiro.</p>
-                <p>4. <strong>Tarifa:</strong> A tarifa Pix do Asaas é descontada do valor enviado. Há valor mínimo e um saque em andamento por parceiro.</p>
+                <p>4. <strong>Tarifa & Retenção Preventiva (R34):</strong> Dentro da franquia mensal gratuita do Asaas a tarifa Pix de saque é R$ 0,00; após excedida, a tarifa vigente é descontada do valor enviado. Há valor mínimo (padrão R$ 20,00) e um saque em andamento por conta de recebimento. Alterações de chave Pix/CPF acionam trava <code>payoutHold</code> até liberação administrativa.</p>
                 <p>5. <strong>⚡ Sincronizar:</strong> Na aba <em>Em Processamento</em>, o botão <em>"⚡ Liquidar Pix / Sincronizar"</em> consulta o Asaas pela referência do saque e atualiza o status, sem criar Pix duplicado.</p>
-                <p>6. <strong>📢 Saques de Afiliados (Comissões de Indicação):</strong> As solicitações de saque dos parceiros afiliados entram nesta mesma esteira de saques com o rótulo <code>Afiliado</code>. Quando o afiliado solicita saque no painel dele (mínimo de R$ 20,00), confira o valor e a chave Pix informada, realize a transferência Pix e clique em <em>"✅ Aprovar / Pagar"</em> para liquidar e abater do saldo dele.</p>
+                <p>6. <strong>📢 Saques de Afiliados (Comissões de Indicação):</strong> As solicitações de saque dos parceiros afiliados entram nesta mesma esteira com papel <code>Afiliado</code>. Por segurança (R64), o servidor usa exclusivamente a chave Pix cadastrada no banco (mesma titularidade CPF/CNPJ). Confira o valor e a chave, realize o Pix e clique em <em>"✅ Aprovar / Pagar"</em> para liquidar.</p>
                 <p>7. <strong>Rejeição com Justificativa:</strong> Em caso de inconsistência cadastral ou suspeita de fraude, clique em <em>"❌ Rejeitar"</em> e informe o motivo.</p>
               </div>
             </div>
@@ -278,9 +278,10 @@ export function AdminManualModal({ isOpen, onClose }: AdminManualModalProps) {
                   <p>🛵 <strong>Entregador</strong>: Valor da corrida − comissão sobre o frete − sua parte da tarifa Pix.</p>
                 </div>
                 <p>6. <strong>📄 Comprovante Oficial Asaas</strong>: Mostra selo Asaas, ID da transação e o favorecido: a <strong>loja vendedora</strong> (na coleta de resíduos, a Eletromecânica Baia Ltda).</p>
-                <p>7. <strong>Estorno (Refund)</strong>: Cancelamentos acionam <code>POST /api/asaas/refund</code>, que faz o estorno integral a partir da conta da loja. No estorno integral, o split da comissão é desfeito. Pix pago após o cancelamento é estornado automaticamente.</p>
-                <p>8. <strong>Taxas por cidade</strong>: <em>App na Venda (%)</em>, <em>App no Frete (%)</em>, valor da corrida e divisão da tarifa Pix são definidos por cidade no painel. Cada pedido grava um retrato (snapshot) das taxas, então mudanças valem só para pedidos novos.</p>
-                <p>9. <strong>Modelo de pagamento</strong>: Em <em>⚙️ Configurações → Pagamentos</em>, o painel "Modelo de pagamento" alterna entre <code>SELLER_SPLIT</code> (cobrança na loja, padrão) e <code>ROOT</code> (cobrança na conta raiz, só para contingência).</p>
+                <p>7. <strong>Estorno (Refund & REFUNDFEE — R75)</strong>: Cancelamentos acionam <code>POST /api/asaas/refund</code>, que faz o estorno integral a partir da conta da loja e desfaz o split da comissão. Quem cobre a tarifa Pix não devolvida pelo Asaas é configurável em <em>Pagamentos</em> (<code>PLATFORM</code> padrão ou <code>SELLER</code>); se uma transferência interna <code>REFUNDFEE</code> ficar pendente/travada, o sistema cancela-a automaticamente. Pix pago após o cancelamento é estornado automaticamente.</p>
+                <p>8. <strong>🔍 Raio-X Asaas na Ficha do Pedido (R63)</strong>: Ao abrir qualquer pedido no Histórico, o painel <em>Raio-X em Tempo Real</em> consulta de forma somente leitura o status real da cobrança, splits, estornos e repasses no Asaas.</p>
+                <p>9. <strong>Taxas por cidade</strong>: <em>App na Venda (%)</em>, <em>App no Frete (%)</em>, valor da corrida e divisão da tarifa Pix são definidos por cidade no painel. Cada pedido grava um retrato (snapshot) das taxas, então mudanças valem só para pedidos novos.</p>
+                <p>10. <strong>Modelo de pagamento</strong>: Em <em>⚙️ Configurações → Pagamentos</em>, o painel "Modelo de pagamento" alterna entre <code>SELLER_SPLIT</code> (cobrança na loja, padrão) e <code>ROOT</code> (cobrança na conta raiz, só para contingência).</p>
               </div>
             </div>
           )}
@@ -318,10 +319,22 @@ export function AdminManualModal({ isOpen, onClose }: AdminManualModalProps) {
             <div className="space-y-4 animate-in fade-in duration-150">
               <h3 className="text-base font-bold text-zinc-900 dark:text-white">🛡️ Segurança, Reset Total & Validação de PIN</h3>
 
+              <div className="bg-purple-50 dark:bg-purple-950/40 p-4 rounded-xl border border-purple-200 dark:border-purple-800 text-xs space-y-2">
+                <p className="font-bold text-purple-900 dark:text-purple-300">🎛️ Controle Operacional, STOP 2 Níveis & Celulares Ativos (R74 / R81 / R82):</p>
+                <p className="text-purple-800 dark:text-purple-300">
+                  No topo de <strong>📊 Visão Geral → Resumo</strong>, o cartão de Controle Operacional oferece:
+                </p>
+                <ul className="pl-4 space-y-1 list-disc text-zinc-700 dark:text-zinc-300">
+                  <li><strong>Botão STOP em 2 níveis:</strong> <em>Pausar Novos Pedidos</em> (permite concluir os pedidos já pagos) ou <em>Parar Tudo</em> (manutenção/emergência), além de <em>Retomar</em>.</li>
+                  <li><strong>Monitor de Celulares & Sessões:</strong> exibe aparelhos em uso agora (Presence), <strong>Contas logadas únicas (7d)</strong> com limpeza segura das sessões extras do Admin, e aparelhos com <strong>Push ativo</strong>.</li>
+                  <li><strong>🔄 Atualizar celulares (sem deslogar):</strong> dispara um Broadcast autenticado para que os aparelhos abertos carreguem a versão mais recente do app sem encerrar a sessão dos usuários.</li>
+                </ul>
+              </div>
+
               <div className="bg-red-50 dark:bg-red-950/40 p-4 rounded-xl border border-red-200 dark:border-red-800 text-xs space-y-2">
-                <p className="font-bold text-red-900 dark:text-red-300">🗑️ Poder Total do Botão "Limpar" (Reset Geral):</p>
+                <p className="font-bold text-red-900 dark:text-red-300">🗑️ Proteção Anti-Destrutiva do Botão "Limpar" (R44):</p>
                 <p className="text-red-800 dark:text-red-300">
-                  O botão <strong>"Limpar"</strong> possui poder total sobre todo o sistema. Ao ser acionado com a senha de segurança, ele exclui em cascata todos os pedidos, mensagens de chat, itens, splits e histórico, e <strong>zera completamente a tabela <code>admin_balances</code></strong> para todos os períodos.
+                  Em produção, o endpoint <code>/api/admin/clear-data</code> é <strong>bloqueado por segurança</strong> para preservar registros fiscais e financeiros. Ele só funciona em ambiente isolado de testes quando configurado explicitamente com <code>ALLOW_DESTRUCTIVE_ADMIN_RESET=true</code> e senha forte no servidor (<code>ADMIN_CLEAR_DATA_PASSWORD</code> com mínimo de 12 caracteres).
                 </p>
               </div>
 
@@ -427,16 +440,16 @@ export function AdminManualModal({ isOpen, onClose }: AdminManualModalProps) {
                 </p>
                 <p>• <strong>Geração de Convites:</strong> O cadastro de afiliados é controlado por convite. Clique em <em>"Gerar Convite"</em>, defina o nome do promotor, contato, percentual de comissão recorrente (%), meses de vigência (padrão 6 meses) e, se desejar, bônus opcionais por <strong>Batedeira (R$)</strong> e por <strong>Entregador (R$)</strong>. <em>(Clientes geram exclusivamente comissão recorrente; bônus deixados em R$ 0,00 ficam ocultos automaticamente no painel e no termo do afiliado.)</em></p>
                 <p>• <strong>Link de Convite & Aceite no Cadastro:</strong> O app gera o link único <code>/parceiro/convite?token=...</code> com validade de 7 dias, já exibindo as condições definidas pelo Admin e exigindo o aceite do Termo de Ciência antes de concluir o cadastro.</p>
-                <p>• <strong>Termo de Ciência Dinâmico Obrigatório:</strong> Ao acessar <code>/parceiro/afiliado</code>, parceiros que ainda não aceitaram o termo visualizam automaticamente o <em>Termo de Ciência e Parceria Comercial</em>, que espelha em tempo real as regras do Admin (%, vigência e bônus ativos) junto aos <strong>valores reais</strong> do parceiro (base movimentada no mês, ganho mensal e acumulado real, sem estimativas). O aceite fica gravado com versão, data/hora e IP no cadastro do afiliado.</p>
-                <p>• <strong>Rastreamento & Base de Cálculo:</strong> Cada afiliado ganha o código único (ex: <code>PAULOSERGI01</code>) e divulga seu link <code>/r/[codigo]</code> com cookie de 7 dias. No Admin, é possível definir por parceiro ou por indicado se a base da comissão é a <strong>Receita da Plataforma</strong> (<code>platform_revenue</code>) ou a <strong>Receita Líquida do Indicado</strong> (<code>net_revenue</code>).</p>
-                <p>• <strong>Auditoria de Comissões:</strong> Visualize o total gerado, indicações ativas (Clientes, Batedeiras e Entregadores), ledger de comissões por pedido e o modo de saque (manual via Pix ou automático Asaas).</p>
+                <p>• <strong>Termo de Ciência Dinâmico Obrigatório:</strong> Ao acessar <code>/parceiro/afiliado</code>, parceiros que ainda não aceitaram a versão vigente visualizam automaticamente o <em>Termo de Ciência e Parceria Comercial</em>, que espelha em tempo real as regras do Admin (%, base de cálculo, vigência a contar da ativação e bônus ativos) junto aos <strong>valores reais</strong> do parceiro. O aceite fica gravado com versão, data/hora e IP.</p>
+                <p>• <strong>Rastreamento & Base de Cálculo:</strong> Cada afiliado ganha o código único (ex: <code>PAULOSERGI01</code>) e divulga seu link <code>/r/[codigo]</code> com cookie de 7 dias. No Admin, é possível definir por parceiro ou por indicado se a base da comissão é a <strong>Receita da Plataforma</strong> (<code>platform_revenue</code>) ou a <strong>Receita Líquida do Indicado</strong> (<code>net_revenue</code>). E-mails de indicados são mascarados ao afiliado (LGPD, R80).</p>
+                <p>• <strong>Auditoria & Modo Automático (R75/R79):</strong> Visualize o total gerado, indicações ativas (Clientes, Batedeiras e Entregadores), ledger de comissões por pedido e o modo de saque (<code>manual</code> via esteira Pix ou <code>auto</code> via transferência Asaas, que exige subconta <code>APPROVED</code> e verificação idempotente).</p>
                 
                 <div className="mt-2 pt-2 border-t border-purple-200 dark:border-purple-800/60 space-y-1.5 bg-purple-100/60 dark:bg-purple-950/60 p-2.5 rounded-xl">
                   <p className="font-bold text-purple-900 dark:text-purple-200 text-xs">💸 Como Funciona o Pagamento do Parceiro Afiliado (Passo a Passo):</p>
                   <p>1. <strong>Origem dos Ganhos:</strong> O dinheiro das comissões e bônus sai <strong>exclusivamente da fatia da plataforma</strong> (AçaíFood), nunca descontando das batedeiras ou dos motoboys.</p>
-                  <p>2. <strong>Regra de Ouro (Ação Concluída):</strong> O simples cadastro pelo link não gera crédito. As comissões (e eventuais bônus de batedeira/entregador) entram no saldo do parceiro em tempo real somente após pedidos <strong>pagos e entregues fisicamente com validação do PIN de 4 dígitos</strong>.</p>
-                  <p>3. <strong>Solicitação de Saque:</strong> No painel dele (<code>/parceiro/afiliado</code>), ao atingir o mínimo de <strong>R$ 20,00</strong>, o parceiro clica em <em>"Solicitar Saque"</em>, informando o valor e sua chave Pix.</p>
-                  <p>4. <strong>Baixa pelo Administrador:</strong> O pedido aparece na aba <strong>💰 Financeiro → Saques</strong> com papel <code>Afiliado</code>. Você efetua a transferência Pix para a chave do parceiro (mesma titularidade — Res. BCB nº 1/2020) e clica em <em>"✅ Aprovar / Pagar"</em> para liquidar e registrar a saída no sistema.</p>
+                  <p>2. <strong>Regra de Ouro (Ação Concluída):</strong> O simples cadastro pelo link não gera crédito. As comissões (e eventuais bônus de 1ª venda/entrega de batedeira/entregador) entram no saldo do parceiro em tempo real somente após pedidos <strong>pagos e entregues fisicamente com validação do PIN de 4 dígitos</strong>, dentro da vigência contada a partir da ativação.</p>
+                  <p>3. <strong>Solicitação de Saque:</strong> No painel dele (<code>/parceiro/afiliado</code>), ao atingir o mínimo (padrão <strong>R$ 20,00</strong>), o parceiro informa o valor e solicita o saque. Por segurança (R64), a chave Pix não vem do formulário: o sistema usa a chave cadastrada no banco (mesma titularidade CPF/CNPJ).</p>
+                  <p>4. <strong>Baixa pelo Administrador:</strong> O pedido aparece na aba <strong>💰 Financeiro → Saques</strong> com papel <code>Afiliado</code>. Você efetua a transferência Pix para a chave cadastrada do parceiro (mesma titularidade — Res. BCB nº 1/2020 e 80/2021) e clica em <em>"✅ Aprovar / Pagar"</em> para liquidar e registrar a saída no sistema.</p>
                 </div>
               </div>
 

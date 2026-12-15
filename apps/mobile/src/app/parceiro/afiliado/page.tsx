@@ -97,7 +97,7 @@ export default function PainelAfiliadoPage() {
     if (!data?.referral_code) return;
     const link = `https://www.acaifood.app.br/r/${data.referral_code}`;
     const text = encodeURIComponent(
-      `Peça o melhor açaí artesanal de Belém direto pelo app AçaíFood! Acesse pelo meu convite: ${link}`
+      `Peça o melhor açaí artesanal da sua cidade direto pelo app AçaíFood! Acesse pelo meu convite: ${link}`
     );
     window.open(`https://api.whatsapp.com/send?text=${text}`, '_blank');
   };
@@ -426,7 +426,7 @@ export default function PainelAfiliadoPage() {
                 <li className="flex items-start gap-2">
                   <span className="w-5 h-5 rounded-full bg-emerald-950 text-emerald-400 border border-emerald-500/30 flex items-center justify-center text-[10px] font-black shrink-0 mt-0.5">B</span>
                   <div>
-                    <strong className="text-white">Chave Pix Válida:</strong> preencha sua chave (CPF, Celular, E-mail ou Aleatória) no formulário abaixo.
+                    <strong className="text-white">Chave Pix Cadastrada:</strong> o saque vai exclusivamente para a chave Pix cadastrada no seu nome (CPF/CNPJ ou chave definida com o suporte/admin). Para cadastrar ou alterar, fale com o suporte.
                   </div>
                 </li>
                 <li className="flex items-start gap-2">
@@ -593,7 +593,11 @@ export default function PainelAfiliadoPage() {
             </div>
 
             <div className="p-3 bg-purple-950/30 border border-purple-500/20 rounded-2xl text-[11px] text-purple-300">
-              💡 As comissões são calculadas sobre a taxa de intermediação cobrada pela plataforma em cada pedido concluído.
+              💡 {data?.rules?.commission_basis === 'net_revenue'
+                ? 'As comissões são calculadas sobre a receita líquida movimentada pelos seus indicados em cada pedido concluído (pagas integralmente pela fatia da plataforma).'
+                : data?.rules?.commission_basis === 'mixed'
+                  ? 'As comissões seguem a base configurada pela administração para cada indicado (taxa da plataforma ou receita líquida do indicado), sempre pagas pela fatia da plataforma.'
+                  : 'As comissões são calculadas sobre a taxa de intermediação cobrada pela plataforma em cada pedido concluído.'}
             </div>
           </div>
         </div>

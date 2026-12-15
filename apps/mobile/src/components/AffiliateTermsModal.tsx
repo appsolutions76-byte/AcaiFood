@@ -27,6 +27,8 @@ interface AffiliateTermsModalProps {
   rules?: {
     commission_pct?: number;
     commission_months?: number;
+    commission_start?: string | null;
+    commission_basis?: 'platform_revenue' | 'net_revenue' | 'mixed';
     bonus_per_store?: number;
     bonus_per_courier?: number;
     bonus_per_client?: number;
@@ -66,6 +68,22 @@ export function AffiliateTermsModal({
   const courierBonusVal = Number(rules?.bonus_per_courier ?? rules?.bonus_per_client ?? 0);
   const storeBonusFormatted = storeBonusVal.toFixed(2);
   const courierBonusFormatted = courierBonusVal.toFixed(2);
+  const commissionBasis = rules?.commission_basis || 'platform_revenue';
+  const basisShortLabel =
+    commissionBasis === 'net_revenue'
+      ? 'da receita líquida do indicado'
+      : commissionBasis === 'mixed'
+        ? 'conforme base por indicado'
+        : 'da taxa da plataforma';
+  const basisClauseText =
+    commissionBasis === 'net_revenue'
+      ? 'sobre a receita líquida movimentada pelos indicados (custeada integralmente pela fatia de intermediação da AçaíFood)'
+      : commissionBasis === 'mixed'
+        ? 'sobre a base definida pela administração por indicado (taxa de intermediação da plataforma ou receita líquida do indicado), sempre custeada exclusivamente pela fatia da AçaíFood'
+        : 'sobre a taxa de intermediação retida pela plataforma AçaíFood';
+  const startLabel = rules?.commission_start
+    ? new Date(rules.commission_start).toLocaleDateString('pt-BR')
+    : 'a data de ativação da parceria';
 
   const formatBRL = (value: number) =>
     Number(value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -158,13 +176,13 @@ export function AffiliateTermsModal({
               <div className="bg-zinc-950/75 p-3.5 rounded-xl border border-zinc-800 flex flex-col items-center justify-center">
                 <span className="block text-[10px] text-zinc-400">Comissão por Pedido</span>
                 <strong className="text-lg font-black text-purple-300 my-0.5">{pctFormatted}%</strong>
-                <span className="block text-[9px] text-zinc-500">da taxa da plataforma</span>
+                <span className="block text-[9px] text-zinc-500">{basisShortLabel}</span>
               </div>
 
               <div className="bg-zinc-950/75 p-3.5 rounded-xl border border-zinc-800 flex flex-col items-center justify-center">
                 <span className="block text-[10px] text-zinc-400">Tempo de Vigência</span>
                 <strong className="text-lg font-black text-white my-0.5">{monthsFormatted} meses</strong>
-                <span className="block text-[9px] text-zinc-500">por cada indicado</span>
+                <span className="block text-[9px] text-zinc-500">a contar da ativação</span>
               </div>
 
               <div className="bg-zinc-950/85 p-3.5 rounded-xl border border-zinc-800 flex flex-col justify-between">
@@ -178,7 +196,7 @@ export function AffiliateTermsModal({
                 </div>
                 <div className="mt-2 pt-2 border-t border-zinc-800/80">
                   <span className="block text-[9px] text-zinc-500 uppercase tracking-wider">
-                    Acumulado em {monthsFormatted}m
+                    Total acumulado
                   </span>
                   <strong className="text-lg font-black text-emerald-400">
                     {formatBRL(totalEarned)}
@@ -193,14 +211,14 @@ export function AffiliateTermsModal({
                   <div className="bg-zinc-950/70 p-2.5 rounded-xl border border-zinc-800">
                     <span className="block text-[10px] text-zinc-400">Bônus por Batedeira</span>
                     <strong className="text-sm font-black text-emerald-400">R$ {storeBonusFormatted}</strong>
-                    <span className="block text-[9px] text-zinc-500 mt-0.5">após vendas iniciais</span>
+                    <span className="block text-[9px] text-zinc-500 mt-0.5">após a 1ª venda concluída</span>
                   </div>
                 )}
                 {courierBonusVal > 0 && (
                   <div className="bg-zinc-950/70 p-2.5 rounded-xl border border-zinc-800">
                     <span className="block text-[10px] text-zinc-400">Bônus por Entregador</span>
                     <strong className="text-sm font-black text-emerald-400">R$ {courierBonusFormatted}</strong>
-                    <span className="block text-[9px] text-zinc-500 mt-0.5">após 1ª entrega concluída</span>
+                    <span className="block text-[9px] text-zinc-500 mt-0.5">após a 1ª entrega concluída</span>
                   </div>
                 )}
               </div>
@@ -218,8 +236,8 @@ export function AffiliateTermsModal({
               As comissões só são geradas e liberadas para saque quando seus indicados estiverem <strong>efetivamente comprando, vendendo ou transportando</strong> na plataforma:
             </p>
             <ul className="list-disc list-inside space-y-1 text-xs text-amber-200/90 pl-1">
-              <li><strong>Batedeiras / Lojas:</strong> comissão recorrente sobre cada venda concluída{storeBonusVal > 0 ? ` (mais bônus de ativação de R$ ${storeBonusFormatted} após vendas iniciais)` : ''}.</li>
-              <li><strong>Entregadores:</strong> comissão recorrente sobre cada entrega concluída com PIN{courierBonusVal > 0 ? ` (mais bônus de ativação de R$ ${courierBonusFormatted} após a 1ª corrida concluída)` : ''}.</li>
+              <li><strong>Batedeiras / Lojas:</strong> comissão recorrente sobre cada venda concluída{storeBonusVal > 0 ? ` (mais bônus de ativação de R$ ${storeBonusFormatted} após a 1ª venda concluída com PIN)` : ''}.</li>
+              <li><strong>Entregadores:</strong> comissão recorrente sobre cada entrega concluída com PIN{courierBonusVal > 0 ? ` (mais bônus de ativação de R$ ${courierBonusFormatted} após a 1ª corrida concluída com PIN)` : ''}.</li>
               <li><strong>Clientes:</strong> comissão recorrente creditada a cada pedido <strong>entregue fisicamente com conferência de PIN de 4 dígitos</strong> e pagamento aprovado.</li>
             </ul>
           </div>
@@ -230,21 +248,21 @@ export function AffiliateTermsModal({
               1. Natureza da Parceria & Remuneração
             </h4>
             <p>
-              Esta parceria é mercantil e autônoma, sem subordinação ou vínculo de emprego. A remuneração do afiliado decorre <strong>exclusivamente da receita de intermediação retida pela AçaíFood</strong>, sem qualquer prejuízo ou desconto sobre os preços praticados pelas batedeiras ou sobre as taxas devidas aos entregadores parceiros.
+              Esta parceria é mercantil e autônoma, sem subordinação ou vínculo de emprego. A remuneração do afiliado é calculada {basisClauseText}, saindo <strong>exclusivamente da receita de intermediação retida pela AçaíFood</strong>, sem qualquer prejuízo ou desconto sobre os preços praticados pelas batedeiras ou sobre as taxas devidas aos entregadores parceiros.
             </p>
 
             <h4 className="font-bold text-white text-xs uppercase tracking-wider text-purple-300 pt-1">
-              2. Prazo e Permanência
+              2. Prazo e Vigência da Parceria
             </h4>
             <p>
-              Você receberá a comissão recorrente de <strong>{pctFormatted}%</strong> sobre todos os pedidos concluídos de cada usuário que você indicou durante o prazo de <strong>{monthsFormatted} meses</strong> a contar da data de cadastro do indicado.
+              Você receberá a comissão recorrente de <strong>{pctFormatted}%</strong> sobre os pedidos concluídos dos usuários indicados pelo seu código durante o prazo de <strong>{monthsFormatted} meses</strong> a contar da data de início/ativação da parceria ({startLabel}), conforme registrado no seu painel.
             </p>
 
             <h4 className="font-bold text-white text-xs uppercase tracking-wider text-purple-300 pt-1">
               3. Saques via Pix e Mesma Titularidade (Banco Central)
             </h4>
             <p>
-              O valor mínimo acumulado para solicitação de saque é de <strong>R$ 20,00</strong>. Em conformidade com a regulamentação do Banco Central (Resolução BCB nº 1/2020), o resgate via Pix deve obrigatoriamente ser transferido para conta bancária de <strong>mesma titularidade (mesmo CPF ou CNPJ)</strong> do parceiro cadastrado.
+              O valor mínimo acumulado para solicitação de saque é de <strong>R$ 20,00</strong> (ou o mínimo configurado na plataforma), com limite de um saque em andamento por vez. Em conformidade com as Resoluções BCB nº 1/2020 e nº 80/2021 do Banco Central, o resgate via Pix é enviado exclusivamente para a chave Pix cadastrada no seu nome (<strong>mesmo CPF ou CNPJ</strong> do titular). Para cadastrar ou alterar sua chave Pix, acione o suporte oficial do AçaíFood.
             </p>
 
             <h4 className="font-bold text-white text-xs uppercase tracking-wider text-purple-300 pt-1">
@@ -284,7 +302,7 @@ export function AffiliateTermsModal({
                   className="mt-0.5 rounded border-zinc-700 text-purple-600 focus:ring-purple-500 h-4 w-4 shrink-0 bg-zinc-800 cursor-pointer"
                 />
                 <span>
-                  Declaro que li, compreendi e <strong>concordo com o tempo de permanência ({monthsFormatted} meses), o percentual ({pctFormatted}%)</strong> e que as comissões só são geradas após a conclusão real dos pedidos.
+                  Declaro que li, compreendi e <strong>concordo com a vigência da parceria ({monthsFormatted} meses a contar da ativação), o percentual ({pctFormatted}% {basisShortLabel})</strong> e que as comissões só são geradas após a conclusão real dos pedidos com PIN.
                 </span>
               </label>
 

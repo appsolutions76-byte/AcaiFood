@@ -1,7 +1,7 @@
 # RASCUNHO — Aditivo aos Termos de Uso AçaíFood (R39: Indicação de Motoristas e Avaliações)
 
-> **STATUS:** RASCUNHO JURÍDICO (NÃO PUBLICADO / NÃO ATIVO).  
-> Este documento não altera `CURRENT_TERMS_VERSION` (`2026-10-24`) nem força re-aceite de termos pelos usuários até aprovação formal e ativação da funcionalidade pelo Administrador.
+> **STATUS:** INCORPORADO E PUBLICADO nos Termos de Uso Oficiais (Versão `2026-12-15` — Seção 6 de `TERMOS_DE_USO_ACAI_FOOD.md` e `/termos-de-uso`).  
+> Mantido aqui apenas como referência histórica detalhada do aditivo R39.
 
 ---
 
