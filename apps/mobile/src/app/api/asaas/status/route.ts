@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
 import { authorizeRequest, unauthorizedResponse } from '@/lib/apiAuth';
 import { getOrderPaymentCtx, getRootCtx } from '@/lib/paymentAccount';
-import { refundSellerSplitPayment, completeSellerRefundAfterFeeTransfer } from '@/lib/sellerRefund';
+import { refundSellerSplitPayment, completeSellerRefundAfterFeeTransfer, extractRefundFeeOrderId } from '@/lib/sellerRefund';
 import { notifyAdminRefundFeeAuthorization } from '@/lib/adminRefundFeeAlert';
 import { getTransferById } from '@/lib/asaasTransferLookup';
 import { syncOrderRefund } from '@/lib/refundRecord';
@@ -304,23 +304,21 @@ export async function POST(request: Request) {
           }
         }
 
-        // R85: Cobertura de tarifa Pix de estorno (REFUNDFEE_<orderId>)
-        if (externalRef.startsWith('REFUNDFEE_')) {
-          const refundOrderId = externalRef.slice('REFUNDFEE_'.length);
-          if (UUID_RE.test(refundOrderId)) {
-            const result = await completeSellerRefundAfterFeeTransfer({
-              orderId: refundOrderId,
-              transferId: transferId || null,
-              event: String(event || '')
-            });
-            return NextResponse.json({
-              success: true,
-              processed: result.processed,
-              kind: 'refund_fee',
-              event,
-              outcome: result.outcome
-            });
-          }
+        // R85/R85b: Cobertura de estorno (REFUNDFEE_<orderId> ou complemento REFUNDFEE2_<orderId>)
+        const refundOrderId = extractRefundFeeOrderId(externalRef);
+        if (refundOrderId) {
+          const result = await completeSellerRefundAfterFeeTransfer({
+            orderId: refundOrderId,
+            transferId: transferId || null,
+            event: String(event || '')
+          });
+          return NextResponse.json({
+            success: true,
+            processed: result.processed,
+            kind: 'refund_fee',
+            event,
+            outcome: result.outcome
+          });
         }
 
         let withdrawalId: string | null = null;

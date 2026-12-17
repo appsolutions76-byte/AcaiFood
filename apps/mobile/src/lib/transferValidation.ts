@@ -129,16 +129,25 @@ async function matchAppTransfer(transfer: any): Promise<{ ok: boolean; kind: str
     return { ok: true, kind: 'WITHDRAWAL', reason: 'Saque do parceiro registrado no app' };
   }
 
-  // Cobertura da tarifa Pix de estorno
-  if (ext.startsWith('REFUNDFEE_') && UUID_RE.test(ext.slice(10))) {
+  // Cobertura para estorno integral na subconta (tarifa Pix + complemento de split, R85b)
+  const refundFeeOrderId = ext.startsWith('REFUNDFEE_')
+    ? ext.slice(10)
+    : ext.startsWith('REFUNDFEE2_')
+      ? ext.slice(11)
+      : '';
+  if (refundFeeOrderId && UUID_RE.test(refundFeeOrderId)) {
     const { data: order } = await supabase
       .from('orders')
       .select('id, pricing_snapshot, seller_storefront_id')
-      .eq('id', ext.slice(10))
+      .eq('id', refundFeeOrderId)
       .maybeSingle();
     if (!order) return { ok: false, kind: 'REFUND_FEE', reason: 'Pedido do estorno não encontrado' };
-    const cap = Number(order?.pricing_snapshot?.asaasPixFeeFixed ?? 0.99);
-    if (value > round2(cap) + 0.01) return { ok: false, kind: 'REFUND_FEE', reason: `Valor acima da tarifa Pix do pedido (R$ ${cap.toFixed(2)})` };
+    const feeCap = Number(order?.pricing_snapshot?.asaasPixFeeFixed ?? 0.99);
+    const splitCap = Number(order?.pricing_snapshot?.platformCommission ?? 0);
+    const maxCap = round2(feeCap + Math.max(0, splitCap));
+    if (value > maxCap + 0.01) {
+      return { ok: false, kind: 'REFUND_FEE', reason: `Valor acima do teto de cobertura do estorno (R$ ${maxCap.toFixed(2)})` };
+    }
     // R79 (MD-04): se walletId destino vier no payload, confirma que pertence ao vendedor do pedido
     const destWallet = String(transfer?.walletId || transfer?.account?.walletId || '').trim();
     if (destWallet && order.seller_storefront_id) {

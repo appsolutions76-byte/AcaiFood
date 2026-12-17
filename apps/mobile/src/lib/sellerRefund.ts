@@ -45,11 +45,77 @@ export async function getRefundFeePayer(): Promise<RefundFeePayer> {
 
 const round2 = (v: number) => Math.round((Number(v) || 0) * 100) / 100;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // R85: polling curto (4 × 1,5s = 6s) apenas para detectar liquidação imediata (ex.: quando houver
 // validação automática). Se continuar pendente, NÃO cancela — aguarda aprovação manual e webhook TRANSFER_DONE.
 const FEE_QUICK_POLL_ATTEMPTS = 4;
 const FEE_QUICK_POLL_INTERVAL_MS = 1500;
 const EXISTING_FEE_POLL_ATTEMPTS = 2;
+
+/**
+ * Extrai o UUID do pedido a partir de externalReference `REFUNDFEE_<uuid>` ou `REFUNDFEE2_<uuid>` (complemento R85b).
+ */
+export function extractRefundFeeOrderId(externalRef?: string | null): string | null {
+  const s = String(externalRef || '').trim();
+  let candidate = '';
+  if (s.startsWith('REFUNDFEE_')) candidate = s.slice('REFUNDFEE_'.length);
+  else if (s.startsWith('REFUNDFEE2_')) candidate = s.slice('REFUNDFEE2_'.length);
+  return UUID_RE.test(candidate) ? candidate : null;
+}
+
+/**
+ * Consulta todas as transferências ativas/concluídas de cobertura de estorno na Conta Master
+ * (`REFUNDFEE_<orderId>` e complemento `REFUNDFEE2_<orderId>`), garantindo idempotência
+ * e controle do teto acumulado (`feeCap + splitSum`).
+ */
+export async function findRefundFeeTransfers(root: AsaasCtx, orderId: string): Promise<{
+  ok: boolean;
+  doneTotal: number;
+  pending: any | null;
+  hasPrimaryRef: boolean;
+  hasSecondaryRef: boolean;
+  latestTransfer: any | null;
+  error?: string;
+}> {
+  const ref1 = `REFUNDFEE_${orderId}`;
+  const ref2 = `REFUNDFEE2_${orderId}`;
+  const [r1, r2] = await Promise.all([
+    findTransferByExternalRef(root.baseUrl, root.apiKey, ref1),
+    findTransferByExternalRef(root.baseUrl, root.apiKey, ref2)
+  ]);
+
+  if (!r1.ok || !r2.ok) {
+    return {
+      ok: false,
+      doneTotal: 0,
+      pending: null,
+      hasPrimaryRef: false,
+      hasSecondaryRef: false,
+      latestTransfer: null,
+      error: r1.error || r2.error
+    };
+  }
+
+  const list = [r1.transfer, r2.transfer].filter(Boolean);
+  let doneTotal = 0;
+  let pending: any | null = null;
+  for (const tr of list) {
+    if (isTransferDone(tr?.status)) {
+      doneTotal = round2(doneTotal + Number(tr?.value || 0));
+    } else if (!isTransferFailed(tr?.status)) {
+      pending = pending || tr;
+    }
+  }
+
+  return {
+    ok: true,
+    doneTotal,
+    pending,
+    hasPrimaryRef: Boolean(r1.transfer),
+    hasSecondaryRef: Boolean(r2.transfer),
+    latestTransfer: r2.transfer || r1.transfer || null
+  };
+}
 
 export interface SellerRefundResult {
   ok: boolean;
@@ -97,64 +163,89 @@ export function buildSplitRefunds(payObj: any): { splitRefunds: { id: string; va
 }
 
 /**
- * Cobre, a partir da conta raiz, a diferença que falta na loja para o estorno — no máximo `feeCap`
- * (a tarifa Pix do pedido). Idempotente por externalReference (`REFUNDFEE_<orderId>`).
- * R85: nunca cancela a transferência automaticamente por timeout.
+ * Cobre, a partir da conta raiz, a diferença que falta na subconta da loja para atingir o valor
+ * bruto exigido pelo Asaas no estorno — limitada ao teto acumulado `maxCoverTotal` (`feeCap + splitSum`).
+ * Idempotente por externalReference (`REFUNDFEE_<orderId>` e complemento `REFUNDFEE2_<orderId>`).
+ * R85/R85b: nunca cancela a transferência automaticamente por timeout e nunca duplica se já existir
+ * transferência PENDING ou DONE cobrindo o pedido.
  */
 async function coverFeeShortfall(params: {
   orderId: string;
   sellerCtx: AsaasCtx;
   issuerPartnerId: string;
   needFromSeller: number;
-  feeCap: number;
+  maxCoverTotal: number;
 }): Promise<{
   covered: number;
+  alreadyDoneTotal: number;
   feeAmount: number;
   pending: boolean;
   transferId: string | null;
   cancelledByAsaas?: boolean;
   failReason?: string | null;
 }> {
-  const { orderId, sellerCtx, issuerPartnerId, needFromSeller, feeCap } = params;
-  const none = { covered: 0, feeAmount: 0, pending: false, transferId: null };
+  const { orderId, sellerCtx, issuerPartnerId, needFromSeller, maxCoverTotal } = params;
+  const none = { covered: 0, alreadyDoneTotal: 0, feeAmount: 0, pending: false, transferId: null };
   const balance = await getBalance(sellerCtx);
   if (balance === null) return none;
-  const shortfall = round2(needFromSeller - balance);
-  if (shortfall <= 0) return none;
-  if (shortfall > round2(feeCap) + 0.01) {
-    console.warn(`[SellerRefund] Loja sem saldo para o estorno do pedido ${orderId}: faltam R$ ${shortfall.toFixed(2)} (acima da tarifa Pix).`);
-    return none;
-  }
 
   const root = await getRootCtx();
   if (!root) return none;
-  const { data: seller } = await getSupabaseAdmin()
-    .from('users')
-    .select('asaas_wallet_id')
-    .eq('id', issuerPartnerId)
-    .maybeSingle();
-  const walletId = String(seller?.asaas_wallet_id || '').trim();
-  if (!walletId) return none;
 
-  const ref = `REFUNDFEE_${orderId}`;
-  const existing = await findTransferByExternalRef(root.baseUrl, root.apiKey, ref);
+  const existing = await findRefundFeeTransfers(root, orderId);
   if (!existing.ok) {
-    console.warn(`[SellerRefund] Falha ao consultar transferência existente ${ref}: ${existing.error}`);
+    console.warn(`[SellerRefund] Falha ao consultar transferências existentes para ${orderId}: ${existing.error}`);
     return none;
   }
 
+  const alreadyDoneTotal = existing.doneTotal;
+  const shortfall = round2(needFromSeller - balance);
+
+  // Se já existe uma transferência pendente para este pedido, acompanha sem criar nova
   let trackedTransferId: string | null = null;
+  let trackedAmount = shortfall > 0 ? shortfall : 0;
   let newlyCovered = 0;
   let pollAttempts = FEE_QUICK_POLL_ATTEMPTS;
 
-  if (existing.transfer) {
-    // Já existe transferência ativa (não cancelada/falha) para este pedido; acompanha sem duplicar.
-    if (isTransferDone(existing.transfer?.status)) {
-      return { covered: 0, feeAmount: shortfall, pending: false, transferId: existing.transfer?.id ? String(existing.transfer.id) : null };
+  if (existing.pending) {
+    trackedTransferId = existing.pending?.id ? String(existing.pending.id) : null;
+    if (Number.isFinite(Number(existing.pending?.value)) && Number(existing.pending.value) > 0) {
+      trackedAmount = round2(Number(existing.pending.value));
     }
-    trackedTransferId = existing.transfer?.id ? String(existing.transfer.id) : null;
     pollAttempts = EXISTING_FEE_POLL_ATTEMPTS;
   } else {
+    if (shortfall <= 0) {
+      return { covered: 0, alreadyDoneTotal, feeAmount: 0, pending: false, transferId: null };
+    }
+
+    const remainingAllowance = round2(maxCoverTotal - alreadyDoneTotal);
+    if (remainingAllowance <= 0.005 || shortfall > remainingAllowance + 0.01) {
+      console.warn(
+        `[SellerRefund] Loja sem saldo para o estorno do pedido ${orderId}: faltam R$ ${shortfall.toFixed(2)} (limite restante de cobertura: R$ ${Math.max(0, remainingAllowance).toFixed(2)}).`
+      );
+      return { ...none, alreadyDoneTotal };
+    }
+
+    const { data: seller } = await getSupabaseAdmin()
+      .from('users')
+      .select('asaas_wallet_id')
+      .eq('id', issuerPartnerId)
+      .maybeSingle();
+    const walletId = String(seller?.asaas_wallet_id || '').trim();
+    if (!walletId) return { ...none, alreadyDoneTotal };
+
+    // Usa REFUNDFEE_<orderId> na primeira cobertura; se já houver uma DONE parcial (ex.: R$ 0,99)
+    // e faltar apenas o complemento (ex.: R$ 0,58), usa REFUNDFEE2_<orderId> uma única vez.
+    const ref = !existing.hasPrimaryRef
+      ? `REFUNDFEE_${orderId}`
+      : !existing.hasSecondaryRef
+        ? `REFUNDFEE2_${orderId}`
+        : null;
+    if (!ref) {
+      console.warn(`[SellerRefund] Coberturas REFUNDFEE_ e REFUNDFEE2_ já utilizadas para pedido ${orderId}; não criando nova transferência.`);
+      return { ...none, alreadyDoneTotal };
+    }
+
     try {
       const res = await fetch(`${root.baseUrl}/transfers`, {
         method: 'POST',
@@ -163,29 +254,33 @@ async function coverFeeShortfall(params: {
           value: shortfall,
           walletId,
           externalReference: ref,
-          description: `AçaíFood: cobertura da tarifa Pix para estorno do pedido #${orderId.substring(0, 8)}`
+          description:
+            ref.startsWith('REFUNDFEE2_')
+              ? `AçaíFood: complemento de cobertura para estorno do pedido #${orderId.substring(0, 8)}`
+              : `AçaíFood: cobertura para estorno integral do pedido #${orderId.substring(0, 8)}`
         })
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data?.errors) {
-        console.warn('[SellerRefund] Falha ao cobrir tarifa do estorno:', describeAsaasError(data, res.status));
-        return none;
+        console.warn('[SellerRefund] Falha ao cobrir diferença do estorno:', describeAsaasError(data, res.status));
+        return { ...none, alreadyDoneTotal };
       }
       if (isTransferFailed(data?.status)) {
         const failReason = data?.failReason || `Transferência ${String(data?.status).toLowerCase()} no Asaas`;
-        return { covered: 0, feeAmount: shortfall, pending: false, transferId: null, cancelledByAsaas: true, failReason };
+        return { covered: 0, alreadyDoneTotal, feeAmount: shortfall, pending: false, transferId: null, cancelledByAsaas: true, failReason };
       }
       trackedTransferId = data?.id ? String(data.id) : null;
+      trackedAmount = shortfall;
       newlyCovered = shortfall;
       if (isTransferDone(data?.status)) {
         const bNow = await getBalance(sellerCtx);
         if (bNow !== null && bNow >= needFromSeller - 0.001) {
-          return { covered: newlyCovered, feeAmount: shortfall, pending: false, transferId: trackedTransferId };
+          return { covered: newlyCovered, alreadyDoneTotal, feeAmount: trackedAmount, pending: false, transferId: trackedTransferId };
         }
       }
     } catch (err) {
-      console.warn('[SellerRefund] Erro de rede ao cobrir tarifa do estorno:', err);
-      return none;
+      console.warn('[SellerRefund] Erro de rede ao cobrir diferença do estorno:', err);
+      return { ...none, alreadyDoneTotal };
     }
   }
 
@@ -206,7 +301,7 @@ async function coverFeeShortfall(params: {
         if (isTransferFailed(tr.transfer.status)) {
           const failReason = tr.transfer.failReason || `Transferência ${String(tr.transfer.status).toLowerCase()} no Asaas`;
           console.warn(`[SellerRefund] Cobertura ${trackedTransferId} falhou/cancelada no Asaas: ${failReason}`);
-          return { covered: 0, feeAmount: shortfall, pending: false, transferId: trackedTransferId, cancelledByAsaas: true, failReason };
+          return { covered: 0, alreadyDoneTotal, feeAmount: trackedAmount, pending: false, transferId: trackedTransferId, cancelledByAsaas: true, failReason };
         }
         if (isTransferDone(tr.transfer.status)) {
           transferConfirmedDone = true;
@@ -222,7 +317,8 @@ async function coverFeeShortfall(params: {
 
   return {
     covered: newlyCovered,
-    feeAmount: shortfall,
+    alreadyDoneTotal,
+    feeAmount: trackedAmount,
     pending: !arrived && !transferConfirmedDone,
     transferId: trackedTransferId
   };
@@ -254,8 +350,12 @@ export async function refundSellerSplitPayment(params: {
 
   const value = round2(Number(payObj?.value || order?.charged_amount || 0));
   const { splitRefunds, splitSum } = buildSplitRefunds(payObj);
-  const needFromSeller = round2(value - splitSum);
-  const feeCap = Number(order?.pricing_snapshot?.asaasPixFeeFixed ?? 0.99);
+  const feeCap = round2(Number(order?.pricing_snapshot?.asaasPixFeeFixed ?? 0.99));
+  // R85b: o Asaas exige saldo disponível >= valor bruto na subconta emissora antes de estornar Pix,
+  // mesmo com split efetivado. Quando PLATFORM arca com a cobertura, cobrimos até (tarifa Pix + split)
+  // e enviamos o refund sem splitRefunds para o split na Master compensar exatamente o complemento.
+  const needFromSeller = value;
+  const maxCoverTotal = round2(feeCap + splitSum);
 
   // Idempotência: se a cobrança já foi estornada (ou está em estorno) no Asaas, não cria REFUNDFEE_ nem estorna novamente
   const payStatus = String(payObj?.status || '').toUpperCase();
@@ -274,19 +374,21 @@ export async function refundSellerSplitPayment(params: {
   }
 
   let feeCovered = 0;
+  let alreadyDoneTotal = 0;
   let feePending = false;
   let feeTransferId: string | null = null;
   let feeAmount = feeCap;
   const feePayer = await getRefundFeePayer();
+
   if (!skipFeeCover && feePayer === 'PLATFORM' && orderId && issuerPartnerId && value > 0) {
-    const cov = await coverFeeShortfall({ orderId, sellerCtx, issuerPartnerId, needFromSeller, feeCap });
+    const cov = await coverFeeShortfall({ orderId, sellerCtx, issuerPartnerId, needFromSeller, maxCoverTotal });
     if (cov.cancelledByAsaas) {
       return {
         ok: false,
         httpStatus: 409,
         data: { refundFeeCancelledByAsaas: true, transferId: cov.transferId, failReason: cov.failReason || null },
         error:
-          `A cobertura da tarifa Pix (R$ ${(cov.feeAmount || feeCap).toFixed(2)}) pela Conta Master foi cancelada pelo Asaas (${cov.failReason || 'cancelada na aprovação'}). Tente novamente ou ajuste a cobertura de tarifa no Admin.`,
+          `A cobertura para estorno (R$ ${(cov.feeAmount || feeCap).toFixed(2)}) pela Conta Master foi cancelada pelo Asaas (${cov.failReason || 'cancelada na aprovação'}). Tente novamente ou ajuste a cobertura de tarifa no Admin.`,
         refundedValue: value,
         splitRefunded: splitSum,
         feeCovered: 0,
@@ -295,17 +397,25 @@ export async function refundSellerSplitPayment(params: {
       };
     }
     feeCovered = cov.covered;
+    alreadyDoneTotal = cov.alreadyDoneTotal;
     feePending = cov.pending;
     feeTransferId = cov.transferId;
     if (cov.feeAmount > 0) feeAmount = cov.feeAmount;
+  } else if (skipFeeCover && orderId) {
+    // Consulta quanto a Conta Master já transferiu como cobertura (REFUNDFEE_ + REFUNDFEE2_) para decidir splitRefunds
+    const root = await getRootCtx();
+    if (root) {
+      const existing = await findRefundFeeTransfers(root, orderId);
+      if (existing.ok) alreadyDoneTotal = existing.doneTotal;
+    }
   }
 
-  // R85: transferência REFUNDFEE_ pendente de aprovação manual na Conta Master.
+  // R85/R85b: transferência pendente de aprovação manual na Conta Master.
   // NÃO cancela no Asaas e NÃO chama POST /refund com saldo insuficiente.
   // O estorno será concluído automaticamente assim que o webhook TRANSFER_DONE chegar.
   if (feePending && feeTransferId) {
     const pendingMsg =
-      `Transferência da tarifa Pix (R$ ${feeAmount.toFixed(2)}) enviada para aprovação manual no Asaas. Assim que for aprovada na Conta Master, o estorno de R$ ${value.toFixed(2)} será concluído automaticamente.`;
+      `Transferência de cobertura para estorno (R$ ${feeAmount.toFixed(2)}) enviada para aprovação manual no Asaas. Assim que for aprovada na Conta Master, o estorno de R$ ${value.toFixed(2)} será concluído automaticamente.`;
     return {
       ok: false,
       awaitingFeeAuthorization: true,
@@ -321,12 +431,18 @@ export async function refundSellerSplitPayment(params: {
     };
   }
 
+  const totalMasterCovered = round2(alreadyDoneTotal + feeCovered);
+  // Se a Conta Master já transferiu o complemento do split (acima da tarifa Pix), envia { description, value }
+  // SEM splitRefunds para que o split permaneça na Master compensando o valor enviado (saldo final da loja = R$ 0,00).
+  const masterCoveredSplit = splitSum > 0 && totalMasterCovered > feeCap + 0.01;
+
   const body: any = { description };
-  if (splitRefunds.length > 0 && value > 0) {
+  if (value > 0) {
     body.value = value;
-    body.splitRefunds = splitRefunds;
+    if (splitRefunds.length > 0 && !masterCoveredSplit) {
+      body.splitRefunds = splitRefunds;
+    }
   }
-  // Sem split efetivado: estorno integral sem "value" (comportamento anterior)
 
   const res = await fetch(`${sellerCtx.baseUrl}/payments/${encodeURIComponent(paymentId)}/refund`, {
     method: 'POST',
@@ -342,7 +458,7 @@ export async function refundSellerSplitPayment(params: {
     data,
     error: ok ? undefined : describeAsaasError(data, res.status),
     refundedValue: value,
-    splitRefunded: splitSum,
+    splitRefunded: masterCoveredSplit ? 0 : splitSum,
     feeCovered,
     feePending: false,
     feeTransferId
@@ -392,13 +508,13 @@ export async function completeSellerRefundAfterFeeTransfer(params: {
       if (tr.ok && tr.transfer) realTransfer = tr.transfer;
     }
     if (!realTransfer) {
-      const found = await findTransferByExternalRef(root.baseUrl, root.apiKey, ref);
-      if (found.ok && found.transfer) realTransfer = found.transfer;
+      const found = await findRefundFeeTransfers(root, orderId);
+      if (found.ok && found.latestTransfer) realTransfer = found.latestTransfer;
     }
   }
 
-  // Confere externalReference se presente na transferência consultada
-  if (realTransfer?.externalReference && String(realTransfer.externalReference) !== ref) {
+  // Confere externalReference (REFUNDFEE_<orderId> ou REFUNDFEE2_<orderId>) se presente na transferência consultada
+  if (realTransfer?.externalReference && extractRefundFeeOrderId(realTransfer.externalReference) !== orderId) {
     return { processed: false, outcome: 'LOCKED_OR_NOT_ELIGIBLE' };
   }
 
@@ -513,7 +629,7 @@ export async function completeSellerRefundAfterFeeTransfer(params: {
     const sellerCtx: AsaasCtx = { apiKey: orderCtx.apiKey, baseUrl: orderCtx.baseUrl };
     const cancelReasonText = order.cancellation_reason || 'Estorno concluído automaticamente após aprovação da tarifa Pix no Asaas';
 
-    // Pequena espera para o crédito interno refletir no saldo da subconta (até 3 × 1,5s)
+    // Pequena espera para o crédito interno refletir no saldo bruto exigido na subconta (até 3 × 1,5s)
     const payRes = await fetch(`${sellerCtx.baseUrl}/payments/${encodeURIComponent(paymentId)}`, {
       headers: { access_token: sellerCtx.apiKey, 'Content-Type': 'application/json' },
       cache: 'no-store'
@@ -521,11 +637,9 @@ export async function completeSellerRefundAfterFeeTransfer(params: {
     const payObj = payRes.ok ? await payRes.json().catch(() => null) : null;
     if (payObj) {
       const value = round2(Number(payObj?.value || order?.charged_amount || 0));
-      const { splitSum } = buildSplitRefunds(payObj);
-      const needFromSeller = round2(value - splitSum);
       for (let i = 0; i < 3; i++) {
         const b = await getBalance(sellerCtx);
-        if (b !== null && b >= needFromSeller - 0.001) break;
+        if (b !== null && b >= value - 0.001) break;
         await sleep(1500);
       }
     }
@@ -546,6 +660,12 @@ export async function completeSellerRefundAfterFeeTransfer(params: {
         .eq('id', orderId)
         .eq('asaas_refund_status', 'REFUND_IN_PROGRESS');
       lockReleased = true;
+
+      // R85b: fecha o alerta anterior de autorização pendente (a transferência já virou DONE)
+      await resolveRefundFeeAlertLogs(
+        orderId,
+        `Transferência ${transferId || realTransfer?.id || ref} aprovada (DONE), mas o estorno falhou: ${r.error || 'erro desconhecido'}.`
+      );
 
       try {
         await supabase.from('incident_logs').insert({

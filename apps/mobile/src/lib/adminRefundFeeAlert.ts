@@ -276,7 +276,7 @@ export async function remindAndReconcilePendingRefundFees(params?: {
 
   const { data: pendingOrders } = await supabase
     .from('orders')
-    .select('id, order_number, status, asaas_refund_status, buyer_id, seller_storefront_id, pricing_snapshot, asaas_fee_amount, updated_at, created_at')
+    .select('id, order_number, status, asaas_refund_status, buyer_id, seller_storefront_id, pricing_snapshot, asaas_fee_amount, created_at')
     .eq('asaas_refund_status', 'AWAITING_FEE_AUTHORIZATION')
     .not('status', 'in', '(REFUNDED,RECEIVED,COMPLETED)')
     .limit(50);
@@ -289,23 +289,29 @@ export async function remindAndReconcilePendingRefundFees(params?: {
   let reconciled = 0;
 
   for (const order of list) {
-    const ref = `REFUNDFEE_${order.id}`;
+    const ref1 = `REFUNDFEE_${order.id}`;
+    const ref2 = `REFUNDFEE2_${order.id}`;
     let transferId: string | null = null;
     let feeAmount: number | null = null;
 
     if (root) {
-      const lookup = await findTransferByExternalRef(root.baseUrl, root.apiKey, ref);
-      if (lookup.ok && lookup.transfer) {
-        transferId = lookup.transfer.id ? String(lookup.transfer.id) : null;
-        if (Number.isFinite(Number(lookup.transfer.value))) {
-          feeAmount = Number(lookup.transfer.value);
+      const [l1, l2] = await Promise.all([
+        findTransferByExternalRef(root.baseUrl, root.apiKey, ref1),
+        findTransferByExternalRef(root.baseUrl, root.apiKey, ref2)
+      ]);
+      // Prioriza complemento REFUNDFEE2_ se existir; senão REFUNDFEE_
+      const active = (l2.ok && l2.transfer) ? l2.transfer : (l1.ok && l1.transfer ? l1.transfer : null);
+      if (active) {
+        transferId = active.id ? String(active.id) : null;
+        if (Number.isFinite(Number(active.value))) {
+          feeAmount = Number(active.value);
         }
-        if (isTransferDone(lookup.transfer.status) && params?.onTransferFinalized) {
+        if (isTransferDone(active.status) && params?.onTransferFinalized) {
           await params.onTransferFinalized({ orderId: order.id, transferId, event: 'TRANSFER_DONE' });
           reconciled++;
           continue;
         }
-        if (isTransferFailed(lookup.transfer.status) && params?.onTransferFinalized) {
+        if (isTransferFailed(active.status) && params?.onTransferFinalized) {
           await params.onTransferFinalized({ orderId: order.id, transferId, event: 'TRANSFER_CANCELLED' });
           reconciled++;
           continue;
@@ -313,7 +319,7 @@ export async function remindAndReconcilePendingRefundFees(params?: {
       }
     }
 
-    // Descobre desde quando está aguardando (prioriza incident_logs inicial, fallback updated_at)
+    // Descobre desde quando está aguardando (prioriza incident_logs inicial, fallback created_at)
     const { data: initLog } = await supabase
       .from('incident_logs')
       .select('created_at, metadata')
@@ -330,7 +336,7 @@ export async function remindAndReconcilePendingRefundFees(params?: {
       feeAmount = Number(initLog.metadata.feeAmount);
     }
 
-    const sinceIso = initLog?.created_at || order.updated_at || order.created_at;
+    const sinceIso = initLog?.created_at || order.created_at;
     const ageMs = sinceIso ? Date.now() - new Date(sinceIso).getTime() : 0;
     if (ageMs >= minAgeMs) {
       const r = await notifyAdminRefundFeeAuthorization({

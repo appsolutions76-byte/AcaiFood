@@ -21,10 +21,10 @@ export async function GET(request: Request) {
     const supabase = getSupabaseAdmin();
     const { data: orders, error } = await supabase
       .from('orders')
-      .select('id, order_number, status, asaas_refund_status, buyer_id, seller_storefront_id, charged_amount, total_amount, pricing_snapshot, asaas_fee_amount, cancellation_reason, updated_at, created_at')
+      .select('id, order_number, status, asaas_refund_status, buyer_id, seller_storefront_id, charged_amount, total_amount, pricing_snapshot, asaas_fee_amount, cancellation_reason, created_at')
       .eq('asaas_refund_status', 'AWAITING_FEE_AUTHORIZATION')
       .not('status', 'in', '(REFUNDED,RECEIVED,COMPLETED)')
-      .order('updated_at', { ascending: false })
+      .order('created_at', { ascending: false })
       .limit(50);
 
     if (error) {
@@ -95,7 +95,7 @@ export async function GET(request: Request) {
         chargedAmount: Number(o.charged_amount ?? o.total_amount ?? 0),
         feeAmount: Number(meta.feeAmount ?? o.pricing_snapshot?.asaasPixFeeFixed ?? o.asaas_fee_amount ?? 0.99),
         transferId: meta.transferId ? String(meta.transferId) : null,
-        since: log?.created_at || o.updated_at || o.created_at,
+        since: log?.created_at || o.created_at,
         reason: o.cancellation_reason || null
       };
     });
