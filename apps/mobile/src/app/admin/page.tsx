@@ -22,6 +22,7 @@ import { AppSolutionsBrandCard } from "@/components/AppSolutionsBrandCard";
 
 import { AdminMfaGuard } from "@/components/admin/AdminMfaGuard";
 import { AdminStuckOrdersAlert } from "@/components/admin/AdminStuckOrdersAlert";
+import { AdminPendingRefundFeeAlert } from "@/components/admin/AdminPendingRefundFeeAlert";
 import { AdminSystemControlCard } from "@/components/admin/AdminSystemControlCard";
 import { RefundInfo } from "@/components/RefundInfo";
 import { getOrderShortCode, matchesOrderCodeQuery } from "@/lib/orderCode";
@@ -1555,6 +1556,7 @@ function AdminDashboardContent() {
         if (orderStatusFilter === 'bloqueado_pin' && !((o as any).status === 'PIN_LOCKED' || (o as any).status === 'bloqueado_pin')) return false;
         if (orderStatusFilter === 'cancelados' && o.status !== 'cancelado') return false;
         if (orderStatusFilter === 'estornados' && !(o.status === 'cancelado' && (Number((o as any).refundValue || 0) > 0 || !!(o as any).refundReceiptUrl))) return false;
+        if (orderStatusFilter === 'aguardando_tarifa_estorno' && String((o as any).asaasRefundStatus || '').toUpperCase() !== 'AWAITING_FEE_AUTHORIZATION') return false;
         if (orderStatusFilter === 'estorno_falhou' && String((o as any).asaasRefundStatus || '').toUpperCase() !== 'REFUND_FAILED') return false;
       }
 
@@ -2248,10 +2250,19 @@ function AdminDashboardContent() {
         {/* R50: navegação em 7 grupos com subabas (antes eram 13 abas soltas) */}
         {(() => {
           const activeAdsCount = adsList.filter(a => a.isActive !== false && (a as any).active !== false).length;
+          const pendingRefundFeeCount = (orders || []).filter(
+            (o: any) =>
+              String(o?.asaasRefundStatus || '').toUpperCase() === 'AWAITING_FEE_AUTHORIZATION' &&
+              !['cancelado', 'entregue', 'arquivado'].includes(String(o?.status || ''))
+          ).length;
           type NavTab = typeof activeTab;
           const groups: Array<{ id: string; label: string; badge?: number; badgeClass?: string; onEnter?: () => void; tabs: Array<[NavTab, string]> }> = [
             { id: 'inicio', label: '📊 Visão Geral', tabs: [['dashboard', '📊 Resumo'], ['estrutura', '🧭 Estrutura AçaíFood'], ['mapa', '🗺️ Mapa ao vivo']] },
-            { id: 'pedidos', label: '🛒 Pedidos', tabs: [['pedidos', '🛒 Histórico de pedidos'], ['ocorrencias', '📋 Ocorrências']] },
+            {
+              id: 'pedidos', label: '🛒 Pedidos',
+              badge: pendingRefundFeeCount, badgeClass: 'bg-indigo-600 text-white',
+              tabs: [['pedidos', '🛒 Histórico de pedidos'], ['ocorrencias', '📋 Ocorrências']]
+            },
             { id: 'parceiros', label: '👥 Parceiros', tabs: [['funil_parceiros', '🚦 Funil de Cadastro & WhatsApp'], ['usuarios', '👥 Usuários'], ['afiliados', '🤝 Parceiros Afiliados'], ['socios', '💎 Sócios Investidores'], ['ativacoes', `🛡️ Ativações (${subsidizedPartnersCount}/${activationConfig.freeQuota})`], ['subcontas', '🏦 Subcontas Asaas e contas vinculadas']] },
             {
               id: 'financeiro', label: '💰 Financeiro',
@@ -2420,6 +2431,23 @@ function AdminDashboardContent() {
         <RootBalanceBanner onOpen={() => setActiveTab('conta')} />
         {/* R69: pedidos pagos sem aceite e corridas sem motoboy + avisos push do admin */}
         <AdminStuckOrdersAlert />
+        {/* R85: alerta e contador de estornos aguardando autorização manual da tarifa REFUNDFEE_ no Asaas */}
+        <AdminPendingRefundFeeAlert
+          pendingCountHint={(orders || []).filter(
+            (o: any) =>
+              String(o?.asaasRefundStatus || '').toUpperCase() === 'AWAITING_FEE_AUTHORIZATION' &&
+              !['cancelado', 'entregue', 'arquivado'].includes(String(o?.status || ''))
+          ).length}
+          onFilterOrders={() => {
+            setActiveTab('pedidos');
+            setOrderStatusFilter('aguardando_tarifa_estorno');
+          }}
+          onInspectOrder={(orderId) => {
+            const found = (orders || []).find((o: any) => o.id === orderId);
+            setActiveTab('pedidos');
+            if (found) setSelectedAuditOrder(found);
+          }}
+        />
         
         {activeTab === 'dashboard' && (
           <div className="space-y-6 animate-in fade-in zoom-in-95 duration-300 font-medium">
@@ -2732,6 +2760,7 @@ function AdminDashboardContent() {
                     <option value="concluidos">✅ Concluídos (Entregues)</option>
                     <option value="cancelados">❌ Cancelados</option>
                     <option value="estornados">↩️ Estornados</option>
+                    <option value="aguardando_tarifa_estorno">⏳ Estorno aguardando aprovação (Asaas)</option>
                     <option value="estorno_falhou">⚠️ Estorno não concluído</option>
                   </select>
                 </div>

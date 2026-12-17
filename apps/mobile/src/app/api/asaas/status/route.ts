@@ -2,12 +2,15 @@ import { NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
 import { authorizeRequest, unauthorizedResponse } from '@/lib/apiAuth';
 import { getOrderPaymentCtx, getRootCtx } from '@/lib/paymentAccount';
-import { refundSellerSplitPayment } from '@/lib/sellerRefund';
+import { refundSellerSplitPayment, completeSellerRefundAfterFeeTransfer } from '@/lib/sellerRefund';
+import { notifyAdminRefundFeeAuthorization } from '@/lib/adminRefundFeeAlert';
+import { getTransferById } from '@/lib/asaasTransferLookup';
 import { syncOrderRefund } from '@/lib/refundRecord';
 import { reconcileWithdrawal } from '@/lib/withdrawalApproval';
 import { reconcileSettlement } from '@/lib/orderSettlements';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ASAAS_PAY_ID_RE = /^[a-zA-Z0-9_-]{6,80}$/;
@@ -281,13 +284,45 @@ export async function POST(request: Request) {
     const payment = body.payment || (event?.startsWith('PAYMENT_') ? body : null);
     const transfer = body.transfer || (event?.startsWith('TRANSFER_') ? body : null);
 
-    // 1. Transferências (TRANSFER_*): o evento só avisa; o estado real é conferido na API do Asaas.
-    //    Nunca envia Pix nem transferência a partir daqui.
+    // 1. Transferências (TRANSFER_*): o evento só avisa; o estado real é sempre conferido na API do Asaas.
+    //    Nunca cria nova transferência nem envia Pix a partir daqui.
+    //    Para REFUNDFEE_<orderId> (R85), conclui automaticamente o estorno pendente ao confirmar TRANSFER_DONE
+    //    ou libera o pedido para nova tentativa (REFUND_FAILED) em TRANSFER_CANCELLED/FAILED.
     if (transfer || String(event || '').startsWith('TRANSFER_')) {
       const supabase = getSupabaseAdmin();
       const transferId = String(transfer?.id || body.id || '');
-      const externalRef = String(transfer?.externalReference || '');
+      let externalRef = String(transfer?.externalReference || '');
       try {
+        // Caso o payload do webhook omita externalReference, consulta a transferência na Conta Master
+        if (!externalRef && transferId) {
+          const root = await getRootCtx();
+          if (root) {
+            const trLookup = await getTransferById(root.baseUrl, root.apiKey, transferId);
+            if (trLookup.ok && trLookup.transfer?.externalReference) {
+              externalRef = String(trLookup.transfer.externalReference);
+            }
+          }
+        }
+
+        // R85: Cobertura de tarifa Pix de estorno (REFUNDFEE_<orderId>)
+        if (externalRef.startsWith('REFUNDFEE_')) {
+          const refundOrderId = externalRef.slice('REFUNDFEE_'.length);
+          if (UUID_RE.test(refundOrderId)) {
+            const result = await completeSellerRefundAfterFeeTransfer({
+              orderId: refundOrderId,
+              transferId: transferId || null,
+              event: String(event || '')
+            });
+            return NextResponse.json({
+              success: true,
+              processed: result.processed,
+              kind: 'refund_fee',
+              event,
+              outcome: result.outcome
+            });
+          }
+        }
+
         let withdrawalId: string | null = null;
         if (externalRef.startsWith('WD_') && UUID_RE.test(externalRef.slice(3))) {
           withdrawalId = externalRef.slice(3);
@@ -392,7 +427,11 @@ export async function POST(request: Request) {
               created_at: new Date().toISOString()
             });
 
-            const { data: cancelledOrder } = await supabase.from('orders').select('id, pricing_snapshot, charged_amount').eq('id', currentOrder?.id || '').maybeSingle();
+            const { data: cancelledOrder } = await supabase
+              .from('orders')
+              .select('id, order_number, buyer_id, seller_storefront_id, pricing_snapshot, charged_amount, asaas_fee_amount')
+              .eq('id', currentOrder?.id || '')
+              .maybeSingle();
             const refundCtx = cancelledOrder ? await getOrderPaymentCtx(cancelledOrder) : await getRootCtx();
             const apiKey = refundCtx?.apiKey || '';
             if (apiKey) {
@@ -402,7 +441,7 @@ export async function POST(request: Request) {
               const sellerIssuer = (refundCtx as any)?.model === 'SELLER_SPLIT' ? (refundCtx as any)?.issuerPartnerId : null;
               let autoRefundStatus = 'REFUND_FAILED';
               if (sellerIssuer && cancelledOrder) {
-                // R23: mesma lógica do estorno manual (splitRefunds + cobertura da tarifa)
+                // R23/R85: mesma lógica do estorno manual (splitRefunds + cobertura da tarifa sem auto-cancel)
                 const r = await refundSellerSplitPayment({
                   order: cancelledOrder,
                   paymentId,
@@ -410,9 +449,25 @@ export async function POST(request: Request) {
                   issuerPartnerId: sellerIssuer,
                   description: autoDesc
                 });
-                autoRefundData = r.ok ? (r.data || {}) : { status: 'REFUND_FAILED', error: r.error };
-                autoRefundStatus = r.ok ? (autoRefundData?.status || 'REFUND_REQUESTED') : 'REFUND_FAILED';
-                if (!r.ok) console.error('[Webhook Asaas] Auto-estorno falhou:', r.error);
+                if (r.awaitingFeeAuthorization) {
+                  autoRefundData = r.data || { status: 'AWAITING_FEE_AUTHORIZATION' };
+                  autoRefundStatus = 'AWAITING_FEE_AUTHORIZATION';
+                  await supabase
+                    .from('orders')
+                    .update({ asaas_refund_status: 'AWAITING_FEE_AUTHORIZATION' })
+                    .eq('id', cancelledOrder.id);
+                  try {
+                    await notifyAdminRefundFeeAuthorization({
+                      order: cancelledOrder,
+                      feeTransferId: r.feeTransferId || null,
+                      feeAmount: r.feeAmount ?? null
+                    });
+                  } catch (_notifyErr) {}
+                } else {
+                  autoRefundData = r.ok ? (r.data || {}) : { status: 'REFUND_FAILED', error: r.error };
+                  autoRefundStatus = r.ok ? (autoRefundData?.status || 'REFUND_REQUESTED') : 'REFUND_FAILED';
+                  if (!r.ok) console.error('[Webhook Asaas] Auto-estorno falhou:', r.error);
+                }
               } else {
                 const autoRefundRes = await fetch(`${asaasUrl}/payments/${paymentId}/refund`, {
                   method: 'POST',

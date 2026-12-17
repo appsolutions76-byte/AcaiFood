@@ -3,6 +3,8 @@ import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
 import { isAuthorizedRequest, authorizeRequest, unauthorizedResponse } from '@/lib/apiAuth';
 import { settleOrderPayouts, syncAndProcessPendingSettlements, isSettlementsEnabled, expireStaleSellerCharges } from '@/lib/orderSettlements';
 import { reconcilePartnerWithdrawals } from '@/lib/partnerBalance';
+import { remindAndReconcilePendingRefundFees } from '@/lib/adminRefundFeeAlert';
+import { completeSellerRefundAfterFeeTransfer } from '@/lib/sellerRefund';
 
 export const dynamic = 'force-dynamic';
 
@@ -95,7 +97,24 @@ async function handleProcessSettlements(request: Request) {
       console.warn('[Settlement Process] Aviso ao reconciliar saques:', recErr);
     }
 
-    return NextResponse.json({ success: true, processed: syncRes.processed, results: syncRes.results });
+    // R85: reconcilia estornos em AWAITING_FEE_AUTHORIZATION (caso webhook tenha falhado)
+    // e envia lembrete ao admin se a tarifa continuar pendente há mais de 3 horas (máx. 1 a cada 6h)
+    let refundFeeReminderRes: { checked: number; reminded: number; reconciled: number } | null = null;
+    try {
+      refundFeeReminderRes = await remindAndReconcilePendingRefundFees({
+        minAgeHours: 3,
+        onTransferFinalized: completeSellerRefundAfterFeeTransfer
+      });
+    } catch (rfErr) {
+      console.warn('[Settlement Process] Aviso ao checar estornos aguardando tarifa:', rfErr);
+    }
+
+    return NextResponse.json({
+      success: true,
+      processed: syncRes.processed,
+      results: syncRes.results,
+      refundFeeReminders: refundFeeReminderRes
+    });
   } catch (error: any) {
     console.error('[Settlement Process] Erro fatal:', error);
     return NextResponse.json({ error: error?.message || 'Erro interno' }, { status: 500 });

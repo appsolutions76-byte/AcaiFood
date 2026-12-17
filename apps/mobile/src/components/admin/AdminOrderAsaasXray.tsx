@@ -203,6 +203,7 @@ const ASAAS_STATUS_LABEL: Record<string, { label: string; cls: string }> = {
   REFUNDED: { label: 'ESTORNADO (REFUNDED)', cls: 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300' },
   REFUND_REQUESTED: { label: 'ESTORNO SOLICITADO', cls: 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300' },
   REFUND_IN_PROGRESS: { label: 'ESTORNO EM ANDAMENTO', cls: 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300' },
+  AWAITING_FEE_AUTHORIZATION: { label: 'AGUARDANDO APROVAÇÃO DA TARIFA', cls: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300' },
   DELETED: { label: 'COBRANÇA REMOVIDA', cls: 'bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300' }
 };
 
@@ -364,9 +365,15 @@ export function AdminOrderAsaasXray({
             <div className="p-2.5 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 space-y-1">
               <span className="text-[10px] uppercase font-bold text-zinc-500 block">2. Cancelamento / Estorno</span>
               {data.verdict.hasCancellationOrRefundRequest ? (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-purple-100 text-purple-800 dark:bg-purple-950/60 dark:text-purple-300">
-                  <RotateCcw size={11} /> Registrado ({data.order.asaasRefundStatus || 'CANCELADO'})
-                </span>
+                String(data.order.asaasRefundStatus || '').toUpperCase() === 'AWAITING_FEE_AUTHORIZATION' ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300">
+                    <RotateCcw size={11} /> Aguardando aprovação da tarifa (Asaas)
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-purple-100 text-purple-800 dark:bg-purple-950/60 dark:text-purple-300">
+                    <RotateCcw size={11} /> Registrado ({data.order.asaasRefundStatus || 'CANCELADO'})
+                  </span>
+                )
               ) : (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
                   Não solicitado

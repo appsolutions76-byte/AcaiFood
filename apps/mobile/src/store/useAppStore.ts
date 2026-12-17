@@ -3447,7 +3447,11 @@ export const useAppStore = create<AppState>()(
                   })
                 });
                 const data = await res.json().catch(() => ({}));
-                if (data.success) {
+                if (data.awaitingFeeAuthorization || data.pending) {
+                  console.log("⏳ Estorno aguardando aprovação da tarifa no Asaas:", data);
+                  alert(`⏳ Estorno em andamento.\n${data.message || 'Aguardando aprovação manual da tarifa Pix no Asaas. Assim que aprovado, o estorno será concluído automaticamente.'}`);
+                  await get().fetchOrders(currentUser.id, true);
+                } else if (data.success) {
                   console.log("✅ Estorno Asaas efetuado com sucesso:", data);
                   alert(`❌ Pedido cancelado.\n${data.message || 'Estorno solicitado ao Asaas.'}`);
                   await get().fetchOrders(currentUser.id, true);

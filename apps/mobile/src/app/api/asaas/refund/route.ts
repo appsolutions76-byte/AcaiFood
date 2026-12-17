@@ -3,6 +3,7 @@ import { authorizeRequest, unauthorizedResponse } from '@/lib/apiAuth';
 import { getAsaasApiKey, getAsaasBaseUrl } from '@/lib/asaasConfig';
 import { getOrderPaymentCtx } from '@/lib/paymentAccount';
 import { refundSellerSplitPayment } from '@/lib/sellerRefund';
+import { notifyAdminRefundFeeAuthorization } from '@/lib/adminRefundFeeAlert';
 import { syncOrderRefund } from '@/lib/refundRecord';
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
 import { logAdminAction } from '@/lib/adminAudit';
@@ -17,6 +18,7 @@ const ASAAS_PAY_ID_RE = /^[a-zA-Z0-9_-]{6,80}$/;
 export async function POST(request: Request) {
   let refundLockOrderId: string | null = null;
   let refundLockCleared = false;
+  let refundLockRestoreStatus: string = 'REFUND_FAILED';
   try {
     const auth = await authorizeRequest(request, ['admin', 'loja', 'cliente', 'fornecedor', 'motorista']);
     if (!auth.authorized) {
@@ -245,17 +247,33 @@ export async function POST(request: Request) {
 
         // CASO A: Cobrança Paga / Recebida -> Executar Estorno Pix
         if (['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH', 'DUNNING_RECEIVED'].includes(asaasChargeStatus)) {
-          // R78 (AL-10): trava atômica anti-concorrência para impedir dois estornos simultâneos (e duplo REFUNDFEE_)
+          // Idempotência: se o pedido já consta como estornado no banco, não dispara novo estorno
+          if (
+            targetOrder?.id &&
+            (String(targetOrder.status || '').toUpperCase() === 'REFUNDED' ||
+              String(targetOrder.asaas_refund_status || '').toUpperCase() === 'REFUNDED')
+          ) {
+            return NextResponse.json({
+              success: true,
+              alreadyRefunded: true,
+              status: 'REFUNDED',
+              message: 'Este pedido já foi estornado anteriormente.'
+            });
+          }
+
+          // R78/R85: trava atômica anti-concorrência para impedir dois estornos simultâneos (e duplo REFUNDFEE_)
           if (targetOrder?.id) {
+            const prevRefundStatus = String(targetOrder.asaas_refund_status || '').toUpperCase();
+            refundLockRestoreStatus = prevRefundStatus === 'AWAITING_FEE_AUTHORIZATION' ? 'AWAITING_FEE_AUTHORIZATION' : 'REFUND_FAILED';
             const { data: lockRow } = await supabase
               .from('orders')
               .update({ asaas_refund_status: 'REFUND_IN_PROGRESS' })
               .eq('id', targetOrder.id)
-              .or('asaas_refund_status.is.null,asaas_refund_status.neq.REFUND_IN_PROGRESS')
+              .or('asaas_refund_status.is.null,and(asaas_refund_status.neq.REFUND_IN_PROGRESS,asaas_refund_status.neq.REFUNDED)')
               .select('id');
             if (!lockRow || lockRow.length === 0) {
               return NextResponse.json(
-                { success: false, error: 'Já existe um estorno em andamento para este pedido. Aguarde alguns segundos e verifique novamente.' },
+                { success: false, error: 'Já existe um estorno em andamento ou concluído para este pedido. Aguarde alguns segundos e verifique novamente.' },
                 { status: 409 }
               );
             }
@@ -311,11 +329,12 @@ export async function POST(request: Request) {
           }
 
           let refundOk = false;
+          let refundAlreadyDone = false;
           let refundData: any = {};
           let sellerErrMsg: string | null = null;
           if (integralSellerRefund && sellerIssuerId) {
-            // R23: devolve a comissão a partir da conta raiz (splitRefunds) e cobre a tarifa Pix,
-            // senão o Asaas responde "Saldo insuficiente" na subconta da loja
+            // R23/R85: devolve a comissão a partir da conta raiz (splitRefunds) e cobre a tarifa Pix,
+            // mantendo a transferência REFUNDFEE_ pendente até aprovação manual (sem auto-cancel por tempo).
             const r = await refundSellerSplitPayment({
               order: targetOrder,
               paymentId: asaasPaymentId,
@@ -323,11 +342,79 @@ export async function POST(request: Request) {
               issuerPartnerId: sellerIssuerId,
               description: cancelReasonText
             });
+
+            if (r.awaitingFeeAuthorization) {
+              if (targetOrder?.id) {
+                try {
+                  await supabase
+                    .from('orders')
+                    .update({
+                      asaas_refund_status: 'AWAITING_FEE_AUTHORIZATION',
+                      cancellation_reason: cancelReasonText,
+                      cancelled_by: actorId
+                    })
+                    .eq('id', targetOrder.id);
+                  refundLockCleared = true;
+                } catch (updErr) {
+                  console.warn('[Asaas Refund] Aviso ao marcar AWAITING_FEE_AUTHORIZATION:', updErr);
+                }
+
+                // R85: notifica imediatamente o admin (Web Push + alerta persistente no painel), com deduplicação por transferId
+                try {
+                  await notifyAdminRefundFeeAuthorization({
+                    order: targetOrder,
+                    feeTransferId: r.feeTransferId || null,
+                    feeAmount: r.feeAmount ?? null
+                  });
+                } catch (notifyErr) {
+                  console.warn('[Asaas Refund] Aviso ao notificar admin sobre REFUNDFEE_ pendente:', notifyErr);
+                }
+              }
+
+              if (isAdmin && auth.source !== 'cron_secret' && auth.source !== 'internal_secret') {
+                await logAdminAction({
+                  actorId: callerId || null,
+                  action: 'REFUND_AWAITING_FEE_AUTHORIZATION',
+                  targetType: targetOrder?.id ? 'ORDER' : 'PAYMENT',
+                  targetId: String(targetOrder?.id || asaasPaymentId || ''),
+                  beforeState: { status: targetOrder?.status || null, asaas_refund_status: targetOrder?.asaas_refund_status || null },
+                  afterState: {
+                    asaas_refund_status: 'AWAITING_FEE_AUTHORIZATION',
+                    fee_transfer_id: r.feeTransferId || null,
+                    fee_amount: r.feeAmount ?? null,
+                    reason: cancelReasonText
+                  },
+                  request
+                });
+              }
+
+              console.log(
+                `[Asaas Refund] SELLER_SPLIT pedido ${targetOrder?.id}: aguardando aprovação manual da tarifa Pix (transferId=${r.feeTransferId || 'N/A'})`
+              );
+
+              return NextResponse.json(
+                {
+                  success: true,
+                  pending: true,
+                  awaitingFeeAuthorization: true,
+                  status: 'AWAITING_FEE_AUTHORIZATION',
+                  feeTransferId: r.feeTransferId || null,
+                  feeAmount: r.feeAmount ?? null,
+                  paymentId: asaasPaymentId,
+                  message:
+                    r.message ||
+                    'Transferência da tarifa Pix enviada para aprovação manual no Asaas. Assim que for aprovada na Conta Master, o estorno será concluído automaticamente.'
+                },
+                { status: 202 }
+              );
+            }
+
             refundOk = r.ok;
+            refundAlreadyDone = Boolean(r.alreadyRefunded);
             refundData = r.data || {};
             sellerErrMsg = r.ok ? null : (r.error || null);
             if (r.ok) refundValue = r.refundedValue;
-            console.log(`[Asaas Refund] SELLER_SPLIT pedido ${targetOrder?.id}: ok=${r.ok} comissão devolvida=${r.splitRefunded} tarifa coberta=${r.feeCovered}${r.error ? ' erro=' + r.error : ''}`);
+            console.log(`[Asaas Refund] SELLER_SPLIT pedido ${targetOrder?.id}: ok=${r.ok} alreadyRefunded=${refundAlreadyDone} comissão devolvida=${r.splitRefunded} tarifa coberta=${r.feeCovered}${r.error ? ' erro=' + r.error : ''}`);
           } else {
             const refundRes = await fetch(`${ASAAS_URL}/payments/${encodedPayId}/refund`, {
               method: 'POST',
@@ -345,21 +432,25 @@ export async function POST(request: Request) {
             // A resposta do POST /refund é a cobrança (id pay_..., status da cobrança), não o estorno.
             // O código Pix e o comprovante do estorno são gravados por syncOrderRefund logo abaixo.
             refundId = null;
-            refundStatus = 'REFUND_REQUESTED';
-            refundMessage = `Estorno de R$ ${refundValue.toFixed(2)} solicitado ao Asaas via Pix.`;
+            refundStatus = refundAlreadyDone ? 'REFUNDED' : 'REFUND_REQUESTED';
+            refundMessage = refundAlreadyDone
+              ? 'A cobrança Pix já constava como estornada no Asaas.'
+              : `Estorno de R$ ${refundValue.toFixed(2)} solicitado ao Asaas via Pix.`;
 
-            // Registrar no histórico de estornos
-            try {
-              await supabase.from('refund_history').insert({
-                order_id: targetOrder?.id || (isUUID ? cleanOrderId : null),
-                payment_id: asaasPaymentId,
-                requested_value: refundValue,
-                asaas_refund_id: null,
-                status: 'REFUND_REQUESTED',
-                requested_by: actorId
-              });
-            } catch (hisErr) {
-              console.warn("Aviso ao inserir refund_history:", hisErr);
+            // Registrar no histórico de estornos apenas se ainda não estava estornado
+            if (!refundAlreadyDone) {
+              try {
+                await supabase.from('refund_history').insert({
+                  order_id: targetOrder?.id || (isUUID ? cleanOrderId : null),
+                  payment_id: asaasPaymentId,
+                  requested_value: refundValue,
+                  asaas_refund_id: null,
+                  status: 'REFUND_REQUESTED',
+                  requested_by: actorId
+                });
+              } catch (hisErr) {
+                console.warn("Aviso ao inserir refund_history:", hisErr);
+              }
             }
           } else {
             const msg = sellerErrMsg || (Array.isArray(refundData.errors)
@@ -490,12 +581,12 @@ export async function POST(request: Request) {
     });
 
   } catch (error: any) {
-    // R84: rollback seguro da trava REFUND_IN_PROGRESS em caso de exceção inesperada (evita 409 eterno)
+    // R84/R85: rollback seguro da trava REFUND_IN_PROGRESS em caso de exceção inesperada (evita 409 eterno)
     if (refundLockOrderId && !refundLockCleared) {
       try {
         await getSupabaseAdmin()
           .from('orders')
-          .update({ asaas_refund_status: 'REFUND_FAILED' })
+          .update({ asaas_refund_status: refundLockRestoreStatus })
           .eq('id', refundLockOrderId)
           .eq('asaas_refund_status', 'REFUND_IN_PROGRESS');
       } catch (rbErr) {

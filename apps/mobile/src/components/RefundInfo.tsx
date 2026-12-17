@@ -56,6 +56,18 @@ export function RefundInfo({ order, viewer, compact = false }: { order: any; vie
     );
   }
 
+  if (refundStatus === 'AWAITING_FEE_AUTHORIZATION' && !['entregue', 'arquivado'].includes(status)) {
+    return (
+      <div className={`${box} font-bold rounded-lg border bg-indigo-50 border-indigo-300 text-indigo-800 dark:bg-indigo-950/40 dark:border-indigo-800 dark:text-indigo-300`}>
+        {viewer === 'admin'
+          ? compact
+            ? '⏳ Aguardando aprovação da tarifa (Asaas)'
+            : '⏳ Estorno aguardando aprovação manual da tarifa Pix (REFUNDFEE) no Asaas. Ao aprovar na Conta Master, o estorno conclui automaticamente.'
+          : '⏳ Estorno em andamento — aguardando liberação financeira da plataforma. Assim que confirmado, o valor retorna automaticamente via Pix.'}
+      </div>
+    );
+  }
+
   if (refundStatus === 'REFUND_FAILED' && CANCELLABLE[viewer].includes(status)) {
     return (
       <div className={`${box} font-bold rounded-lg border bg-amber-50 border-amber-300 text-amber-800 dark:bg-amber-950/40 dark:border-amber-800 dark:text-amber-300`}>
