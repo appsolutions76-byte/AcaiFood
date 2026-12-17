@@ -52,6 +52,32 @@ const FEE_QUICK_POLL_ATTEMPTS = 4;
 const FEE_QUICK_POLL_INTERVAL_MS = 1500;
 const EXISTING_FEE_POLL_ATTEMPTS = 2;
 
+let cachedMasterWalletId: string | null = null;
+
+/**
+ * Obtém o walletId oficial da Conta Master (env ASAAS_MASTER_WALLET_ID ou GET /v3/wallets).
+ * Cacheado em memória para evitar chamadas repetidas.
+ */
+export async function getMasterWalletId(root: AsaasCtx): Promise<string | null> {
+  const fromEnv = String(process.env.ASAAS_MASTER_WALLET_ID || '').trim();
+  if (fromEnv) return fromEnv;
+  if (cachedMasterWalletId) return cachedMasterWalletId;
+  try {
+    const res = await fetch(`${root.baseUrl}/wallets`, {
+      headers: { access_token: root.apiKey, 'Content-Type': 'application/json' },
+      cache: 'no-store'
+    });
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => ({}));
+    const list: any[] = Array.isArray(data?.data) ? data.data : [];
+    const id = list[0]?.id ? String(list[0].id).trim() : null;
+    if (id) cachedMasterWalletId = id;
+    return id;
+  } catch (_e) {
+    return null;
+  }
+}
+
 /**
  * Extrai o UUID do pedido a partir de externalReference `REFUNDFEE_<uuid>` ou `REFUNDFEE2_<uuid>` (complemento R85b).
  */
@@ -60,6 +86,16 @@ export function extractRefundFeeOrderId(externalRef?: string | null): string | n
   let candidate = '';
   if (s.startsWith('REFUNDFEE_')) candidate = s.slice('REFUNDFEE_'.length);
   else if (s.startsWith('REFUNDFEE2_')) candidate = s.slice('REFUNDFEE2_'.length);
+  return UUID_RE.test(candidate) ? candidate : null;
+}
+
+/**
+ * Extrai o UUID do pedido a partir de externalReference `REFUNDRETURN_<uuid>` (retorno do split adiantado, R85c).
+ */
+export function extractRefundReturnOrderId(externalRef?: string | null): string | null {
+  const s = String(externalRef || '').trim();
+  if (!s.startsWith('REFUNDRETURN_')) return null;
+  const candidate = s.slice('REFUNDRETURN_'.length);
   return UUID_RE.test(candidate) ? candidate : null;
 }
 
@@ -752,6 +788,20 @@ export async function completeSellerRefundAfterFeeTransfer(params: {
       await syncOrderRefund(order, { ctx: sellerCtx, paymentId });
     } catch (_syncErr) {}
 
+    // R85c: se a Conta Master adiantou o valor do split para cumprir a trava de saldo do Asaas,
+    // devolve automaticamente o split revertido da subconta da loja para a Conta Master (nunca bloqueia o estorno).
+    try {
+      await returnAdvancedSplitToMaster({
+        orderId,
+        order,
+        paymentId,
+        sellerCtx,
+        waitForCredit: true
+      });
+    } catch (retErr) {
+      console.warn(`[SellerRefund] Aviso ao retornar split adiantado do pedido #${orderId.slice(0, 8)}:`, retErr);
+    }
+
     console.log(`✅ [SellerRefund] Estorno do pedido #${orderId.slice(0, 8)} concluído automaticamente após TRANSFER_DONE (${transferId || ref}).`);
     return { processed: true, outcome: 'REFUND_COMPLETED', refundedValue: r.refundedValue };
   } catch (err: any) {
@@ -767,4 +817,325 @@ export async function completeSellerRefundAfterFeeTransfer(params: {
     console.error(`[SellerRefund] Erro ao concluir estorno pós-TRANSFER_DONE para #${orderId}:`, err);
     return { processed: true, outcome: 'REFUND_FAILED', error: err?.message || 'Erro interno ao concluir estorno' };
   }
+}
+
+export interface RefundSplitReturnResult {
+  ok: boolean;
+  skipped?: boolean;
+  alreadyReturned?: boolean;
+  queuedForRetry?: boolean;
+  transferId?: string | null;
+  amount?: number;
+  reason?: string;
+  error?: string;
+}
+
+async function ensureRefundReturnPendingIncident(orderId: string, amount: number, reason: string, extra?: Record<string, any>) {
+  try {
+    const supabase = getSupabaseAdmin();
+    const { data: openExisting } = await supabase
+      .from('incident_logs')
+      .select('id')
+      .eq('order_id', orderId)
+      .eq('action_type', 'REFUNDRETURN_PENDING')
+      .eq('status', 'OPEN')
+      .limit(1);
+
+    if (openExisting && openExisting.length > 0) {
+      await supabase
+        .from('incident_logs')
+        .update({
+          description: `Retorno do split adiantado (R$ ${amount.toFixed(2)}) do pedido #${orderId.slice(0, 8)} pendente de retentativa: ${reason}`,
+          metadata: { orderId, amount, lastReason: reason, ...(extra || {}) }
+        })
+        .eq('id', openExisting[0].id);
+      return;
+    }
+
+    await supabase.from('incident_logs').insert({
+      order_id: orderId,
+      action_type: 'REFUNDRETURN_PENDING',
+      category: 'FINANCEIRO',
+      title: `Retorno de split adiantado pendente (R$ ${amount.toFixed(2)})`,
+      severity: 'LOW',
+      status: 'OPEN',
+      description: `A Conta Master adiantou R$ ${amount.toFixed(2)} do split no estorno do pedido #${orderId.slice(0, 8)}, mas o retorno automático ainda não concluiu (${reason}). Será retentado automaticamente no cron.`,
+      metadata: { orderId, amount, lastReason: reason, ...(extra || {}) }
+    });
+  } catch (err) {
+    console.warn('[RefundReturn] Aviso ao gravar REFUNDRETURN_PENDING:', err);
+  }
+}
+
+async function resolveRefundReturnPendingIncidents(orderId: string, resolutionNotes: string) {
+  try {
+    await getSupabaseAdmin()
+      .from('incident_logs')
+      .update({
+        status: 'RESOLVED',
+        resolved_at: new Date().toISOString(),
+        resolution_notes: resolutionNotes
+      })
+      .eq('order_id', orderId)
+      .eq('action_type', 'REFUNDRETURN_PENDING')
+      .eq('status', 'OPEN');
+  } catch (err) {
+    console.warn('[RefundReturn] Aviso ao resolver REFUNDRETURN_PENDING:', err);
+  }
+}
+
+/**
+ * R85c: Retorna automaticamente da subconta da loja para a Conta Master o valor do split
+ * adiantado pela Master para viabilizar o estorno integral no Asaas (`REFUNDRETURN_<orderId>`).
+ *
+ * Garantias:
+ * - Só executa quando a cobrança já foi estornada E a Master efetivamente transferiu acima de `feeCap`.
+ * - Valor exato = min(split devolvido pelo Asaas, masterDoneTotal - feeCap).
+ * - Idempotente por `externalReference = REFUNDRETURN_<orderId>` na subconta da loja (nunca duplica).
+ * - Só transfere se houver saldo suficiente na subconta da loja.
+ * - Se falhar, NUNCA bloqueia o estorno: registra `REFUNDRETURN_PENDING` em `incident_logs` para o cron retentar.
+ */
+export async function returnAdvancedSplitToMaster(params: {
+  orderId: string;
+  order?: any;
+  paymentId?: string | null;
+  sellerCtx?: AsaasCtx | null;
+  waitForCredit?: boolean;
+}): Promise<RefundSplitReturnResult> {
+  const { orderId, waitForCredit = false } = params;
+  if (!orderId || !UUID_RE.test(orderId)) {
+    return { ok: false, skipped: true, reason: 'INVALID_ORDER_ID' };
+  }
+
+  const supabase = getSupabaseAdmin();
+  const order = params.order || (await supabase.from('orders').select('*').eq('id', orderId).maybeSingle()).data;
+  if (!order) {
+    return { ok: false, skipped: true, reason: 'ORDER_NOT_FOUND' };
+  }
+
+  const root = await getRootCtx();
+  if (!root) {
+    return { ok: false, skipped: true, reason: 'ROOT_CTX_UNAVAILABLE' };
+  }
+
+  // 1. Confirma quanto a Conta Master realmente adiantou (DONE) para este pedido
+  const masterCovers = await findRefundFeeTransfers(root, orderId);
+  if (!masterCovers.ok) {
+    return { ok: false, skipped: true, reason: 'MASTER_LOOKUP_FAILED', error: masterCovers.error };
+  }
+
+  const feeCap = round2(Number(order?.pricing_snapshot?.asaasPixFeeFixed ?? 0.99));
+  const masterExcessOverFee = round2(masterCovers.doneTotal - feeCap);
+  if (masterExcessOverFee <= 0.005) {
+    // A Master não adiantou valor de split (ou só cobriu a tarifa Pix): nada a retornar
+    return { ok: true, skipped: true, reason: 'MASTER_DID_NOT_ADVANCE_SPLIT' };
+  }
+
+  // 2. Obtém contexto da subconta da loja e cobrança no Asaas
+  const paymentId = String(params.paymentId || order.asaas_payment_id || '').trim();
+  let sellerCtx = params.sellerCtx || null;
+  if (!sellerCtx) {
+    const orderCtx = await getOrderPaymentCtx(order);
+    if (orderCtx && orderCtx.model === 'SELLER_SPLIT') {
+      sellerCtx = { apiKey: orderCtx.apiKey, baseUrl: orderCtx.baseUrl };
+    }
+  }
+  if (!paymentId || !sellerCtx) {
+    await ensureRefundReturnPendingIncident(orderId, masterExcessOverFee, 'Contexto da subconta/cobrança indisponível');
+    return { ok: false, queuedForRetry: true, amount: masterExcessOverFee, reason: 'SELLER_CTX_UNAVAILABLE' };
+  }
+
+  const masterWalletId = await getMasterWalletId(root);
+  if (!masterWalletId) {
+    await ensureRefundReturnPendingIncident(orderId, masterExcessOverFee, 'walletId da Conta Master indisponível');
+    return { ok: false, queuedForRetry: true, amount: masterExcessOverFee, reason: 'MASTER_WALLET_UNAVAILABLE' };
+  }
+
+  // 3. Confirma na subconta que o estorno concluiu e qual valor de split foi devolvido à loja
+  let payObj: any = null;
+  try {
+    const payRes = await fetch(`${sellerCtx.baseUrl}/payments/${encodeURIComponent(paymentId)}`, {
+      headers: { access_token: sellerCtx.apiKey, 'Content-Type': 'application/json' },
+      cache: 'no-store'
+    });
+    if (payRes.ok) payObj = await payRes.json().catch(() => null);
+  } catch (_e) {}
+
+  const payStatus = String(payObj?.status || '').toUpperCase();
+  if (!['REFUNDED', 'REFUND_REQUESTED', 'REFUND_IN_PROGRESS'].includes(payStatus)) {
+    return { ok: false, skipped: true, reason: `PAYMENT_NOT_REFUNDED_${payStatus || 'UNKNOWN'}` };
+  }
+
+  const splits: any[] = Array.isArray(payObj?.split) ? payObj.split : [];
+  const masterSplits = splits.filter((s) => {
+    const st = String(s?.status || '').toUpperCase();
+    const w = String(s?.walletId || '').trim();
+    return (st === 'REFUNDED' || st === 'DONE') && (!w || w === masterWalletId);
+  });
+  const refundedMasterSplits = masterSplits.filter((s) => String(s?.status || '').toUpperCase() === 'REFUNDED');
+  const splitSumSource = refundedMasterSplits.length > 0 ? refundedMasterSplits : masterSplits;
+  const splitReturnedSum = round2(
+    splitSumSource.reduce((acc, s) => acc + round2(Number(s?.totalValue ?? s?.fixedValue ?? 0)), 0)
+  );
+
+  // Só retorna quando o split de fato foi revertido (status REFUNDED) ou, se recém-estornado, aguarda 1 checagem extra
+  let confirmedSplitReturned = refundedMasterSplits.length > 0;
+  if (!confirmedSplitReturned && waitForCredit) {
+    await sleep(2000);
+    try {
+      const payRes2 = await fetch(`${sellerCtx.baseUrl}/payments/${encodeURIComponent(paymentId)}`, {
+        headers: { access_token: sellerCtx.apiKey, 'Content-Type': 'application/json' },
+        cache: 'no-store'
+      });
+      if (payRes2.ok) {
+        const payObj2 = await payRes2.json().catch(() => null);
+        const sp2: any[] = Array.isArray(payObj2?.split) ? payObj2.split : [];
+        confirmedSplitReturned = sp2.some(
+          (s) =>
+            String(s?.status || '').toUpperCase() === 'REFUNDED' &&
+            (!s?.walletId || String(s.walletId).trim() === masterWalletId)
+        );
+      }
+    } catch (_e) {}
+  }
+
+  const returnAmount = round2(Math.min(splitReturnedSum, masterExcessOverFee));
+  if (returnAmount <= 0.005) {
+    return { ok: true, skipped: true, reason: 'NO_SPLIT_AMOUNT_TO_RETURN' };
+  }
+  if (!confirmedSplitReturned) {
+    await ensureRefundReturnPendingIncident(orderId, returnAmount, 'Split ainda não constava como REFUNDED no Asaas');
+    return { ok: false, queuedForRetry: true, amount: returnAmount, reason: 'SPLIT_NOT_YET_REFUNDED' };
+  }
+
+  // 4. Idempotência estrita na subconta da loja (`REFUNDRETURN_<orderId>`)
+  const returnRef = `REFUNDRETURN_${orderId}`;
+  const existing = await findTransferByExternalRef(sellerCtx.baseUrl, sellerCtx.apiKey, returnRef);
+  if (!existing.ok) {
+    await ensureRefundReturnPendingIncident(orderId, returnAmount, `Falha ao verificar idempotência: ${existing.error}`);
+    return { ok: false, queuedForRetry: true, amount: returnAmount, error: existing.error };
+  }
+
+  if (existing.transfer) {
+    const existingId = existing.transfer.id ? String(existing.transfer.id) : null;
+    const existingVal = round2(Number(existing.transfer.value || returnAmount));
+    await resolveRefundReturnPendingIncidents(
+      orderId,
+      `Retorno do split já existente no Asaas (${existingId || returnRef}, status=${existing.transfer.status}).`
+    );
+    return {
+      ok: true,
+      alreadyReturned: true,
+      transferId: existingId,
+      amount: existingVal,
+      reason: `ALREADY_EXISTS_${String(existing.transfer.status || '').toUpperCase()}`
+    };
+  }
+
+  // 5. Confere saldo disponível na subconta da loja (aguarda brevemente o crédito do split se recém-estornado)
+  let balance: number | null = await getBalance(sellerCtx);
+  if (waitForCredit && (balance === null || balance < returnAmount - 0.001)) {
+    for (let i = 0; i < 4; i++) {
+      await sleep(1500);
+      balance = await getBalance(sellerCtx);
+      if (balance !== null && balance >= returnAmount - 0.001) break;
+    }
+  }
+
+  if (balance === null || balance < returnAmount - 0.001) {
+    const reason =
+      balance === null
+        ? 'Não foi possível consultar saldo da subconta da loja'
+        : `Saldo da subconta (R$ ${balance.toFixed(2)}) menor que o split a retornar (R$ ${returnAmount.toFixed(2)})`;
+    await ensureRefundReturnPendingIncident(orderId, returnAmount, reason, { balance });
+    return { ok: false, queuedForRetry: true, amount: returnAmount, reason: 'INSUFFICIENT_BALANCE', error: reason };
+  }
+
+  // 6. Dispara a transferência interna da subconta da loja → Conta Master
+  try {
+    const trRes = await fetch(`${sellerCtx.baseUrl}/transfers`, {
+      method: 'POST',
+      headers: { access_token: sellerCtx.apiKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        value: returnAmount,
+        walletId: masterWalletId,
+        externalReference: returnRef,
+        description: `AçaíFood: retorno do split adiantado no estorno do pedido #${orderId.substring(0, 8)}`
+      })
+    });
+    const trData = await trRes.json().catch(() => ({}));
+    if (!trRes.ok || trData?.errors || isTransferFailed(trData?.status)) {
+      const errMsg = isTransferFailed(trData?.status)
+        ? trData?.failReason || `Transferência ${String(trData?.status).toLowerCase()} no Asaas`
+        : describeAsaasError(trData, trRes.status);
+      await ensureRefundReturnPendingIncident(orderId, returnAmount, errMsg, { httpStatus: trRes.status });
+      return { ok: false, queuedForRetry: true, amount: returnAmount, error: errMsg };
+    }
+
+    const transferId = trData?.id ? String(trData.id) : null;
+    await resolveRefundReturnPendingIncidents(
+      orderId,
+      `Split adiantado (R$ ${returnAmount.toFixed(2)}) devolvido à Conta Master via transferência ${transferId || returnRef}.`
+    );
+
+    try {
+      await supabase.from('incident_logs').insert({
+        order_id: orderId,
+        action_type: 'REFUNDRETURN_COMPLETED',
+        category: 'FINANCEIRO',
+        title: `Split adiantado retornado à Conta Master (R$ ${returnAmount.toFixed(2)})`,
+        severity: 'LOW',
+        status: 'RESOLVED',
+        resolved_at: new Date().toISOString(),
+        resolution_notes: `Transferência ${transferId || returnRef} criada com status ${trData?.status || 'PENDING'}.`,
+        description: `Subconta da loja devolveu R$ ${returnAmount.toFixed(2)} à Conta Master após estorno integral do pedido #${orderId.slice(0, 8)} (ID: ${transferId || returnRef}).`,
+        metadata: {
+          orderId,
+          paymentId,
+          transferId,
+          externalReference: returnRef,
+          amount: returnAmount,
+          status: trData?.status || null,
+          masterWalletId
+        }
+      });
+    } catch (_logErr) {}
+
+    console.log(
+      `✅ [RefundReturn] Split adiantado de R$ ${returnAmount.toFixed(2)} do pedido #${orderId.slice(0, 8)} retornado à Conta Master (transferId=${transferId || returnRef}).`
+    );
+    return { ok: true, transferId, amount: returnAmount };
+  } catch (err: any) {
+    const errMsg = err?.message || 'Erro de rede ao retornar split adiantado';
+    await ensureRefundReturnPendingIncident(orderId, returnAmount, errMsg);
+    return { ok: false, queuedForRetry: true, amount: returnAmount, error: errMsg };
+  }
+}
+
+/**
+ * R85c: Retenta automaticamente no cron `/api/settlements/process` eventuais retornos
+ * de split adiantado marcados como `REFUNDRETURN_PENDING` (`OPEN`) em `incident_logs`.
+ */
+export async function retryPendingRefundSplitReturns(): Promise<{ checked: number; returned: number; failed: number }> {
+  const supabase = getSupabaseAdmin();
+  const { data: rows } = await supabase
+    .from('incident_logs')
+    .select('order_id')
+    .eq('action_type', 'REFUNDRETURN_PENDING')
+    .eq('status', 'OPEN')
+    .not('order_id', 'is', null)
+    .order('created_at', { ascending: true })
+    .limit(30);
+
+  const orderIds = Array.from(new Set((rows || []).map((r: any) => String(r.order_id || '')).filter((id) => UUID_RE.test(id))));
+  if (orderIds.length === 0) return { checked: 0, returned: 0, failed: 0 };
+
+  let returned = 0;
+  let failed = 0;
+  for (const orderId of orderIds) {
+    const res = await returnAdvancedSplitToMaster({ orderId, waitForCredit: false });
+    if (res.ok && !res.skipped) returned++;
+    else if (!res.ok && !res.skipped) failed++;
+  }
+  return { checked: orderIds.length, returned, failed };
 }

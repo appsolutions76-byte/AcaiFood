@@ -4,7 +4,7 @@ import { isAuthorizedRequest, authorizeRequest, unauthorizedResponse } from '@/l
 import { settleOrderPayouts, syncAndProcessPendingSettlements, isSettlementsEnabled, expireStaleSellerCharges } from '@/lib/orderSettlements';
 import { reconcilePartnerWithdrawals } from '@/lib/partnerBalance';
 import { remindAndReconcilePendingRefundFees } from '@/lib/adminRefundFeeAlert';
-import { completeSellerRefundAfterFeeTransfer } from '@/lib/sellerRefund';
+import { completeSellerRefundAfterFeeTransfer, retryPendingRefundSplitReturns } from '@/lib/sellerRefund';
 
 export const dynamic = 'force-dynamic';
 
@@ -109,11 +109,20 @@ async function handleProcessSettlements(request: Request) {
       console.warn('[Settlement Process] Aviso ao checar estornos aguardando tarifa:', rfErr);
     }
 
+    // R85c: retenta retornos de split adiantado (subconta → Conta Master) que ficaram pendentes
+    let refundSplitReturnRes: { checked: number; returned: number; failed: number } | null = null;
+    try {
+      refundSplitReturnRes = await retryPendingRefundSplitReturns();
+    } catch (retErr) {
+      console.warn('[Settlement Process] Aviso ao retentar retorno de splits adiantados:', retErr);
+    }
+
     return NextResponse.json({
       success: true,
       processed: syncRes.processed,
       results: syncRes.results,
-      refundFeeReminders: refundFeeReminderRes
+      refundFeeReminders: refundFeeReminderRes,
+      refundSplitReturns: refundSplitReturnRes
     });
   } catch (error: any) {
     console.error('[Settlement Process] Erro fatal:', error);

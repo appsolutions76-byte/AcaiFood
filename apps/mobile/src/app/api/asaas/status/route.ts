@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
 import { authorizeRequest, unauthorizedResponse } from '@/lib/apiAuth';
 import { getOrderPaymentCtx, getRootCtx } from '@/lib/paymentAccount';
-import { refundSellerSplitPayment, completeSellerRefundAfterFeeTransfer, extractRefundFeeOrderId } from '@/lib/sellerRefund';
+import { refundSellerSplitPayment, completeSellerRefundAfterFeeTransfer, extractRefundFeeOrderId, extractRefundReturnOrderId } from '@/lib/sellerRefund';
 import { notifyAdminRefundFeeAuthorization } from '@/lib/adminRefundFeeAlert';
 import { getTransferById } from '@/lib/asaasTransferLookup';
 import { syncOrderRefund } from '@/lib/refundRecord';
@@ -318,6 +318,50 @@ export async function POST(request: Request) {
             kind: 'refund_fee',
             event,
             outcome: result.outcome
+          });
+        }
+
+        // R85c: Retorno do split adiantado da subconta para a Conta Master (REFUNDRETURN_<orderId>)
+        const refundReturnOrderId = extractRefundReturnOrderId(externalRef);
+        if (refundReturnOrderId) {
+          const evUpper = String(event || '').toUpperCase();
+          if (evUpper === 'TRANSFER_DONE') {
+            await supabase
+              .from('incident_logs')
+              .update({
+                status: 'RESOLVED',
+                resolved_at: new Date().toISOString(),
+                resolution_notes: `Transferência REFUNDRETURN (${transferId || externalRef}) confirmada como DONE.`
+              })
+              .eq('order_id', refundReturnOrderId)
+              .eq('action_type', 'REFUNDRETURN_PENDING')
+              .eq('status', 'OPEN');
+          } else if (evUpper === 'TRANSFER_FAILED' || evUpper === 'TRANSFER_CANCELLED') {
+            const { data: openPending } = await supabase
+              .from('incident_logs')
+              .select('id')
+              .eq('order_id', refundReturnOrderId)
+              .eq('action_type', 'REFUNDRETURN_PENDING')
+              .eq('status', 'OPEN')
+              .limit(1);
+            if (!openPending || openPending.length === 0) {
+              await supabase.from('incident_logs').insert({
+                order_id: refundReturnOrderId,
+                action_type: 'REFUNDRETURN_PENDING',
+                category: 'FINANCEIRO',
+                title: 'Retorno de split adiantado falhou/cancelou — agendado para retentativa',
+                severity: 'LOW',
+                status: 'OPEN',
+                description: `Webhook ${evUpper} na transferência ${transferId || externalRef}. Será retentado automaticamente no cron.`,
+                metadata: { orderId: refundReturnOrderId, transferId: transferId || null, event: evUpper }
+              });
+            }
+          }
+          return NextResponse.json({
+            success: true,
+            processed: true,
+            kind: 'refund_split_return',
+            event
           });
         }
 

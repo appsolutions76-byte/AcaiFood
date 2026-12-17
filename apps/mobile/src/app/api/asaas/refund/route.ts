@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { authorizeRequest, unauthorizedResponse } from '@/lib/apiAuth';
 import { getAsaasApiKey, getAsaasBaseUrl } from '@/lib/asaasConfig';
 import { getOrderPaymentCtx } from '@/lib/paymentAccount';
-import { refundSellerSplitPayment } from '@/lib/sellerRefund';
+import { refundSellerSplitPayment, returnAdvancedSplitToMaster } from '@/lib/sellerRefund';
 import { notifyAdminRefundFeeAuthorization } from '@/lib/adminRefundFeeAlert';
 import { syncOrderRefund } from '@/lib/refundRecord';
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
@@ -558,6 +558,22 @@ export async function POST(request: Request) {
         }
       } catch (syncErr) {
         console.warn('[Asaas Refund] Aviso ao registrar comprovante do estorno:', syncErr);
+      }
+
+      // R85c: se a Conta Master adiantou o split neste estorno SELLER_SPLIT, retorna o split revertido
+      // automaticamente da subconta da loja para a Conta Master (nunca bloqueia o estorno).
+      if (isSellerSplit) {
+        try {
+          await returnAdvancedSplitToMaster({
+            orderId: targetOrder.id,
+            order: targetOrder,
+            paymentId: asaasPaymentId,
+            sellerCtx: { apiKey: REQ_KEY, baseUrl: ASAAS_URL },
+            waitForCredit: true
+          });
+        } catch (retErr) {
+          console.warn('[Asaas Refund] Aviso ao retornar split adiantado à Conta Master:', retErr);
+        }
       }
     }
 

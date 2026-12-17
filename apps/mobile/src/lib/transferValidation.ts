@@ -162,6 +162,31 @@ async function matchAppTransfer(transfer: any): Promise<{ ok: boolean; kind: str
     return { ok: true, kind: 'REFUND_FEE', reason: 'Cobertura da tarifa do estorno' };
   }
 
+  // R85c: Retorno do split adiantado pela Conta Master (subconta loja → Conta Master)
+  if (ext.startsWith('REFUNDRETURN_') && UUID_RE.test(ext.slice(13))) {
+    const returnOrderId = ext.slice(13);
+    const { data: order } = await supabase
+      .from('orders')
+      .select('id, pricing_snapshot')
+      .eq('id', returnOrderId)
+      .maybeSingle();
+    if (!order) return { ok: false, kind: 'REFUND_SPLIT_RETURN', reason: 'Pedido do retorno de split não encontrado' };
+    const splitCap = round2(Number(order?.pricing_snapshot?.platformCommission ?? 0));
+    if (splitCap <= 0 || value > splitCap + 0.01) {
+      return {
+        ok: false,
+        kind: 'REFUND_SPLIT_RETURN',
+        reason: `Valor R$ ${value.toFixed(2)} acima do split do pedido (R$ ${splitCap.toFixed(2)})`
+      };
+    }
+    const destWallet = String(transfer?.walletId || transfer?.account?.walletId || '').trim();
+    const expectedMasterWallet = String(process.env.ASAAS_MASTER_WALLET_ID || '').trim();
+    if (destWallet && expectedMasterWallet && destWallet !== expectedMasterWallet) {
+      return { ok: false, kind: 'REFUND_SPLIT_RETURN', reason: 'Carteira destino não corresponde à Conta Master' };
+    }
+    return { ok: true, kind: 'REFUND_SPLIT_RETURN', reason: 'Retorno do split adiantado pela plataforma no estorno' };
+  }
+
   // R79 (AL-08): Comissão automática de afiliado (AFF_<orderId>_<affId>_<userId>)
   if (ext.startsWith('AFF_')) {
     const parts = ext.slice(4).split('_');
