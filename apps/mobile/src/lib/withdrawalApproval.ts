@@ -6,6 +6,7 @@ import { settlePendingOrdersForPartner } from '@/lib/orderSettlements';
 import { getPartnerAvailableBalance } from '@/lib/partnerBalance';
 import { getAccountGroup } from '@/lib/accountGroup';
 import { getPayoutHold, PAYOUT_HOLD_MESSAGE } from '@/lib/payoutHold';
+import { ensureSubaccountTransferWebhook } from '@/lib/paymentAccount';
 import {
   findTransferByExternalRef,
   getTransferById,
@@ -650,7 +651,9 @@ export async function processWithdrawalApproval(
     .update({ requested_amount: grossAmount, pix_key_used: validated.formattedKey })
     .eq('id', requestId);
 
-  // 9. Pix direto da subconta
+  // 9. Garante webhook TRANSFER_* na subconta (ex.: motoboys) e envia Pix direto da subconta
+  await ensureSubaccountTransferWebhook(requestRow.partner_id).catch(() => {});
+
   let pixRes: Response;
   let pixData: any = null;
   try {

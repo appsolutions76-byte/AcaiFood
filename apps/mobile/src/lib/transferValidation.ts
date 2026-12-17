@@ -34,6 +34,51 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const round2 = (v: number) => Math.round((Number(v) || 0) * 100) / 100;
 const digits = (v: any) => String(v || '').replace(/\D/g, '');
 
+/**
+ * Compara a chave Pix / documento vindo do Asaas com a chave registrada no saque.
+ * Aceita comparação exata ou documento mascarado pelo Asaas (ex.: "***.408.352-**"),
+ * exigindo mesmo comprimento (11 CPF ou 14 CNPJ), pelo menos 4 dígitos visíveis
+ * e correspondência posicional exata de cada dígito visível.
+ */
+function matchesPixKeyOrMaskedDoc(incomingRaw: any, storedRaw: any): boolean {
+  const incoming = String(incomingRaw || '').trim();
+  const stored = String(storedRaw || '').trim();
+  if (!incoming || !stored) return false;
+
+  // Caso 1: valor mascarado com '*' (comum em respostas/webhooks do Asaas para CPF/CNPJ)
+  if (incoming.includes('*')) {
+    const maskPattern = incoming.replace(/[^0-9*]/g, '');
+    const storedDigits = digits(stored);
+    if ((storedDigits.length === 11 || storedDigits.length === 14) && maskPattern.length === storedDigits.length) {
+      let visibleCount = 0;
+      for (let i = 0; i < maskPattern.length; i++) {
+        const ch = maskPattern[i];
+        if (ch === '*') continue;
+        visibleCount++;
+        if (ch !== storedDigits[i]) return false;
+      }
+      return visibleCount >= 4;
+    }
+    // E-mail mascarado (ex.: "ab***@dominio.com"): confere domínio exato e prefixo visível
+    if (incoming.includes('@') && stored.includes('@')) {
+      const [inUser, inDom] = incoming.toLowerCase().split('@');
+      const [stUser, stDom] = stored.toLowerCase().split('@');
+      if (!inDom || inDom !== stDom) return false;
+      const prefix = inUser.split('*')[0];
+      return prefix.length >= 2 && stUser.startsWith(prefix);
+    }
+    return false;
+  }
+
+  // Caso 2: valor completo sem máscara
+  const inDigits = digits(incoming);
+  const stDigits = digits(stored);
+  if (inDigits && stDigits && !incoming.includes('@') && !stored.includes('@')) {
+    return inDigits === stDigits;
+  }
+  return incoming.toLowerCase() === stored.toLowerCase();
+}
+
 export async function getTransferValidationConfig(): Promise<TransferValidationConfig> {
   const cfg = await getPlatformConfig<Partial<TransferValidationConfig>>('transfer_validation');
   const mode: ValidationMode = String(cfg?.mode || '').toUpperCase() === 'ENFORCE' ? 'ENFORCE' : 'MONITOR';
@@ -67,15 +112,19 @@ async function matchAppTransfer(transfer: any): Promise<{ ok: boolean; kind: str
     if (value > round2(Number(row.requested_amount || 0)) + 0.01) {
       return { ok: false, kind: 'WITHDRAWAL', reason: `Valor R$ ${value.toFixed(2)} acima do solicitado` };
     }
-    const key = transfer?.bankAccount?.pixAddressKey || transfer?.pixAddressKey;
+    const key =
+      transfer?.bankAccount?.pixAddressKey ||
+      transfer?.pixAddressKey ||
+      transfer?.pixKey ||
+      transfer?.bankAccount?.cpfCnpj ||
+      transfer?.account?.cpfCnpj;
     if (row.pix_key_used) {
       if (!key) {
         return { ok: false, kind: 'WITHDRAWAL', reason: 'Transferência sem chave Pix informada para validação' };
       }
-      const same = digits(key) && digits(row.pix_key_used)
-        ? digits(key) === digits(row.pix_key_used)
-        : String(key).trim().toLowerCase() === String(row.pix_key_used).trim().toLowerCase();
-      if (!same) return { ok: false, kind: 'WITHDRAWAL', reason: 'Chave Pix diferente da registrada no saque' };
+      if (!matchesPixKeyOrMaskedDoc(key, row.pix_key_used)) {
+        return { ok: false, kind: 'WITHDRAWAL', reason: 'Chave Pix diferente da registrada no saque' };
+      }
     }
     return { ok: true, kind: 'WITHDRAWAL', reason: 'Saque do parceiro registrado no app' };
   }
@@ -91,7 +140,7 @@ async function matchAppTransfer(transfer: any): Promise<{ ok: boolean; kind: str
     const cap = Number(order?.pricing_snapshot?.asaasPixFeeFixed ?? 0.99);
     if (value > round2(cap) + 0.01) return { ok: false, kind: 'REFUND_FEE', reason: `Valor acima da tarifa Pix do pedido (R$ ${cap.toFixed(2)})` };
     // R79 (MD-04): se walletId destino vier no payload, confirma que pertence ao vendedor do pedido
-    const destWallet = String(transfer?.walletId || '').trim();
+    const destWallet = String(transfer?.walletId || transfer?.account?.walletId || '').trim();
     if (destWallet && order.seller_storefront_id) {
       const { data: sf } = await supabase.from('storefronts').select('partner_id').eq('id', order.seller_storefront_id).maybeSingle();
       if (sf?.partner_id) {

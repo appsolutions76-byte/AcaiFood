@@ -8,11 +8,15 @@ import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
 import { logAdminAction } from '@/lib/adminAudit';
 
 export const dynamic = 'force-dynamic';
+// R84: garante margem para cobertura de tarifa Pix (até 30s) + estorno + sync do comprovante
+export const maxDuration = 60;
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ASAAS_PAY_ID_RE = /^[a-zA-Z0-9_-]{6,80}$/;
 
 export async function POST(request: Request) {
+  let refundLockOrderId: string | null = null;
+  let refundLockCleared = false;
   try {
     const auth = await authorizeRequest(request, ['admin', 'loja', 'cliente', 'fornecedor', 'motorista']);
     if (!auth.authorized) {
@@ -255,6 +259,7 @@ export async function POST(request: Request) {
                 { status: 409 }
               );
             }
+            refundLockOrderId = targetOrder.id;
           }
 
           // Checar histórico de estornos anteriores da mesma cobrança (R78 CR-02: ignora tentativas falhas REFUND_FAILED)
@@ -279,6 +284,7 @@ export async function POST(request: Request) {
             if (targetOrder?.id) {
               try {
                 await supabase.from('orders').update({ asaas_refund_status: 'REFUNDED' }).eq('id', targetOrder.id);
+                refundLockCleared = true;
               } catch (_e) {}
             }
             return NextResponse.json({
@@ -367,6 +373,7 @@ export async function POST(request: Request) {
             if (targetOrder?.id) {
               try {
                 await supabase.from('orders').update({ asaas_refund_status: 'REFUND_FAILED' }).eq('id', targetOrder.id);
+                refundLockCleared = true;
               } catch (_e) {}
             }
 
@@ -422,6 +429,7 @@ export async function POST(request: Request) {
           cancelled_at: new Date().toISOString(),
           cancelled_by: actorId
         }).eq('id', effectiveOrderId);
+        refundLockCleared = true;
 
         // Reverter splits associados e cancelar repasses pendentes em settlements (R78 AL-05)
         if (finalDbStatus === 'REFUNDED') {
@@ -482,6 +490,18 @@ export async function POST(request: Request) {
     });
 
   } catch (error: any) {
+    // R84: rollback seguro da trava REFUND_IN_PROGRESS em caso de exceção inesperada (evita 409 eterno)
+    if (refundLockOrderId && !refundLockCleared) {
+      try {
+        await getSupabaseAdmin()
+          .from('orders')
+          .update({ asaas_refund_status: 'REFUND_FAILED' })
+          .eq('id', refundLockOrderId)
+          .eq('asaas_refund_status', 'REFUND_IN_PROGRESS');
+      } catch (rbErr) {
+        console.warn('[Asaas Refund] Aviso ao reverter trava REFUND_IN_PROGRESS:', rbErr);
+      }
+    }
     console.error("Erro interno na API de estorno:", error);
     return NextResponse.json(
       { error: error.message || 'Erro interno ao processar estorno' },

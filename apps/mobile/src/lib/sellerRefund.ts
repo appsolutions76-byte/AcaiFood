@@ -1,7 +1,13 @@
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
 import { getRootCtx, type AsaasCtx } from '@/lib/paymentAccount';
 import { getPlatformConfig } from '@/lib/platformConfig';
-import { findTransferByExternalRef, describeAsaasError, isTransferDone } from '@/lib/asaasTransferLookup';
+import {
+  findTransferByExternalRef,
+  getTransferById,
+  describeAsaasError,
+  isTransferDone,
+  isTransferFailed
+} from '@/lib/asaasTransferLookup';
 
 /**
  * Estorno de cobrança emitida na subconta da loja (modelo SELLER_SPLIT).
@@ -32,6 +38,10 @@ export async function getRefundFeePayer(): Promise<RefundFeePayer> {
 
 const round2 = (v: number) => Math.round((Number(v) || 0) * 100) / 100;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+// R84: Asaas dispara webhook de validação ~5s após POST /transfers + latência/liquidação interna.
+// 15 × 2s = 30s evita cancelar transferências legítimas antes da validação concluir.
+const FEE_POLL_MAX_ATTEMPTS = 15;
+const FEE_POLL_INTERVAL_MS = 2000;
 
 export interface SellerRefundResult {
   ok: boolean;
@@ -105,7 +115,14 @@ async function coverFeeShortfall(params: {
   issuerPartnerId: string;
   needFromSeller: number;
   feeCap: number;
-}): Promise<{ covered: number; pending: boolean; transferId: string | null; rootCtx: AsaasCtx | null }> {
+}): Promise<{
+  covered: number;
+  pending: boolean;
+  transferId: string | null;
+  rootCtx: AsaasCtx | null;
+  cancelledByAsaas?: boolean;
+  failReason?: string | null;
+}> {
   const { orderId, sellerCtx, issuerPartnerId, needFromSeller, feeCap } = params;
   const none = { covered: 0, pending: false, transferId: null, rootCtx: null };
   const balance = await getBalance(sellerCtx);
@@ -133,48 +150,84 @@ async function coverFeeShortfall(params: {
     console.warn(`[SellerRefund] Falha ao consultar transferência existente ${ref}: ${existing.error}`);
     return none;
   }
-  if (existing.transfer) {
-    // Já coberto antes; não transferir de novo. Se ainda não caiu na loja, retorna o ID para eventual cancelamento.
-    const existingDone = isTransferDone(existing.transfer?.status);
-    return {
-      covered: 0,
-      pending: !existingDone,
-      transferId: existingDone ? null : String(existing.transfer?.id || '') || null,
-      rootCtx: root
-    };
-  }
 
-  let createdTransferId: string | null = null;
-  try {
-    const res = await fetch(`${root.baseUrl}/transfers`, {
-      method: 'POST',
-      headers: { access_token: root.apiKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        value: shortfall,
-        walletId,
-        externalReference: ref,
-        description: `AçaíFood: cobertura da tarifa Pix para estorno do pedido #${orderId.substring(0, 8)}`
-      })
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || data?.errors) {
-      console.warn('[SellerRefund] Falha ao cobrir tarifa do estorno:', describeAsaasError(data, res.status));
+  let trackedTransferId: string | null = null;
+  let newlyCovered = 0;
+
+  if (existing.transfer) {
+    // Já existe transferência ativa (não cancelada/falha) para este pedido; acompanha sem duplicar.
+    if (isTransferDone(existing.transfer?.status)) {
+      return { covered: 0, pending: false, transferId: null, rootCtx: root };
+    }
+    trackedTransferId = existing.transfer?.id ? String(existing.transfer.id) : null;
+  } else {
+    try {
+      const res = await fetch(`${root.baseUrl}/transfers`, {
+        method: 'POST',
+        headers: { access_token: root.apiKey, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          value: shortfall,
+          walletId,
+          externalReference: ref,
+          description: `AçaíFood: cobertura da tarifa Pix para estorno do pedido #${orderId.substring(0, 8)}`
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data?.errors) {
+        console.warn('[SellerRefund] Falha ao cobrir tarifa do estorno:', describeAsaasError(data, res.status));
+        return none;
+      }
+      if (isTransferFailed(data?.status)) {
+        const failReason = data?.failReason || `Transferência ${String(data?.status).toLowerCase()} no Asaas`;
+        return { covered: 0, pending: false, transferId: null, rootCtx: root, cancelledByAsaas: true, failReason };
+      }
+      trackedTransferId = data?.id ? String(data.id) : null;
+      newlyCovered = shortfall;
+    } catch (err) {
+      console.warn('[SellerRefund] Erro de rede ao cobrir tarifa do estorno:', err);
       return none;
     }
-    createdTransferId = data?.id ? String(data.id) : null;
-  } catch (err) {
-    console.warn('[SellerRefund] Erro de rede ao cobrir tarifa do estorno:', err);
-    return none;
   }
 
-  // A transferência interna pode ficar alguns segundos "pendente"; aguarda o saldo aparecer na loja
+  // R84: aguarda até 30s (15 × 2s) monitorando saldo da loja E status real da transferência no Asaas.
+  // Se o Asaas cancelar/recusar durante a validação, aborta imediatamente com motivo claro.
   let arrived = false;
-  for (let i = 0; i < 8; i++) {
-    await sleep(1500);
+  let transferConfirmedDone = false;
+  for (let i = 0; i < FEE_POLL_MAX_ATTEMPTS; i++) {
+    await sleep(FEE_POLL_INTERVAL_MS);
     const b = await getBalance(sellerCtx);
-    if (b !== null && b >= needFromSeller - 0.001) { arrived = true; break; }
+    if (b !== null && b >= needFromSeller - 0.001) {
+      arrived = true;
+      break;
+    }
+    if (trackedTransferId) {
+      const tr = await getTransferById(root.baseUrl, root.apiKey, trackedTransferId);
+      if (tr.ok && tr.transfer) {
+        if (isTransferFailed(tr.transfer.status)) {
+          const failReason = tr.transfer.failReason || `Transferência ${String(tr.transfer.status).toLowerCase()} no Asaas`;
+          console.warn(`[SellerRefund] Cobertura ${trackedTransferId} falhou/cancelada no Asaas: ${failReason}`);
+          return { covered: 0, pending: false, transferId: null, rootCtx: root, cancelledByAsaas: true, failReason };
+        }
+        if (isTransferDone(tr.transfer.status)) {
+          transferConfirmedDone = true;
+          // Dá uma checagem extra imediata no saldo da loja após confirmação DONE
+          const bAfter = await getBalance(sellerCtx);
+          if (bAfter !== null && bAfter >= needFromSeller - 0.001) {
+            arrived = true;
+            break;
+          }
+        }
+      }
+    }
   }
-  return { covered: shortfall, pending: !arrived, transferId: createdTransferId, rootCtx: root };
+
+  // Nunca retorna transferId para cancelamento se o Asaas já efetivou a transferência (DONE)
+  return {
+    covered: newlyCovered,
+    pending: !arrived && !transferConfirmedDone,
+    transferId: transferConfirmedDone ? null : trackedTransferId,
+    rootCtx: root
+  };
 }
 
 /**
@@ -211,15 +264,27 @@ export async function refundSellerSplitPayment(params: {
   const feePayer = await getRefundFeePayer();
   if (feePayer === 'PLATFORM' && orderId && issuerPartnerId && value > 0) {
     const cov = await coverFeeShortfall({ orderId, sellerCtx, issuerPartnerId, needFromSeller, feeCap });
+    if (cov.cancelledByAsaas) {
+      return {
+        ok: false,
+        httpStatus: 409,
+        data: { refundFeeCancelledByAsaas: true, failReason: cov.failReason || null },
+        error:
+          `A cobertura da tarifa Pix (R$ ${feeCap.toFixed(2)}) pela Conta Master foi cancelada pelo Asaas (${cov.failReason || 'validação de saque recusada ou indisponível'}). Confira a URL do Mecanismo de Validação de Saque no painel do Asaas (com www) ou altere o pagador da tarifa no Admin.`,
+        refundedValue: value,
+        splitRefunded: splitSum,
+        feeCovered: 0,
+        feePending: false
+      };
+    }
     feeCovered = cov.covered;
     feePending = cov.pending;
     feeTransferId = cov.transferId;
     feeRootCtx = cov.rootCtx;
   }
 
-  // R75: se a cobertura de R$ 0,99 não entrou na subconta da loja nos 12s (ficou pendente de
-  // aprovação na Conta Master), cancela imediatamente no Asaas para não deixar transferência órfã
-  // caso o pedido siga em frente e seja entregue.
+  // R75/R84: se após 30s a cobertura da tarifa ainda estiver pendente de aprovação na Conta Master,
+  // cancela automaticamente no Asaas para não deixar transferência órfã caso o pedido siga em frente.
   if (feePending && feeTransferId) {
     const cancelled = await cancelPendingTransfer(feeRootCtx, feeTransferId);
     if (cancelled) {
@@ -228,7 +293,7 @@ export async function refundSellerSplitPayment(params: {
         httpStatus: 409,
         data: { refundFeeAutoCancelled: true, transferId: feeTransferId },
         error:
-          'A cobertura automática da tarifa Pix (R$ 0,99) pela Conta Master ficou pendente de aprovação no Asaas e foi cancelada automaticamente para não reter saldo. Libere transferências internas automáticas no Asaas ou altere o pagador da tarifa de estorno no painel Admin.',
+          `A cobertura automática da tarifa Pix (R$ ${feeCap.toFixed(2)}) pela Conta Master ficou pendente de aprovação no Asaas por mais de 30s e foi cancelada automaticamente para não reter saldo. Ative o Mecanismo de Validação de Saque no Asaas (URL com www) e desative o evento crítico manual para API, ou altere o pagador da tarifa no painel Admin.`,
         refundedValue: value,
         splitRefunded: splitSum,
         feeCovered: 0,
@@ -252,8 +317,8 @@ export async function refundSellerSplitPayment(params: {
   const data = await res.json().catch(() => ({}));
   const ok = res.ok && !data?.errors;
 
-  // Se o estorno falhou e ainda havia transferência pendente de cobertura, tenta cancelar automaticamente
-  if (!ok && feeTransferId) {
+  // Se o estorno falhou e a transferência de cobertura ainda estava pendente, tenta cancelar automaticamente
+  if (!ok && feePending && feeTransferId) {
     await cancelPendingTransfer(feeRootCtx, feeTransferId);
   }
 

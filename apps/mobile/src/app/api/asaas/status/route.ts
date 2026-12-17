@@ -361,6 +361,10 @@ export async function POST(request: Request) {
               await supabase.from('incident_logs').insert({
                 order_id: currentOrder.id,
                 action_type: 'PAYMENT_VALUE_MISMATCH',
+                category: 'FINANCEIRO',
+                title: 'Divergência de valor no pagamento Pix',
+                severity: 'HIGH',
+                status: 'OPEN',
                 description: `Valor pago no Asaas (R$ ${receivedAmount}) difere do valor cobrado (R$ ${expectedAmount})`,
                 created_at: new Date().toISOString()
               });
@@ -380,6 +384,10 @@ export async function POST(request: Request) {
             await supabase.from('incident_logs').insert({
               order_id: currentOrder?.id || null,
               action_type: 'PAYMENT_AFTER_CANCEL',
+              category: 'FINANCEIRO',
+              title: 'Pix recebido após cancelamento do pedido',
+              severity: 'HIGH',
+              status: 'OPEN',
               description: `Pix recebido após cancelamento do pedido (Cobrança #${paymentId}, R$ ${payment?.value}). Auto-estorno disparado.`,
               created_at: new Date().toISOString()
             });

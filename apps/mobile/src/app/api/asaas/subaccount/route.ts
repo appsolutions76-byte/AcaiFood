@@ -9,6 +9,7 @@ import { logAsaasRequest } from '@/lib/asaasRequestLog';
 import { cleanDoc, maskEmail } from '@/lib/accountGroup';
 import { cpfCnpjErrorMessage, isValidCpfCnpj, onlyDocDigits } from '@/lib/document';
 import { checkSubaccountCostGate, releaseFounderReservation } from '@/lib/subaccountCostGate';
+import { normalizeCanonicalAppBaseUrl, SUBACCOUNT_FINANCIAL_WEBHOOK_EVENTS } from '@/lib/paymentAccount';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,9 +36,9 @@ const ACCOUNT_STATUS_EVENTS = [
 ];
 
 function getAppBaseUrl(request: Request): string {
-  const fromEnv = (process.env.APP_BASE_URL || process.env.NEXT_PUBLIC_APP_URL || '').trim();
-  if (fromEnv) return fromEnv.replace(/\/$/, '');
-  return new URL(request.url).origin;
+  const fromEnv = normalizeCanonicalAppBaseUrl(process.env.APP_BASE_URL || process.env.NEXT_PUBLIC_APP_URL || '');
+  if (fromEnv) return fromEnv;
+  return normalizeCanonicalAppBaseUrl(new URL(request.url).origin);
 }
 
 export async function POST(request: Request) {
@@ -381,23 +382,37 @@ export async function POST(request: Request) {
         incomeValue: effectiveIncome,
       };
 
-      // Webhook de situação da conta da subconta → /api/asaas/account-webhook
+      // Webhooks da subconta: situação cadastral (/account-webhook) + cobranças e transferências (/status)
       const webhookToken = (process.env.ASAAS_WEBHOOK_TOKEN || '').trim();
       const webhookEmail = (process.env.ASAAS_WEBHOOK_EMAIL || '').trim();
       if (webhookToken && webhookEmail) {
-        accountPayload.webhooks = [{
-          name: 'AcaiFood - situacao da conta',
-          url: `${getAppBaseUrl(request)}/api/asaas/account-webhook`,
-          email: webhookEmail,
-          enabled: true,
-          interrupted: false,
-          apiVersion: 3,
-          authToken: webhookToken,
-          sendType: 'SEQUENTIALLY',
-          events: ACCOUNT_STATUS_EVENTS
-        }];
+        const appBase = getAppBaseUrl(request);
+        accountPayload.webhooks = [
+          {
+            name: 'AcaiFood - situacao da conta',
+            url: `${appBase}/api/asaas/account-webhook`,
+            email: webhookEmail,
+            enabled: true,
+            interrupted: false,
+            apiVersion: 3,
+            authToken: webhookToken,
+            sendType: 'SEQUENTIALLY',
+            events: ACCOUNT_STATUS_EVENTS
+          },
+          {
+            name: 'AcaiFood - cobrancas e transferencias',
+            url: `${appBase}/api/asaas/status`,
+            email: webhookEmail,
+            enabled: true,
+            interrupted: false,
+            apiVersion: 3,
+            authToken: webhookToken,
+            sendType: 'SEQUENTIALLY',
+            events: [...SUBACCOUNT_FINANCIAL_WEBHOOK_EVENTS]
+          }
+        ];
       } else {
-        console.warn('[Subaccount] ASAAS_WEBHOOK_TOKEN/ASAAS_WEBHOOK_EMAIL ausentes: webhook de situação da conta não cadastrado (o cron de reserva sincroniza o status).');
+        console.warn('[Subaccount] ASAAS_WEBHOOK_TOKEN/ASAAS_WEBHOOK_EMAIL ausentes: webhooks da subconta não cadastrados (o cron de reserva sincroniza o status).');
       }
 
       Object.keys(accountPayload).forEach(k => {

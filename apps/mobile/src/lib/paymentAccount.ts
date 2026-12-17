@@ -131,12 +131,86 @@ export function sellerNetFromPricing(p: any): number {
 }
 
 const receivingReady = new Map<string, number>();
+const transferWebhookReady = new Map<string, number>();
+
+export const SUBACCOUNT_FINANCIAL_WEBHOOK_EVENTS = [
+  'PAYMENT_RECEIVED',
+  'PAYMENT_CONFIRMED',
+  'PAYMENT_REFUNDED',
+  'PAYMENT_REFUND_IN_PROGRESS',
+  'PAYMENT_DELETED',
+  'TRANSFER_DONE',
+  'TRANSFER_FAILED',
+  'TRANSFER_CANCELLED'
+] as const;
+
+export function normalizeCanonicalAppBaseUrl(rawUrl: string): string {
+  const cleaned = String(rawUrl || '').trim().replace(/\/$/, '');
+  if (!cleaned) return '';
+  // R84: evita domínio raiz sem www (retorna HTTP 308 na Vercel, que webhooks do Asaas não seguem)
+  return cleaned.replace(/^https?:\/\/acaifood\.app\.br$/i, 'https://www.acaifood.app.br');
+}
 
 function appBaseUrl(): string {
-  const fromEnv = String(process.env.APP_BASE_URL || process.env.NEXT_PUBLIC_APP_URL || '').trim();
-  if (fromEnv) return fromEnv.replace(/\/$/, '');
+  const fromEnv = normalizeCanonicalAppBaseUrl(process.env.APP_BASE_URL || process.env.NEXT_PUBLIC_APP_URL || '');
+  if (fromEnv) return fromEnv;
   const vercel = String(process.env.VERCEL_PROJECT_PRODUCTION_URL || '').trim();
-  return vercel ? `https://${vercel}` : '';
+  return vercel ? normalizeCanonicalAppBaseUrl(`https://${vercel}`) : '';
+}
+
+/**
+ * Garante que a subconta possui webhook em /api/asaas/status recebendo eventos TRANSFER_*
+ * (e PAYMENT_*). Útil também para motoboys/entregadores que nunca emitem cobrança no checkout,
+ * garantindo conciliação em tempo real dos saques Pix. Idempotente e com cache de 1h em memória.
+ */
+export async function ensureSubaccountTransferWebhook(partnerId: string): Promise<{ ok: boolean; error?: string }> {
+  const last = transferWebhookReady.get(partnerId);
+  if (last && Date.now() - last < 60 * 60 * 1000) return { ok: true };
+
+  const ctx = await getPartnerCtx(partnerId);
+  if (!ctx) return { ok: false, error: 'Subconta sem chave de API guardada' };
+
+  const token = String(process.env.ASAAS_WEBHOOK_TOKEN || '').trim();
+  const email = String(process.env.ASAAS_WEBHOOK_EMAIL || '').trim();
+  const base = appBaseUrl();
+  if (!token || !email || !base) {
+    console.warn('[paymentAccount] ASAAS_WEBHOOK_TOKEN/ASAAS_WEBHOOK_EMAIL/APP_BASE_URL ausentes: webhook da subconta não verificado.');
+    return { ok: true };
+  }
+
+  const headers = { access_token: ctx.apiKey, 'Content-Type': 'application/json' };
+  const url = `${base}/api/asaas/status`;
+  try {
+    const whRes = await fetch(`${ctx.baseUrl}/webhooks`, { headers, cache: 'no-store' });
+    const wh = whRes.ok ? await whRes.json() : null;
+    const exists = Array.isArray(wh?.data) && wh.data.some((w: any) => String(w?.url || '') === url);
+    if (!exists) {
+      const createWh = await fetch(`${ctx.baseUrl}/webhooks`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          name: 'AcaiFood - cobrancas e transferencias',
+          url,
+          email,
+          enabled: true,
+          interrupted: false,
+          apiVersion: 3,
+          authToken: token,
+          sendType: 'SEQUENTIALLY',
+          events: [...SUBACCOUNT_FINANCIAL_WEBHOOK_EVENTS]
+        })
+      });
+      if (!createWh.ok) {
+        const err = await createWh.json().catch(() => null);
+        console.warn(`[paymentAccount] Não foi possível criar webhook da subconta: ${err?.errors?.[0]?.description || createWh.status}`);
+      }
+    }
+  } catch (e: any) {
+    console.warn('[paymentAccount] Falha ao verificar webhook da subconta:', e?.message);
+  }
+
+  transferWebhookReady.set(partnerId, Date.now());
+  return { ok: true };
 }
 
 /**
@@ -174,52 +248,8 @@ export async function ensureSubaccountReceiving(partnerId: string): Promise<{ ok
     console.warn('[paymentAccount] Falha ao verificar chave Pix da subconta:', e?.message);
   }
 
-  // 2. Webhook de cobranças
-  const token = String(process.env.ASAAS_WEBHOOK_TOKEN || '').trim();
-  const email = String(process.env.ASAAS_WEBHOOK_EMAIL || '').trim();
-  const base = appBaseUrl();
-  if (token && email && base) {
-    const url = `${base}/api/asaas/status`;
-    try {
-      const whRes = await fetch(`${ctx.baseUrl}/webhooks`, { headers, cache: 'no-store' });
-      const wh = whRes.ok ? await whRes.json() : null;
-      const exists = Array.isArray(wh?.data) && wh.data.some((w: any) => String(w?.url || '') === url);
-      if (!exists) {
-        const createWh = await fetch(`${ctx.baseUrl}/webhooks`, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            name: 'AcaiFood - cobrancas e transferencias',
-            url,
-            email,
-            enabled: true,
-            interrupted: false,
-            apiVersion: 3,
-            authToken: token,
-            sendType: 'SEQUENTIALLY',
-            events: [
-              'PAYMENT_RECEIVED',
-              'PAYMENT_CONFIRMED',
-              'PAYMENT_REFUNDED',
-              'PAYMENT_REFUND_IN_PROGRESS',
-              'PAYMENT_DELETED',
-              'TRANSFER_DONE',
-              'TRANSFER_FAILED',
-              'TRANSFER_CANCELLED'
-            ]
-          })
-        });
-        if (!createWh.ok) {
-          const err = await createWh.json().catch(() => null);
-          console.warn(`[paymentAccount] Não foi possível criar webhook da subconta: ${err?.errors?.[0]?.description || createWh.status}`);
-        }
-      }
-    } catch (e: any) {
-      console.warn('[paymentAccount] Falha ao verificar webhook da subconta:', e?.message);
-    }
-  } else {
-    console.warn('[paymentAccount] ASAAS_WEBHOOK_TOKEN/ASAAS_WEBHOOK_EMAIL/APP_BASE_URL ausentes: webhook da subconta não verificado (a consulta de status cobre).');
-  }
+  // 2. Webhook de cobranças e transferências
+  await ensureSubaccountTransferWebhook(partnerId);
 
   receivingReady.set(partnerId, Date.now());
   return { ok: true };

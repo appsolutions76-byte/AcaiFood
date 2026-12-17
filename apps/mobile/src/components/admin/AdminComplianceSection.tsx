@@ -629,7 +629,8 @@ function SubaccountsPanel({ toast }: { toast: (m: string) => void }) {
     const qDigits = searchQuery.replace(/\D/g, '');
 
     return rows.filter(r => {
-      if (onlyAttention && !(r.status === 'NEEDS_ADMIN' || r.status === 'REJECTED' || (r.accountId && !r.hasApiKey))) {
+      const hasRejectedDoc = String(r.detail?.documentation || '').toUpperCase() === 'REJECTED';
+      if (onlyAttention && !(r.status === 'NEEDS_ADMIN' || r.status === 'REJECTED' || hasRejectedDoc || (r.accountId && !r.hasApiKey))) {
         return false;
       }
       if (statusFilter !== 'ALL' && String(r.status || '') !== statusFilter) {

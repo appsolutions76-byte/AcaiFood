@@ -110,6 +110,11 @@ async function markOrderRoleDone(orderId: string, role: Role) {
   await supabase.from('orders').update({ [roleFlag(role)]: true }).eq('id', orderId);
 }
 
+async function markOrderRolePending(orderId: string, role: Role) {
+  const supabase = getSupabaseAdmin();
+  await supabase.from('orders').update({ [roleFlag(role)]: false }).eq('id', orderId);
+}
+
 async function loadPartnerAccount(partnerId: string) {
   const supabase = getSupabaseAdmin();
   const { data } = await supabase
@@ -303,6 +308,8 @@ async function applyTransferState(
       last_error: reason,
       updated_at: nowIso
     }).eq('id', settlementId);
+    // R84: garante que payout_*_done reflita o estado real (não pago) quando a transferência falha/cancela
+    await markOrderRolePending(orderId, role);
     return { settlementId, status: nextStatus, error: reason };
   }
 
