@@ -3010,10 +3010,12 @@ export default function StorefrontPage() {
                       type="button"
                       onClick={() => handleGetGpsLocation(true)}
                       disabled={isLocating}
-                      className={`w-full py-3 px-4 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition active:scale-[0.98] disabled:opacity-60 cursor-pointer ${
+                      className={`relative w-full py-3.5 px-4 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition active:scale-[0.98] disabled:opacity-60 cursor-pointer ${
                         checkoutLocationConfirmed && gpsLocation
                           ? 'bg-white dark:bg-zinc-800 text-emerald-700 dark:text-emerald-300 border border-emerald-400 dark:border-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/50'
-                          : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-md shadow-emerald-600/25'
+                          : isLocating
+                            ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/25'
+                            : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-lg shadow-emerald-500/40 ring-2 ring-emerald-400/80 ring-offset-2 ring-offset-purple-50 dark:ring-offset-zinc-900 animate-pulse'
                       }`}
                     >
                       {isLocating ? (
@@ -3028,6 +3030,10 @@ export default function StorefrontPage() {
                         </>
                       ) : (
                         <>
+                          <span className="relative flex h-2.5 w-2.5 shrink-0">
+                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-90" />
+                            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-white" />
+                          </span>
                           <Navigation className="w-4 h-4 shrink-0" />
                           Atualizar Localização Atual
                         </>
