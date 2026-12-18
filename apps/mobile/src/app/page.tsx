@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore, Suspense } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { ShoppingCart, BookOpen, MessageSquare, Share2, RefreshCw, Menu, X, Home, Search, ClipboardList, User, ChevronRight, Store, MapPin, Zap, Navigation, Clock, LayoutGrid, List, Star, SlidersHorizontal, ArrowUpDown, Sparkles, Plus, Utensils, UtensilsCrossed, Snowflake, ChevronDown, ChevronUp, ArrowLeft, CheckSquare, Square, Check, FileText, Headphones, Palmtree, Soup, Lock } from "lucide-react";
+import { ShoppingCart, BookOpen, MessageSquare, Share2, RefreshCw, Menu, X, Home, Search, ClipboardList, User, ChevronRight, Store, MapPin, Zap, Navigation, Clock, LayoutGrid, List, Star, SlidersHorizontal, ArrowUpDown, Sparkles, Plus, Utensils, UtensilsCrossed, Snowflake, ChevronDown, ChevronUp, ArrowLeft, CheckSquare, Square, Check, FileText, Headphones, Palmtree, Soup, Lock, AlertTriangle, ExternalLink } from "lucide-react";
 import { ProductThumbnail } from "@/components/ProductThumbnail";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAppStore, haversineKm, getRouteDistanceKm, getEstimatedRouteDistanceSync, getRatesForCity, calculateOrderFreight, isCityFeatureEnabled } from "@/store/useAppStore";
@@ -123,12 +123,12 @@ export default function StorefrontPage() {
   const [historyFilter, setHistoryFilter] = useState<'all' | 'delivered' | 'canceled'>('all');
   const { cart, addToCart, removeFromCart, updateCartQuantity } = store;
 
-  const [addressMode, setAddressMode] = useState<'profile' | 'gps' | 'custom'>('profile');
   const [customAddress, setCustomAddress] = useState("");
   const [customReference, setCustomReference] = useState("");
   const [gpsLocation, setGpsLocation] = useState<{ lat: number; lng: number; address?: string; accuracy?: number } | null>(null);
+  const [checkoutLocationConfirmed, setCheckoutLocationConfirmed] = useState(false);
+  const [gpsErrorMsg, setGpsErrorMsg] = useState<string | null>(null);
   const [isLocating, setIsLocating] = useState(false);
-  const [isSavingHomeGps, setIsSavingHomeGps] = useState(false);
   const [updatingOrderGpsId, setUpdatingOrderGpsId] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -201,6 +201,14 @@ export default function StorefrontPage() {
 
   const hasConfirmedHomeGps = isValidCoord(currentUser?.lat, currentUser?.lng) && !isDefaultFallbackCoord(currentUser?.lat, currentUser?.lng);
 
+  // Sempre exige nova confirmação da localização atual ao abrir o modal de checkout ou trocar de loja
+  useEffect(() => {
+    if (checkoutModalOpen) {
+      setCheckoutLocationConfirmed(false);
+      setGpsErrorMsg(null);
+    }
+  }, [checkoutModalOpen, cart.storeId]);
+
   // Proativamente busca a distância real pelas ruas via OSRM para a loja em foco
   const activeTargetStoreId = selectedStoreId || cart.storeId;
   const [, setRouteDistTick] = useState(0);
@@ -208,94 +216,78 @@ export default function StorefrontPage() {
     if (!activeTargetStoreId) return;
     const loja = store.users?.[activeTargetStoreId];
     if (!loja || !isValidCoord(loja.lat, loja.lng) || isDefaultFallbackCoord(loja.lat, loja.lng)) return;
-    const useSessionGps = (addressMode === 'gps' || !hasConfirmedHomeGps) && gpsLocation;
-    const userLat = (useSessionGps ? gpsLocation?.lat : undefined) ?? (hasConfirmedHomeGps ? currentUser?.lat : undefined);
-    const userLng = (useSessionGps ? gpsLocation?.lng : undefined) ?? (hasConfirmedHomeGps ? currentUser?.lng : undefined);
+    const userLat = gpsLocation?.lat ?? (hasConfirmedHomeGps ? currentUser?.lat : undefined);
+    const userLng = gpsLocation?.lng ?? (hasConfirmedHomeGps ? currentUser?.lng : undefined);
     if (!isValidCoord(userLat, userLng) || isDefaultFallbackCoord(userLat, userLng)) return;
     getRouteDistanceKm(loja.lat!, loja.lng!, userLat!, userLng!).then(() => {
       setRouteDistTick(t => t + 1);
     });
-  }, [activeTargetStoreId, addressMode, hasConfirmedHomeGps, currentUser?.lat, currentUser?.lng, gpsLocation?.lat, gpsLocation?.lng]);
+  }, [activeTargetStoreId, hasConfirmedHomeGps, currentUser?.lat, currentUser?.lng, gpsLocation?.lat, gpsLocation?.lng]);
 
-  // R77: captura o GPS atual SOMENTE para a sessão/pedido atual ("Onde Estou Agora" — ex.: casa de amigo, trabalho, rua).
-  // Nunca sobrescreve o endereço fixo de casa salvo no perfil do cliente (users.latitude/longitude).
-  const handleGetGpsLocation = () => {
+  // Captura o GPS atual SOMENTE para a sessão/pedido atual, nunca sobrescrevendo o endereço fixo do perfil.
+  const handleGetGpsLocation = (forCheckout = false) => {
     if (typeof window === 'undefined' || !navigator.geolocation) {
-      alert("Geolocalização não é suportada pelo seu navegador.");
+      const msg = "Seu navegador não suporta geolocalização. Abra o app no navegador do celular com GPS ativo para confirmar sua localização.";
+      if (forCheckout) {
+        setCheckoutLocationConfirmed(false);
+        setGpsErrorMsg(msg);
+      } else {
+        alert(msg);
+      }
       return;
     }
     setIsLocating(true);
+    setGpsErrorMsg(null);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         const lat = pos.coords.latitude;
         const lng = pos.coords.longitude;
         const accuracy = Number.isFinite(pos.coords.accuracy) ? Math.round(pos.coords.accuracy) : undefined;
+        if (!isValidCoord(lat, lng) || isDefaultFallbackCoord(lat, lng)) {
+          setIsLocating(false);
+          if (forCheckout) {
+            setCheckoutLocationConfirmed(false);
+            setGpsErrorMsg("Não foi possível obter coordenadas válidas do GPS. Ative a alta precisão do aparelho e tente novamente.");
+          }
+          return;
+        }
         setGpsLocation({
           lat,
           lng,
           accuracy,
-          address: `Localização GPS (${lat.toFixed(5)}, ${lng.toFixed(5)})`
+          address: `Localização Atual GPS (${lat.toFixed(5)}, ${lng.toFixed(5)})`
         });
-        setAddressMode('gps');
+        if (forCheckout) {
+          setCheckoutLocationConfirmed(true);
+        }
+        setGpsErrorMsg(null);
         setIsLocating(false);
         if (accuracy && accuracy > 80) {
-          showToast(`⚠️ GPS capturado (±${accuracy}m — sinal fraco). Confira o pino no Google Maps.`);
+          showToast(`GPS capturado (±${accuracy}m — sinal fraco). Confira o pino no mapa se necessário.`);
         } else {
-          showToast(`📍 GPS atual capturado${accuracy ? ` (±${accuracy}m)` : ''}! Válido só para este pedido.`);
+          showToast(`Localização atual confirmada${accuracy ? ` (±${accuracy}m)` : ''}!`);
         }
       },
-      (_err) => {
+      (err) => {
         setIsLocating(false);
-        alert("Não foi possível obter sua localização GPS. Verifique se a permissão de localização do seu navegador está autorizada.");
-      },
-      { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
-    );
-  };
-
-  // R77: ação explícita para atualizar o GPS fixo do endereço residencial cadastrado (Casa)
-  const handleSaveHomeGps = () => {
-    if (!currentUser?.id) return;
-    if (typeof window === 'undefined' || !navigator.geolocation) {
-      alert("Geolocalização não é suportada pelo seu navegador.");
-      return;
-    }
-    const ok = window.confirm(
-      "Deseja salvar sua posição GPS atual como a localização fixa do seu endereço de cadastro (Casa)?\n\nUse esta opção apenas se você estiver fisicamente em casa agora."
-    );
-    if (!ok) return;
-
-    setIsSavingHomeGps(true);
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const lat = pos.coords.latitude;
-        const lng = pos.coords.longitude;
-        const accuracy = Number.isFinite(pos.coords.accuracy) ? Math.round(pos.coords.accuracy) : undefined;
-        try {
-          const { getAuthHeaders } = await import('@/lib/supabase');
-          const headers = await getAuthHeaders();
-          const res = await fetch('/api/user/location', {
-            method: 'POST',
-            headers,
-            body: JSON.stringify({ latitude: lat, longitude: lng })
-          });
-          if (!res.ok) {
-            const errData = await res.json().catch(() => ({}));
-            throw new Error(errData?.error || 'Falha ao salvar GPS de casa');
-          }
-          useAppStore.getState().setLocalUserLocation(currentUser.id, lat, lng);
-          setAddressMode('profile');
-          showToast(`🏠 GPS do seu endereço de casa salvo${accuracy ? ` (±${accuracy}m)` : ''}!`);
-        } catch (err: any) {
-          alert(err?.message || "Erro ao salvar GPS do seu endereço de cadastro.");
-        } finally {
-          setIsSavingHomeGps(false);
+        if (forCheckout) {
+          setCheckoutLocationConfirmed(false);
+        }
+        let msg = "Não foi possível obter sua localização atual. Ative o GPS do aparelho e toque novamente em 'Atualizar Localização Atual'.";
+        if (err?.code === 1) {
+          msg = "Permissão de localização bloqueada no navegador. Toque no ícone de cadeado/configurações na barra de endereço, permita 'Localização' para o AçaíFood e clique novamente no botão acima.";
+        } else if (err?.code === 2) {
+          msg = "Sinal de GPS indisponível no momento. Ative a localização (GPS) nas configurações do celular, chegue perto de uma área aberta e tente novamente.";
+        } else if (err?.code === 3) {
+          msg = "Tempo esgotado ao buscar o GPS. Verifique se o GPS do celular está ligado e toque novamente em 'Atualizar Localização Atual'.";
+        }
+        if (forCheckout) {
+          setGpsErrorMsg(msg);
+        } else {
+          alert(msg);
         }
       },
-      () => {
-        setIsSavingHomeGps(false);
-        alert("Não foi possível obter sua localização GPS. Verifique se a permissão está ativa.");
-      },
-      { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
     );
   };
 
@@ -487,9 +479,8 @@ export default function StorefrontPage() {
     const loja = store.users?.[lojaId];
     const isSupplier = loja?.role === 'fornecedor';
     const orderType = isSupplier ? 'B2B' : 'B2C';
-    const useSessionGps = (addressMode === 'gps' || !hasConfirmedHomeGps) && gpsLocation;
-    const userLat = (useSessionGps ? gpsLocation?.lat : undefined) ?? (hasConfirmedHomeGps ? currentUser?.lat : undefined);
-    const userLng = (useSessionGps ? gpsLocation?.lng : undefined) ?? (hasConfirmedHomeGps ? currentUser?.lng : undefined);
+    const userLat = gpsLocation?.lat ?? (hasConfirmedHomeGps ? currentUser?.lat : undefined);
+    const userLng = gpsLocation?.lng ?? (hasConfirmedHomeGps ? currentUser?.lng : undefined);
     const hasLojaCoord = Boolean(loja && isValidCoord(loja.lat, loja.lng) && !isDefaultFallbackCoord(loja.lat, loja.lng));
     const hasUserCoord = isValidCoord(userLat, userLng) && !isDefaultFallbackCoord(userLat, userLng);
     if (!loja || !hasLojaCoord || !hasUserCoord) {
@@ -665,6 +656,11 @@ export default function StorefrontPage() {
       return;
     }
 
+    if (!checkoutLocationConfirmed || !gpsLocation || !isValidCoord(gpsLocation.lat, gpsLocation.lng)) {
+      setGpsErrorMsg("Clique primeiro em 'Atualizar Localização Atual' para confirmar onde você está antes de pagar via Pix.");
+      return;
+    }
+
     if (!currentUser) {
       if (!guestName.trim()) {
         alert("Por favor, informe seu Nome Completo para a entrega.");
@@ -683,14 +679,10 @@ export default function StorefrontPage() {
         alert("Por favor, crie uma senha simples de pelo menos 6 dígitos.");
         return;
       }
-      if (addressMode === 'custom' && !customAddress.trim()) {
-        alert("Por favor, informe seu Endereço de Entrega.");
-        return;
-      }
 
       setIsRegisteringGuest(true);
       try {
-        const finalAddress = customAddress.trim() || gpsLocation?.address || 'Belém';
+        const finalAddress = customAddress.trim() || gpsLocation.address || 'Localização Atual GPS';
         const regRes = await store.registerUser({
           name: guestName.trim(),
           email: guestEmail.trim(),
@@ -698,8 +690,8 @@ export default function StorefrontPage() {
           endereco: finalAddress,
           cidade: storeUser?.cidade || 'Belém',
           bairro: storeUser?.bairro || 'Central',
-          lat: gpsLocation?.lat,
-          lng: gpsLocation?.lng,
+          lat: gpsLocation.lat,
+          lng: gpsLocation.lng,
           role: 'cliente',
           icon: '👤',
           password: guestPassword,
@@ -726,6 +718,11 @@ export default function StorefrontPage() {
   const processCheckout = async (overrideCpf?: string) => {
     if (!cart.storeId || cart.items.length === 0) return;
 
+    if (!checkoutLocationConfirmed || !gpsLocation || !isValidCoord(gpsLocation.lat, gpsLocation.lng)) {
+      setGpsErrorMsg("Clique primeiro em 'Atualizar Localização Atual' para confirmar onde você está antes de pagar via Pix.");
+      return;
+    }
+
     const rawCpf = overrideCpf || cpfInputValue || store.currentUser?.cpfCnpj || (store.currentUser?.id ? store.users[store.currentUser.id]?.cpfCnpj : undefined);
     const cleanedCpf = rawCpf ? String(rawCpf).replace(/\D/g, '') : '';
 
@@ -735,49 +732,20 @@ export default function StorefrontPage() {
       return;
     }
 
-    let deliveryInfo: { address?: string; lat?: number; lng?: number; reference?: string; isCustomAddress?: boolean } | undefined = undefined;
-
-    if (addressMode === 'gps') {
-      if (!gpsLocation) {
-        alert("Clique em 'Obter GPS' para capturar sua posição atual antes de finalizar o pedido.");
-        return;
-      }
-      if (!customReference.trim()) {
-        alert("Informe um ponto de referência (ex: Casa do João, nº 42, portão branco) para o entregador encontrar você no GPS atual.");
-        return;
-      }
-      deliveryInfo = {
-        address: gpsLocation.address || 'Localização GPS (Onde estou agora)',
-        lat: gpsLocation.lat,
-        lng: gpsLocation.lng,
-        reference: customReference.trim()
-      };
-    } else if (addressMode === 'custom') {
-      if (!customAddress.trim()) {
-        alert("Por favor, digite o endereço completo de entrega (Rua, Bairro e Número).");
-        return;
-      }
-      deliveryInfo = {
-        address: customAddress.trim(),
-        reference: customReference.trim() || undefined,
-        isCustomAddress: true
-      };
-    } else {
-      // Modo 1 ('profile'): endereço fixo de casa cadastrado no perfil do cliente
-      const latestUser = useAppStore.getState().currentUser || currentUser;
-      const latestHasConfirmedHomeGps = isValidCoord(latestUser?.lat, latestUser?.lng) && !isDefaultFallbackCoord(latestUser?.lat, latestUser?.lng);
-      deliveryInfo = {
-        address: latestUser?.endereco || customAddress.trim() || undefined,
-        lat: latestHasConfirmedHomeGps ? latestUser?.lat : undefined,
-        lng: latestHasConfirmedHomeGps ? latestUser?.lng : undefined,
-        reference: customReference.trim() || undefined
-      };
-    }
+    const gpsAddressLabel = gpsLocation.address || `Localização Atual GPS (${gpsLocation.lat.toFixed(5)}, ${gpsLocation.lng.toFixed(5)})`;
+    const deliveryInfo: { address?: string; lat?: number; lng?: number; reference?: string; isCustomAddress?: boolean } = {
+      address: customAddress.trim() ? `${gpsAddressLabel} — ${customAddress.trim()}` : gpsAddressLabel,
+      lat: gpsLocation.lat,
+      lng: gpsLocation.lng,
+      reference: customReference.trim() || undefined
+    };
 
     const isSupplier = store.users?.[cart.storeId]?.role === 'fornecedor';
     const orderType = isSupplier ? 'B2B' : 'B2C';
     const res: any = await store.criarPedido(orderType, cart.storeId, deliveryInfo, cleanedCpf);
     setCheckoutModalOpen(false);
+    setCheckoutLocationConfirmed(false);
+    setGpsErrorMsg(null);
     
     if (res && typeof res === 'object') {
       if (res.error && (res.error.toLowerCase().includes('cpf') || res.error.toLowerCase().includes('cnpj'))) {
@@ -1237,7 +1205,7 @@ export default function StorefrontPage() {
             ) : null}
 
             <button
-              onClick={handleGetGpsLocation}
+              onClick={() => handleGetGpsLocation(false)}
               disabled={isLocating}
               className="text-xs bg-emerald-500 hover:bg-emerald-600 text-white font-bold px-3.5 py-2 rounded-xl shadow-md flex items-center gap-1.5 transition active:scale-95 cursor-pointer shrink-0"
               title="Calibrar sua localização GPS para ver distâncias exatas"
@@ -1294,7 +1262,7 @@ export default function StorefrontPage() {
                           <button 
                             onClick={() => {
                               const origValid = isValidCoord(selLoja?.lat, selLoja?.lng) && !isDefaultFallbackCoord(selLoja?.lat, selLoja?.lng);
-                              const useSess = (addressMode === 'gps' || !hasConfirmedHomeGps) && gpsLocation;
+                              const useSess = Boolean(gpsLocation);
                               const destLat = useSess ? gpsLocation!.lat : (hasConfirmedHomeGps ? currentUser!.lat! : 0);
                               const destLng = useSess ? gpsLocation!.lng : (hasConfirmedHomeGps ? currentUser!.lng! : 0);
                               setMapModal({
@@ -2928,10 +2896,10 @@ export default function StorefrontPage() {
                       ))}
                   </div>
                   
-                  {!currentUser ? (
-                    <div className="bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800 rounded-xl p-3.5 mb-5 space-y-3">
+                  {!currentUser && (
+                    <div className="bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800 rounded-xl p-3.5 mb-4 space-y-3">
                       <div className="flex items-center gap-2">
-                        <span className="text-lg">✨</span>
+                        <Sparkles className="w-4 h-4 text-purple-600 dark:text-purple-400 shrink-0" />
                         <div>
                           <p className="text-xs font-bold text-purple-900 dark:text-purple-200">Finalizar Cadastro & Entrega</p>
                           <p className="text-[10px] text-purple-700 dark:text-purple-400">Preencha seus dados para receber o açaí e criar sua conta AçaíFood</p>
@@ -3002,159 +2970,118 @@ export default function StorefrontPage() {
                       </div>
 
                       <div>
-                        <label className="block text-[10px] font-bold text-zinc-600 dark:text-zinc-400 uppercase mb-1">Endereço de Entrega (Rua, Bairro e Número) *</label>
+                        <label className="block text-[10px] font-bold text-zinc-600 dark:text-zinc-400 uppercase mb-1">Endereço de Cadastro (opcional — Rua, Bairro e Nº)</label>
                         <input
                           type="text"
                           placeholder="Ex: Tv. Quintino Bocaiúva, 1200 - Nazaré"
                           value={customAddress}
                           onChange={e => setCustomAddress(e.target.value)}
                           className="w-full text-xs p-2.5 rounded-lg border border-purple-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 outline-none focus:border-purple-500 font-medium text-zinc-800 dark:text-white"
-                          required
                         />
                       </div>
-
-                      <div>
-                        <label className="block text-[10px] font-bold text-zinc-600 dark:text-zinc-400 uppercase mb-1">Ponto de Referência</label>
-                        <input
-                          type="text"
-                          placeholder="Ex: Próximo à praça, Bloco B Apto 204"
-                          value={customReference}
-                          onChange={e => setCustomReference(e.target.value)}
-                          className="w-full text-xs p-2.5 rounded-lg border border-purple-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 outline-none focus:border-purple-500 font-medium text-zinc-800 dark:text-white"
-                        />
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800 rounded-xl p-3 mb-5">
-                        <label className="block text-xs font-bold uppercase text-purple-900 dark:text-purple-300 mb-2">• Onde deseja receber seu pedido?</label>
-                        
-                        <div className="space-y-2">
-                            <label className="flex items-start gap-2 cursor-pointer text-xs font-bold text-zinc-800 dark:text-zinc-200 bg-white dark:bg-zinc-800 p-2.5 rounded-lg border border-purple-100 dark:border-zinc-700">
-                                <input 
-                                    type="radio" 
-                                    name="addressMode" 
-                                    checked={addressMode === 'profile'} 
-                                    onChange={() => setAddressMode('profile')}
-                                    className="accent-purple-600 mt-0.5"
-                                />
-                                <div className="flex-1 min-w-0">
-                                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                                        <span>🏠 Meu Endereço de Casa ({currentUser?.bairro || 'Perfil'})</span>
-                                        <button
-                                            type="button"
-                                            disabled={isSavingHomeGps}
-                                            onClick={(e) => { e.preventDefault(); e.stopPropagation(); handleSaveHomeGps(); }}
-                                            className="text-[10px] bg-zinc-100 dark:bg-zinc-700 text-zinc-700 dark:text-zinc-200 font-bold px-2 py-0.5 rounded hover:bg-zinc-200 dark:hover:bg-zinc-600 disabled:opacity-50"
-                                            title="Salva sua posição atual como o GPS fixo do seu endereço residencial"
-                                        >
-                                            {isSavingHomeGps ? 'Salvando...' : hasConfirmedHomeGps ? 'Atualizar GPS de casa' : 'Confirmar GPS de casa'}
-                                        </button>
-                                    </div>
-                                    <p className="text-[10px] font-medium text-zinc-500 dark:text-zinc-400 mt-0.5">
-                                        {hasConfirmedHomeGps
-                                          ? '✅ GPS de casa salvo no perfil'
-                                          : '⚠️ Usando apenas o endereço escrito (confirme quando estiver em casa)'}
-                                    </p>
-                                </div>
-                            </label>
-
-                            <label className="flex items-start gap-2 cursor-pointer text-xs font-bold text-zinc-800 dark:text-zinc-200 bg-white dark:bg-zinc-800 p-2.5 rounded-lg border border-purple-100 dark:border-zinc-700">
-                                <input 
-                                    type="radio" 
-                                    name="addressMode" 
-                                    checked={addressMode === 'gps'} 
-                                    onChange={() => {
-                                        setAddressMode('gps');
-                                        if (!gpsLocation) handleGetGpsLocation();
-                                    }}
-                                    className="accent-purple-600 mt-0.5"
-                                />
-                                <div className="flex-1 min-w-0">
-                                    <div className="flex justify-between items-center gap-2">
-                                        <span>📍 Onde Estou Agora (Casa de amigo / Trabalho / Rua)</span>
-                                        {isLocating ? (
-                                            <span className="text-[10px] text-purple-600 animate-pulse shrink-0">Obtendo GPS...</span>
-                                        ) : (
-                                            <button 
-                                                type="button"
-                                                onClick={(e) => { e.preventDefault(); e.stopPropagation(); handleGetGpsLocation(); }}
-                                                className="text-[10px] bg-purple-100 dark:bg-purple-900/60 text-purple-700 dark:text-purple-200 font-bold px-2 py-0.5 rounded hover:bg-purple-200 shrink-0"
-                                            >
-                                                {gpsLocation ? 'Atualizar GPS' : 'Obter GPS'}
-                                            </button>
-                                        )}
-                                    </div>
-                                    <p className="text-[10px] font-medium text-zinc-500 dark:text-zinc-400 mt-0.5">
-                                        Válido apenas para este pedido — não altera seu endereço de casa.
-                                    </p>
-                                </div>
-                            </label>
-                            {addressMode === 'gps' && gpsLocation && (
-                                <div className="ml-2 p-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 space-y-1">
-                                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                                        <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
-                                            ✅ Posição capturada: {gpsLocation.lat.toFixed(5)}, {gpsLocation.lng.toFixed(5)}
-                                            {gpsLocation.accuracy ? ` (±${gpsLocation.accuracy}m)` : ''}
-                                        </span>
-                                        <a
-                                            href={`https://www.google.com/maps/search/?api=1&query=${gpsLocation.lat.toFixed(6)},${gpsLocation.lng.toFixed(6)}`}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            className="text-[10px] font-extrabold text-blue-600 dark:text-blue-400 underline"
-                                        >
-                                            🗺️ Conferir no Google Maps
-                                        </a>
-                                    </div>
-                                    {gpsLocation.accuracy && gpsLocation.accuracy > 80 && (
-                                        <p className="text-[10px] font-bold text-amber-700 dark:text-amber-300">
-                                            ⚠️ Sinal GPS com baixa precisão (±{gpsLocation.accuracy}m). Se o pino estiver fora do lugar, chegue perto de uma janela ou área aberta e toque em &quot;Atualizar GPS&quot;.
-                                        </p>
-                                    )}
-                                </div>
-                            )}
-
-                            <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-zinc-800 dark:text-zinc-200 bg-white dark:bg-zinc-800 p-2.5 rounded-lg border border-purple-100 dark:border-zinc-700">
-                                <input 
-                                    type="radio" 
-                                    name="addressMode" 
-                                    checked={addressMode === 'custom'} 
-                                    onChange={() => setAddressMode('custom')}
-                                    className="accent-purple-600"
-                                />
-                                <span>✍️ Outro Endereço (para outra pessoa / entrega digitada)</span>
-                            </label>
-
-                            {addressMode === 'custom' && (
-                                <div className="mt-2 space-y-2 ml-1">
-                                    <input 
-                                        type="text" 
-                                        placeholder="Digite a Rua, Bairro e Número..." 
-                                        value={customAddress}
-                                        onChange={e => setCustomAddress(e.target.value)}
-                                        className="w-full text-xs p-2 rounded-lg border border-purple-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 outline-none focus:border-purple-500 font-medium"
-                                    />
-                                </div>
-                            )}
-
-                            <div className="mt-2 pt-2 border-t border-purple-100 dark:border-purple-900/50">
-                                {addressMode === 'gps' && (
-                                    <label className="block text-[10px] font-extrabold text-purple-800 dark:text-purple-300 mb-1">
-                                        Ponto de referência / Número / Nome do local * (obrigatório para GPS)
-                                    </label>
-                                )}
-                                <input 
-                                    type="text" 
-                                    placeholder={addressMode === 'gps' ? "Ex: Casa do João, nº 42, portão branco (obrigatório)" : "Ponto de referência (ex: Em frente à farmácia, portão branco)"} 
-                                    value={customReference}
-                                    onChange={e => setCustomReference(e.target.value)}
-                                    className={`w-full text-xs p-2 rounded-lg border bg-white dark:bg-zinc-800 outline-none focus:border-purple-500 font-medium ${addressMode === 'gps' && !customReference.trim() ? 'border-amber-400 dark:border-amber-500' : 'border-purple-200 dark:border-zinc-700'}`}
-                                />
-                            </div>
-                        </div>
                     </div>
                   )}
 
-                  <div className="space-y-3 mb-6 text-sm text-zinc-600 dark:text-zinc-400">
+                  {/* Bloco Único Obrigatório de Localização Atual para Entrega */}
+                  <div className={`rounded-xl p-3.5 mb-5 border transition-colors ${checkoutLocationConfirmed && gpsLocation ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-700/70' : 'bg-purple-50 dark:bg-purple-950/40 border-purple-200 dark:border-purple-800'}`}>
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <label className="flex items-center gap-1.5 text-xs font-bold uppercase text-purple-900 dark:text-purple-200">
+                        <MapPin className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
+                        Localização para Entrega
+                      </label>
+                      {checkoutLocationConfirmed && gpsLocation ? (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-600 text-white">
+                          <Check className="w-3 h-3" /> Confirmada
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-400/40">
+                          Passo 1 de 2
+                        </span>
+                      )}
+                    </div>
+
+                    <p className="text-[11px] text-zinc-600 dark:text-zinc-300 mb-3 leading-snug">
+                      {checkoutLocationConfirmed && gpsLocation
+                        ? "Seu ponto atual foi confirmado e será usado pelo entregador para levar seu pedido."
+                        : "Clique no botão abaixo para confirmar sua localização atual onde deseja receber o pedido. Isso libera o pagamento via Pix."}
+                    </p>
+
+                    <button
+                      type="button"
+                      onClick={() => handleGetGpsLocation(true)}
+                      disabled={isLocating}
+                      className={`w-full py-3 px-4 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition active:scale-[0.98] disabled:opacity-60 cursor-pointer ${
+                        checkoutLocationConfirmed && gpsLocation
+                          ? 'bg-white dark:bg-zinc-800 text-emerald-700 dark:text-emerald-300 border border-emerald-400 dark:border-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/50'
+                          : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-md shadow-emerald-600/25'
+                      }`}
+                    >
+                      {isLocating ? (
+                        <>
+                          <RefreshCw className="w-4 h-4 animate-spin shrink-0" />
+                          Obtendo sua localização atual...
+                        </>
+                      ) : checkoutLocationConfirmed && gpsLocation ? (
+                        <>
+                          <Check className="w-4 h-4 shrink-0" />
+                          Localização Confirmada — Atualizar novamente
+                        </>
+                      ) : (
+                        <>
+                          <Navigation className="w-4 h-4 shrink-0" />
+                          Atualizar Localização Atual
+                        </>
+                      )}
+                    </button>
+
+                    {checkoutLocationConfirmed && gpsLocation && (
+                      <div className="mt-2.5 p-2.5 rounded-lg bg-white/80 dark:bg-zinc-900/70 border border-emerald-200 dark:border-emerald-800/60 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1">
+                            <MapPin className="w-3.5 h-3.5 shrink-0" />
+                            Ponto atual: {gpsLocation.lat.toFixed(5)}, {gpsLocation.lng.toFixed(5)}
+                            {gpsLocation.accuracy ? ` (±${gpsLocation.accuracy}m)` : ''}
+                          </span>
+                          <a
+                            href={`https://www.google.com/maps/search/?api=1&query=${gpsLocation.lat.toFixed(6)},${gpsLocation.lng.toFixed(6)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:underline"
+                          >
+                            Ver no mapa <ExternalLink className="w-3 h-3" />
+                          </a>
+                        </div>
+                        {gpsLocation.accuracy && gpsLocation.accuracy > 80 && (
+                          <p className="text-[10px] font-semibold text-amber-700 dark:text-amber-300 flex items-start gap-1">
+                            <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                            <span>Sinal GPS com baixa precisão (±{gpsLocation.accuracy}m). Se o pino estiver fora do lugar, aproxime-se de uma janela ou área aberta e toque no botão acima novamente.</span>
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {gpsErrorMsg && (
+                      <div className="mt-2.5 p-2.5 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/70 text-[11px] text-red-700 dark:text-red-300 font-medium flex items-start gap-2">
+                        <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-red-600 dark:text-red-400" />
+                        <span>{gpsErrorMsg}</span>
+                      </div>
+                    )}
+
+                    <div className="mt-3 pt-2.5 border-t border-purple-200/70 dark:border-zinc-700/70">
+                      <label className="block text-[10px] font-bold text-zinc-600 dark:text-zinc-400 uppercase mb-1">
+                        Ponto de referência (opcional)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Ex: Portão branco, nº 42, em frente à farmácia..."
+                        value={customReference}
+                        onChange={e => setCustomReference(e.target.value)}
+                        className="w-full text-xs p-2.5 rounded-lg border border-purple-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 outline-none focus:border-purple-500 font-medium text-zinc-800 dark:text-white"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-3 mb-5 text-sm text-zinc-600 dark:text-zinc-400">
                       <div className="flex justify-between border-b border-zinc-100 dark:border-zinc-800 pb-2">
                           <span>Subtotal ({cartTotalQuantity} itens):</span>
                           <span className="font-bold text-zinc-800 dark:text-white">{formatMoney(cartItemsTotal)}</span>
@@ -3168,20 +3095,45 @@ export default function StorefrontPage() {
                           <span className="font-bold text-purple-600 dark:text-purple-400">{formatMoney(finalCartTotal)}</span>
                       </div>
                   </div>
-                  
-                  <div className="flex gap-3 mt-4">
-                      <button onClick={() => setCheckoutModalOpen(false)} className="flex-1 px-4 py-3 bg-zinc-200 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 font-bold rounded-xl active:scale-95 transition">Continuar Comprando</button>
-                      <button 
-                        onClick={handleConfirmOrder} 
-                        disabled={isRegisteringGuest}
-                        className="flex-1 px-4 py-3 bg-purple-600 text-white font-bold rounded-xl shadow-lg hover:bg-purple-700 active:scale-95 transition flex items-center justify-center gap-2 disabled:opacity-50"
+
+                  {!checkoutLocationConfirmed && (
+                    <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 rounded-lg px-3 py-2 mb-3 flex items-center gap-1.5">
+                      <Lock className="w-3.5 h-3.5 shrink-0" />
+                      Clique em &quot;Atualizar Localização Atual&quot; acima para liberar o pagamento via Pix.
+                    </p>
+                  )}
+
+                  <div className="flex gap-3 mt-2">
+                      <button onClick={() => setCheckoutModalOpen(false)} className="flex-1 px-4 py-3 bg-zinc-200 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 font-bold rounded-xl active:scale-95 transition cursor-pointer">Continuar Comprando</button>
+                      <button
+                        onClick={handleConfirmOrder}
+                        disabled={isRegisteringGuest || !checkoutLocationConfirmed || isLocating}
+                        className={`flex-1 px-4 py-3 font-bold rounded-xl transition flex items-center justify-center gap-2 ${
+                          checkoutLocationConfirmed && !isLocating
+                            ? 'bg-purple-600 text-white shadow-lg hover:bg-purple-700 active:scale-95 cursor-pointer disabled:opacity-50'
+                            : 'bg-zinc-300 dark:bg-zinc-700 text-zinc-500 dark:text-zinc-400 cursor-not-allowed'
+                        }`}
                       >
                         {isRegisteringGuest ? (
-                          <span>⏳ Criando conta & Gerando Pix...</span>
+                          <>
+                            <RefreshCw className="w-4 h-4 animate-spin shrink-0" />
+                            <span>Gerando Pix...</span>
+                          </>
+                        ) : !checkoutLocationConfirmed ? (
+                          <>
+                            <Lock className="w-4 h-4 shrink-0" />
+                            <span>{!currentUser ? 'Criar Conta & Pagar Pix' : 'Pagar via Pix'}</span>
+                          </>
                         ) : !currentUser ? (
-                          <><span>✨</span> Criar Conta & Pagar Pix</>
+                          <>
+                            <Sparkles className="w-4 h-4 shrink-0" />
+                            <span>Criar Conta & Pagar Pix</span>
+                          </>
                         ) : (
-                          <><ShoppingCart className="w-4 h-4" /> Pagar via Pix</>
+                          <>
+                            <ShoppingCart className="w-4 h-4 shrink-0" />
+                            <span>Pagar via Pix</span>
+                          </>
                         )}
                       </button>
                   </div>
