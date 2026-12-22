@@ -409,7 +409,7 @@ function ConviteAfiliadoForm() {
                       <div className={`grid ${storeBonus > 0 && courierBonus > 0 ? 'grid-cols-2' : 'grid-cols-1'} gap-2`}>
                         {storeBonus > 0 && (
                           <div className="bg-zinc-900/80 p-2 rounded-xl border border-zinc-800">
-                            <span className="block text-[10px] text-zinc-400">Bônus Batedeira</span>
+                            <span className="block text-[10px] text-zinc-400">Bônus Batedeira/Loja</span>
                             <strong className="text-emerald-400 font-bold text-sm">
                               R$ {storeBonus.toFixed(2)}
                             </strong>
@@ -430,7 +430,7 @@ function ConviteAfiliadoForm() {
               })()}
 
               <div className="bg-amber-950/30 border border-amber-500/30 rounded-xl p-2.5 text-[11px] text-amber-200 leading-relaxed">
-                🚨 <strong>Aviso Importante:</strong> As comissões e bônus só são computados e liberados após a <strong>conclusão real e entrega física (com validação de PIN de 4 dígitos)</strong> das vendas das batedeiras, compras dos clientes e corridas dos entregadores. Cadastros inativos não geram comissões. Saques via Pix a partir de R$ 20,00 para mesma titularidade de CPF/CNPJ.
+                🚨 <strong>Aviso Importante:</strong> As comissões e bônus só são computados e liberados após a <strong>conclusão real e entrega física (com validação de PIN de 4 dígitos)</strong> das vendas das batedeiras/lojas, compras dos clientes e corridas dos entregadores. Cadastros inativos não geram comissões. Saques via Pix a partir de R$ 20,00 para mesma titularidade de CPF/CNPJ.
               </div>
 
               <label className="flex items-start gap-2 cursor-pointer pt-1 text-left text-xs text-zinc-300 select-none">

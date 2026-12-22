@@ -40,7 +40,7 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
     : new Date().toLocaleString('pt-BR');
 
   const buyer = clientName || order.clienteNome || 'Cliente AçaíFood';
-  const seller = storeName || order.lojaNome || 'Loja/Batedeira Parceira';
+  const seller = storeName || order.lojaNome || 'Batedeira/Loja Parceira';
   const asaasId = (order as any).asaas_payment_id || (order as any).asaasPaymentId || order.id;
 
   const handlePrint = () => {

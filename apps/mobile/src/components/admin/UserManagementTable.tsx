@@ -64,7 +64,7 @@ export function UserManagementTable({
           >
             <option value="all">Todos os Perfis</option>
             <option value="cliente">Clientes</option>
-            <option value="loja">Batedeiras (Lojas)</option>
+            <option value="loja">Batedeiras/Lojas</option>
             <option value="fornecedor">Fornecedores</option>
             <option value="motorista">Motoristas</option>
           </select>

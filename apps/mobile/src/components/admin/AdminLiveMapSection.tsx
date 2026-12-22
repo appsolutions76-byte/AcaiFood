@@ -21,7 +21,7 @@ type Point = {
 };
 
 const KINDS: Array<{ id: Kind; label: string; emoji: React.ReactNode }> = [
-  { id: 'batedeira', label: 'Batedeiras', emoji: <StoreIcon size={14} /> },
+  { id: 'batedeira', label: 'Batedeiras/Lojas', emoji: <StoreIcon size={14} /> },
   { id: 'motoboy', label: 'Motoboys', emoji: '🏍️' },
   { id: 'fornecedor', label: 'Fornecedores', emoji: '🏭' },
   { id: 'caminhao', label: 'Caminhões', emoji: '🚛' },
@@ -234,7 +234,7 @@ export function AdminLiveMapSection() {
           <div>
             <h2 className="text-lg font-bold text-zinc-900 dark:text-white">Mapa ao vivo</h2>
             <p className="text-xs text-zinc-500 mt-1">
-              Batedeiras, fornecedores, motoboys e caminhões com localização cadastrada. Clientes não aparecem.
+              Batedeiras/Lojas, fornecedores, motoboys e caminhões com localização cadastrada. Clientes não aparecem.
               Atualiza sozinho a cada 30 s{updatedAt ? ` · última: ${new Date(updatedAt).toLocaleTimeString('pt-BR')}` : ''}.
             </p>
           </div>

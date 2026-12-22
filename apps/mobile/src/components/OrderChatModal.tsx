@@ -434,7 +434,7 @@ export function OrderChatModal({
 
     if (isStore) {
       return { 
-        label: isB2B ? "🏪 Loja Compradora" : "🏪 Loja/Batedeira", 
+        label: isB2B ? "🏪 Loja Compradora" : "🏪 Batedeira/Loja", 
         class: "bg-purple-100 text-purple-800 dark:bg-purple-950/60 dark:text-purple-300 border border-purple-200 dark:border-purple-800" 
       };
     }

@@ -545,7 +545,7 @@ export function AdminPartnerFunnelSection() {
             className="w-full px-3 py-2 bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl text-xs font-bold text-zinc-900 dark:text-zinc-100 outline-none focus:ring-2 focus:ring-purple-500 cursor-pointer"
           >
             <option value="ALL" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100">👥 Todos os Papéis</option>
-            <option value="loja" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100">🏪 Batedeira / Loja</option>
+            <option value="loja" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100">🏪 Batedeira/Loja</option>
             <option value="motorista" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100">🛵 Motoboy / Entregador</option>
             <option value="caminhao" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100">🚛 Caminhão de Frete</option>
             <option value="fornecedor" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100">🏭 Fornecedor de Frutos</option>

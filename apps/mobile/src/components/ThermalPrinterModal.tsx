@@ -43,7 +43,7 @@ interface ThermalPrinterModalProps {
 export const ThermalPrinterModal: React.FC<ThermalPrinterModalProps> = ({
   isOpen,
   onClose,
-  storeName = 'Batedeira / Loja AçaíFood'
+  storeName = 'Batedeira/Loja AçaíFood'
 }) => {
   const [config, setConfig] = useState<PrinterConfig>(getPrinterConfig);
   const [btSupported, setBtSupported] = useState(true);

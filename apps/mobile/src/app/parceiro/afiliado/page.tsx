@@ -258,7 +258,7 @@ export default function PainelAfiliadoPage() {
               </div>
               <h2 className="text-lg sm:text-xl font-black text-white">Divulgue e Receba Bônus & Comissões</h2>
               <p className="text-xs text-zinc-400">
-                Compartilhe com clientes, batedeiras e entregadores. O cookie tem validade de 7 dias!
+                Compartilhe com clientes, batedeiras/lojas e entregadores. O cookie tem validade de 7 dias!
               </p>
             </div>
 
@@ -343,7 +343,7 @@ export default function PainelAfiliadoPage() {
                 Como Você Ganha & Como Sacar via Pix
               </h3>
               <p className="text-xs text-zinc-400">
-                Transparência total: você é remunerado pela receita da plataforma, sem tirar 1 centavo da batedeira ou entregador.
+                Transparência total: você é remunerado pela receita da plataforma, sem tirar 1 centavo da batedeira/loja ou entregador.
               </p>
             </div>
             <button
@@ -371,14 +371,14 @@ export default function PainelAfiliadoPage() {
                     <li className="flex items-start gap-2">
                       <span className="w-5 h-5 rounded-full bg-purple-900/60 text-purple-300 flex items-center justify-center text-[10px] font-black shrink-0 mt-0.5">1</span>
                       <div>
-                        <strong className="text-emerald-400">Comissão Recorrente ({pct}% por {months} meses):</strong> toda vez que seus indicados (batedeiras, entregadores ou clientes) concluírem pedidos na plataforma durante a vigência, você ganha comissão automática no seu saldo.
+                        <strong className="text-emerald-400">Comissão Recorrente ({pct}% por {months} meses):</strong> toda vez que seus indicados (batedeiras/lojas, entregadores ou clientes) concluírem pedidos na plataforma durante a vigência, você ganha comissão automática no seu saldo.
                       </div>
                     </li>
                     {storeBonus > 0 && (
                       <li className="flex items-start gap-2">
                         <span className="w-5 h-5 rounded-full bg-purple-900/60 text-purple-300 flex items-center justify-center text-[10px] font-black shrink-0 mt-0.5">2</span>
                         <div>
-                          <strong className="text-white">Bônus por Batedeira (R$ {storeBonus.toFixed(2)}):</strong> creditado assim que a loja indicada conclui suas vendas iniciais.
+                          <strong className="text-white">Bônus por Batedeira/Loja (R$ {storeBonus.toFixed(2)}):</strong> creditado assim que a loja indicada conclui suas vendas iniciais.
                         </div>
                       </li>
                     )}
@@ -395,7 +395,7 @@ export default function PainelAfiliadoPage() {
                         <li className="flex items-start gap-2">
                           <span className="w-5 h-5 rounded-full bg-purple-900/60 text-purple-300 flex items-center justify-center text-[10px] font-black shrink-0 mt-0.5">2</span>
                           <div>
-                            <strong className="text-white">Indique Batedeiras, Entregadores e Clientes:</strong> todos os perfis cadastrados pelo seu link movimentam a plataforma e geram comissão recorrente para você.
+                            <strong className="text-white">Indique Batedeiras/Lojas, Entregadores e Clientes:</strong> todos os perfis cadastrados pelo seu link movimentam a plataforma e geram comissão recorrente para você.
                           </div>
                         </li>
                         <li className="flex items-start gap-2">
@@ -560,7 +560,7 @@ export default function PainelAfiliadoPage() {
             <div className="space-y-3 text-xs">
               {Number(data?.rules?.bonus_per_store || 0) > 0 && (
                 <div className="flex items-center justify-between p-3 rounded-2xl bg-zinc-800/60 border border-zinc-800">
-                  <span className="text-zinc-400">Bônus por Batedeira</span>
+                  <span className="text-zinc-400">Bônus por Batedeira/Loja</span>
                   <strong className="text-emerald-400 text-sm">R$ {Number(data?.rules?.bonus_per_store || 0).toFixed(2)}</strong>
                 </div>
               )}

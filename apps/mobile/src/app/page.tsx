@@ -500,7 +500,7 @@ export default function StorefrontPage() {
   const handleSelectStore = (lojaId: string) => {
     const loja = store.users?.[lojaId];
     if (lojaIndisponivel(loja)) {
-      alert(lojaAguardandoConta(loja) ? MSG_LOJA_EM_BREVE(loja?.name) : `⛔ A batedeira "${loja.name}" está FECHADA no momento e não está aceitando pedidos. Por favor, escolha outra loja aberta.`);
+      alert(lojaAguardandoConta(loja) ? MSG_LOJA_EM_BREVE(loja?.name) : `⛔ A batedeira/loja "${loja.name}" está FECHADA no momento e não está aceitando pedidos. Por favor, escolha outra loja aberta.`);
       return;
     }
 
@@ -652,7 +652,7 @@ export default function StorefrontPage() {
 
     const storeUser = store.users?.[cart.storeId];
     if (lojaIndisponivel(storeUser)) {
-      alert(lojaAguardandoConta(storeUser) ? MSG_LOJA_EM_BREVE(storeUser?.name) : `⚠️ A batedeira "${storeUser.name}" está fechada no momento. O pedido não pode ser enviado agora.`);
+      alert(lojaAguardandoConta(storeUser) ? MSG_LOJA_EM_BREVE(storeUser?.name) : `⚠️ A batedeira/loja "${storeUser.name}" está fechada no momento. O pedido não pode ser enviado agora.`);
       return;
     }
 
@@ -861,7 +861,7 @@ export default function StorefrontPage() {
                <button
                  onClick={handleClearSelectedStore}
                  className="text-xs bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white font-extrabold px-3 py-1.5 rounded-xl shadow-xs flex items-center gap-1 transition-all active:scale-95 cursor-pointer shrink-0"
-                 title="Ver catálogo e cardápio de todas as batedeiras e lojas cadastradas"
+                 title="Ver catálogo e cardápio de todas as batedeiras/lojas cadastradas"
                >
                  • <span className="hidden sm:inline">Ver</span> Todas as Lojas
                </button>
@@ -1192,7 +1192,7 @@ export default function StorefrontPage() {
               <button
                 onClick={handleClearSelectedStore}
                 className="text-xs bg-white/20 hover:bg-white/30 text-white font-black px-3 py-2 rounded-xl border border-white/30 flex items-center gap-1.5 transition active:scale-95 cursor-pointer"
-                title="Ver outras lojas e batedeiras cadastradas"
+                title="Ver outras batedeiras/lojas cadastradas"
               >
                 • Ver Outras Lojas
               </button>
@@ -1298,7 +1298,7 @@ export default function StorefrontPage() {
                           <button 
                             onClick={handleClearSelectedStore}
                             className="text-xs sm:text-sm bg-gradient-to-r from-purple-600 via-purple-700 to-indigo-700 hover:from-purple-500 hover:to-indigo-600 text-white font-black px-4 py-2.5 rounded-xl transition-all shadow-md hover:shadow-purple-500/30 border border-purple-300/40 flex items-center gap-1.5 cursor-pointer active:scale-95 shrink-0"
-                            title="Voltar para a lista com todas as lojas e batedeiras"
+                            title="Voltar para a lista com todas as batedeiras/lojas"
                           >
                             ← Ver Outras Lojas
                           </button>
@@ -1779,7 +1779,7 @@ export default function StorefrontPage() {
                                 onClick={handleClearSelectedStore}
                                 className="w-full sm:w-auto text-xs sm:text-sm bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-900 dark:text-white font-extrabold px-6 py-3 rounded-xl transition border border-zinc-300 dark:border-zinc-700 flex items-center justify-center gap-2 cursor-pointer shadow-xs active:scale-95"
                               >
-                                ← Voltar e Ver Outras Lojas / Batedeiras
+                                ← Voltar e Ver Outras Batedeiras/Lojas
                               </button>
                             </div>
                           </>
@@ -1800,7 +1800,7 @@ export default function StorefrontPage() {
                       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
                         <div>
                           <h3 className="font-bold text-lg text-zinc-900 dark:text-white flex items-center gap-2">
-                            <Store className="w-4 h-4 text-purple-600 dark:text-purple-400 inline" /> Batedeiras de Açaí
+                            <Store className="w-4 h-4 text-purple-600 dark:text-purple-400 inline" /> Batedeiras/Lojas de Açaí
                           </h3>
                           <p className="text-xs text-zinc-500">
                             {batedeirasFiltered.length} {batedeirasFiltered.length === 1 ? 'loja encontrada' : 'lojas encontradas'} {userCityNorm ? `em ${currentUser?.cidade}` : ''}
@@ -2022,7 +2022,7 @@ export default function StorefrontPage() {
                     <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2.5 pb-3 border-b border-zinc-200 dark:border-zinc-800 mb-4">
                       <div>
                         <h4 className="font-extrabold text-sm sm:text-base text-zinc-900 dark:text-white flex items-center gap-1.5">
-                          <span>🏪</span> Todas as Batedeiras
+                          <span>🏪</span> Todas as Batedeiras/Lojas
                         </h4>
                         <p className="text-[11px] text-zinc-500 mt-0.5">
                           Exibindo {Math.min(batedeiras.length, batedeirasFiltered.length)} de {batedeirasFiltered.length} {batedeirasFiltered.length === 1 ? 'loja' : 'lojas'}
@@ -2082,7 +2082,7 @@ export default function StorefrontPage() {
                           <span className="text-xl">📍</span>
                           <div>
                             <p className="text-xs font-bold text-purple-900 dark:text-purple-300">
-                              Batedeira Oficial Cadastrada na sua Região
+                              Batedeira/Loja Oficial Cadastrada na sua Região
                             </p>
                             <p className="text-[11px] text-zinc-500">
                               Estamos expandindo e credenciando novos pontos de açaí diariamente na rede.
@@ -2100,7 +2100,7 @@ export default function StorefrontPage() {
                       {batedeirasFiltered.length === 0 ? (
                         <div className="col-span-full p-8 text-center bg-white dark:bg-zinc-900 rounded-2xl border border-dashed border-zinc-300 dark:border-zinc-800 text-zinc-500 text-sm">
                           <p className="text-3xl mb-2">🔍</p>
-                          <p className="font-bold text-zinc-700 dark:text-zinc-300">Nenhuma batedeira encontrada</p>
+                          <p className="font-bold text-zinc-700 dark:text-zinc-300">Nenhuma batedeira/loja encontrada</p>
                           <p className="text-xs text-zinc-500 mt-1">Tente remover os filtros ou buscar por outro termo.</p>
                           {(searchQuery || selectedCategoryChip !== 'all' || selectedBairro !== 'all') && (
                             <button
@@ -2130,7 +2130,7 @@ export default function StorefrontPage() {
                               key={loja.id}
                               onClick={() => {
                                 if (!isLojaPaused) handleSelectStore(loja.id);
-                                else alert(isLojaEmBreve ? MSG_LOJA_EM_BREVE(loja.name) : `⛔ A batedeira "${loja.name}" está FECHADA no momento.`);
+                                else alert(isLojaEmBreve ? MSG_LOJA_EM_BREVE(loja.name) : `⛔ A batedeira/loja "${loja.name}" está FECHADA no momento.`);
                               }}
                               className={`group bg-white dark:bg-zinc-900 border rounded-2xl p-3.5 transition-all duration-150 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-xs hover:shadow-md cursor-pointer relative overflow-hidden ${
                                 isSelectedLoja
@@ -2242,7 +2242,7 @@ export default function StorefrontPage() {
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    if (isLojaPaused) alert(isLojaEmBreve ? MSG_LOJA_EM_BREVE(loja.name) : `⛔ A batedeira "${loja.name}" está FECHADA no momento.`);
+                                    if (isLojaPaused) alert(isLojaEmBreve ? MSG_LOJA_EM_BREVE(loja.name) : `⛔ A batedeira/loja "${loja.name}" está FECHADA no momento.`);
                                     else handleSelectStore(loja.id);
                                   }}
                                   className={`px-3.5 py-2 rounded-xl text-xs font-black transition flex items-center gap-1.5 shadow-xs cursor-pointer active:scale-95 ${
@@ -2372,7 +2372,7 @@ export default function StorefrontPage() {
                               
                                {isLojaPaused ? (
                                  <button 
-                                   onClick={() => alert(isLojaEmBreve ? MSG_LOJA_EM_BREVE(loja.name) : `⛔ A batedeira "${loja.name}" está FECHADA no momento e não está aceitando pedidos. Por favor, escolha outra loja aberta.`)}
+                                   onClick={() => alert(isLojaEmBreve ? MSG_LOJA_EM_BREVE(loja.name) : `⛔ A batedeira/loja "${loja.name}" está FECHADA no momento e não está aceitando pedidos. Por favor, escolha outra loja aberta.`)}
                                    className="w-full mt-1 bg-red-100 hover:bg-red-200 dark:bg-red-950/60 dark:hover:bg-red-900/60 text-red-700 dark:text-red-300 font-extrabold py-2.5 px-3 rounded-xl border border-red-300 dark:border-red-800 transition flex justify-center items-center gap-1.5 text-xs cursor-pointer shadow-2xs active:scale-95"
                                  >
                                    {isLojaEmBreve ? 'Em Breve (Ainda Não Recebe Pedidos)' : 'Loja Fechada (Indisponível)'}
@@ -2394,13 +2394,13 @@ export default function StorefrontPage() {
                     {batedeirasFiltered.length > visibleStoreLimit && (
                       <div className="flex flex-col items-center justify-center pt-4 pb-2 gap-2">
                         <p className="text-xs text-zinc-500">
-                          Exibindo <strong>{batedeiras.length}</strong> de <strong>{batedeirasFiltered.length}</strong> batedeiras
+                          Exibindo <strong>{batedeiras.length}</strong> de <strong>{batedeirasFiltered.length}</strong> batedeiras/lojas
                         </p>
                         <button
                           onClick={() => setVisibleStoreLimit(prev => prev + 12)}
                           className="px-6 py-2.5 bg-white dark:bg-zinc-900 border border-purple-300 dark:border-purple-700 text-purple-700 dark:text-purple-300 hover:bg-purple-50 dark:hover:bg-purple-950/40 rounded-xl text-xs font-extrabold transition shadow-sm active:scale-95 cursor-pointer"
                         >
-                          Carregar Mais Batedeiras (+12)
+                          Carregar Mais Batedeiras/Lojas (+12)
                         </button>
                       </div>
                     )}
@@ -2515,7 +2515,7 @@ export default function StorefrontPage() {
                                     orderId: o.id,
                                     otherName: targetOther?.name || o.lojaNome || 'Atendimento',
                                     otherPhone: (targetOther as any)?.phone || targetOther?.telefone || '',
-                                    otherRole: motoristaUser ? 'Motoboy' : 'Batedeira'
+                                    otherRole: motoristaUser ? 'Motoboy' : 'Batedeira/Loja'
                                   });
                                 }}
                                 className="text-[11px] font-bold text-purple-700 dark:text-purple-300 bg-purple-100 dark:bg-purple-900/40 hover:bg-purple-200 px-2.5 py-1.5 rounded-lg inline-flex items-center gap-1 transition shadow-2xs cursor-pointer"
@@ -3475,7 +3475,7 @@ export default function StorefrontPage() {
                               {o.title} <span className="text-[11px] text-zinc-400 font-normal">(#{getOrderShortCode(o.id, o.orderNumber)})</span>
                             </p>
                             <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-                              {dateStr} • Loja: <strong>{o.lojaNome || store.users[o.origemId]?.name || 'Batedeira'}</strong>
+                              {dateStr} • Batedeira/Loja: <strong>{o.lojaNome || store.users[o.origemId]?.name || 'Batedeira/Loja'}</strong>
                             </p>
                           </div>
                           <div>
@@ -3526,7 +3526,7 @@ export default function StorefrontPage() {
                                   orderId: o.id,
                                   otherName: targetOther?.name || o.lojaNome || 'Atendimento',
                                   otherPhone: (targetOther as any)?.phone || targetOther?.telefone || '',
-                                  otherRole: motoristaUser ? 'Motoboy' : 'Batedeira',
+                                  otherRole: motoristaUser ? 'Motoboy' : 'Batedeira/Loja',
                                   initialMode: 'report'
                                 });
                               }}

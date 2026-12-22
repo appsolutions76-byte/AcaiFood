@@ -13,7 +13,7 @@ export function AdminSimulatorTab() {
             <span>Simulador de Viabilidade Financeira</span>
           </h2>
           <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-400 mt-1">
-            Simule comissão, tarifa Pix, adesão das batedeiras e custos. Os valores não alteram as taxas reais do app.
+            Simule comissão, tarifa Pix, adesão das batedeiras/lojas e custos. Os valores não alteram as taxas reais do app.
           </p>
         </div>
         <a

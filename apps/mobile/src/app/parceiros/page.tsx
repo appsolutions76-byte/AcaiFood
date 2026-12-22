@@ -64,7 +64,7 @@ export default function ParceirosOnboarding() {
                 <Store size={32} />
               </div>
               <div>
-                <h3 className="text-lg font-bold text-zinc-900 dark:text-white mb-1">Batedeira (Ponto de Açaí)</h3>
+                <h3 className="text-lg font-bold text-zinc-900 dark:text-white mb-1">Batedeira/Loja (Ponto de Venda)</h3>
                 <p className="text-sm text-zinc-500 dark:text-zinc-400">
                   Para quem bate e vende o açaí pronto (Varejo B2C). Receba pedidos de clientes.
                 </p>
@@ -81,7 +81,7 @@ export default function ParceirosOnboarding() {
               <div>
                 <h3 className="text-lg font-bold text-zinc-900 dark:text-white mb-1">Fornecedor (Atacadista)</h3>
                 <p className="text-sm text-zinc-500 dark:text-zinc-400">
-                  Para quem vende o fruto bruto ou caixas de açaí (Atacado B2B) para as batedeiras.
+                  Para quem vende o fruto bruto ou caixas de açaí (Atacado B2B) para as batedeiras/lojas.
                 </p>
               </div>
             </div>
@@ -126,7 +126,7 @@ export default function ParceirosOnboarding() {
               <div>
                 <h3 className="text-lg font-bold text-zinc-900 dark:text-white mb-1">Caçamba Logística Reversa</h3>
                 <p className="text-sm text-zinc-500 dark:text-zinc-400">
-                  Retirada de caroço de açaí nas batedeiras para levar ao ecoponto.
+                  Retirada de caroço de açaí nas batedeiras/lojas para levar ao ecoponto.
                 </p>
               </div>
             </div>

@@ -164,7 +164,7 @@ export function resolveFormattingOptions(config: PrinterConfig): EscPosFormattin
 
 export function generateSingleTicketHTML(
   order: Order,
-  storeName: string = 'Loja/Batedeira AçaíFood',
+  storeName: string = 'Batedeira/Loja AçaíFood',
   paperWidth: '58mm' | '80mm' = '58mm',
   viaNumber: number = 1,
   totalVias: number = 1,
@@ -295,7 +295,7 @@ export function generateSingleTicketHTML(
 
   const buyerName = order.clienteNome 
     || buyerUser?.name 
-    || (isB2B ? (order.lojaNome || 'Loja/Batedeira Açaí') : 'Cliente AçaíFood');
+    || (isB2B ? (order.lojaNome || 'Batedeira/Loja Açaí') : 'Cliente AçaíFood');
 
   const buyerPhone = order.clienteTelefone 
     || buyerUser?.telefone 
@@ -454,7 +454,7 @@ const recentPrints = new Set<string>();
 
 export async function printOrderTicket(
   order: Order,
-  storeName: string = 'Loja/Batedeira AçaíFood',
+  storeName: string = 'Batedeira/Loja AçaíFood',
   customConfig?: PrinterConfig,
   allUsers?: Record<string, User> | null,
   clientUser?: User | null,
@@ -553,7 +553,7 @@ export async function printOrderTicket(
 }
 
 export async function printTestTicket(
-  storeName: string = 'Loja/Batedeira AçaíFood',
+  storeName: string = 'Batedeira/Loja AçaíFood',
   config?: PrinterConfig
 ): Promise<{ success: boolean; message?: string }> {
   const activeConfig = config || getPrinterConfig();

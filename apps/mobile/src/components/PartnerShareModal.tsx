@@ -34,7 +34,7 @@ export function PartnerShareModal({ isOpen, onClose, storeId, storeName, role }:
         return `🏪 Olá! Acesse nosso cardápio oficial no *AçaíFood* e faça seu pedido direto na *${storeName}*:\n\n${storeUrl}`;
       }
     }
-    return `🥣 Conheça o *AçaíFood* — O marketplace e ecossistema oficial do Açaí!\n\nEscolha o seu perfil (Cliente, Batedeira, Fornecedor, Entregador ou Caminhão) e acesse:\n${appUrl}`;
+    return `🥣 Conheça o *AçaíFood* — O marketplace e ecossistema oficial do Açaí!\n\nEscolha o seu perfil (Cliente, Batedeira/Loja, Fornecedor, Entregador ou Caminhão) e acesse:\n${appUrl}`;
   };
 
   const handleCopyLink = () => {

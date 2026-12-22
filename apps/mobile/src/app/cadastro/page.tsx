@@ -671,7 +671,7 @@ function CadastroForm() {
               <strong>2. Responsabilidade do Produto:</strong> A qualidade, o
               preparo, a integridade e o cumprimento das normas sanitárias do
               açaí e demais produtos são de inteira e exclusiva responsabilidade
-              da Batedeira (Loja) que preparou o pedido. O AçaíFood não manuseia
+              da Batedeira/Loja que preparou o pedido. O AçaíFood não manuseia
               alimentos.
             </p>
             <p>
@@ -925,7 +925,7 @@ function CadastroForm() {
                 </div>
                 <div>
                   <h3 className="text-base font-bold text-zinc-900 dark:text-white mb-0.5">
-                    Batedeira (Ponto de Açaí)
+                    Batedeira/Loja (Ponto de Venda)
                   </h3>
                   <p className="text-xs text-zinc-500 dark:text-zinc-400">
                     Para quem bate e vende o açaí pronto (Varejo B2C). Receba
@@ -954,7 +954,7 @@ function CadastroForm() {
                   </h3>
                   <p className="text-xs text-zinc-500 dark:text-zinc-400">
                     Para quem vende o fruto bruto ou caixas de açaí (Atacado
-                    B2B) para as batedeiras.
+                    B2B) para as batedeiras/lojas.
                   </p>
                 </div>
               </div>
@@ -1031,7 +1031,7 @@ function CadastroForm() {
                     Caçamba Logística Reversa
                   </h3>
                   <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                    Retirada de caroço de açaí nas batedeiras para levar ao
+                    Retirada de caroço de açaí nas batedeiras/lojas para levar ao
                     ecoponto.
                   </p>
                 </div>
@@ -1119,7 +1119,7 @@ function CadastroForm() {
                           100% Grátis
                         </span>
                         <p className="text-xs font-bold text-zinc-900 dark:text-white">
-                          Vaga Fundador {role === "loja" ? "de Batedeira" : role === "motorista" ? "de Motoboy" : ""} Disponível!
+                          Vaga Fundador {role === "loja" ? "de Batedeira/Loja" : role === "motorista" ? "de Motoboy" : ""} Disponível!
                         </p>
                       </div>
                       <p className="text-[11px] text-zinc-600 dark:text-zinc-400 mt-0.5">
@@ -1192,7 +1192,7 @@ function CadastroForm() {
                     {role === "cliente"
                       ? "👤 Cliente"
                       : role === "loja"
-                        ? "🏪 Batedeira"
+                        ? "🏪 Batedeira/Loja"
                         : role === "fornecedor"
                           ? "📦 Fornecedor"
                           : `🛵 Logística (${veiculo})`}
@@ -1209,7 +1209,7 @@ function CadastroForm() {
                     className="mt-1 block w-full border border-zinc-300 dark:border-zinc-700 rounded-xl p-3 bg-zinc-50 dark:bg-zinc-800 dark:text-white focus:ring-purple-500 focus:border-purple-500 outline-none"
                   >
                     <option value="cliente">Cliente (Pedir Açaí)</option>
-                    <option value="loja">Batedeira (Ponto de Venda)</option>
+                    <option value="loja">Batedeira/Loja (Ponto de Venda)</option>
                     <option value="fornecedor">
                       Fornecedor (Vender Fruto)
                     </option>

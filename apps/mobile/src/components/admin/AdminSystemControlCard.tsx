@@ -48,7 +48,7 @@ interface DeviceStatsResponse {
 
 const ROLE_LABELS: Array<{ key: PresenceRoleBucket; label: string; emoji: string }> = [
   { key: 'cliente', label: 'Clientes', emoji: '🛒' },
-  { key: 'loja', label: 'Batedeiras', emoji: '🏪' },
+  { key: 'loja', label: 'Batedeiras/Lojas', emoji: '🏪' },
   { key: 'motoboy', label: 'Motoboys', emoji: '🛵' },
   { key: 'fornecedor', label: 'Fornecedores', emoji: '🏭' },
   { key: 'caminhao', label: 'Caminhões', emoji: '🚛' },

@@ -140,7 +140,7 @@ export default function WelcomeClient({ partnerName, referralCode, cookieDays = 
             href={`/?ref=${encodeURIComponent(referralCode)}`}
             className="text-xs text-purple-400 hover:text-purple-300 hover:underline pt-1 block font-medium transition"
           >
-            Ou explorar o cardápio de batedeiras →
+            Ou explorar o cardápio de batedeiras/lojas →
           </Link>
         </div>
 

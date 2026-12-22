@@ -514,7 +514,7 @@ export default function FornecedorDashboard() {
                     setChatModalData({
                       open: true,
                       orderId: o.id,
-                      otherName: targetOther?.name || o.clienteNome || 'Loja Batedeira',
+                      otherName: targetOther?.name || o.clienteNome || 'Batedeira/Loja',
                       otherPhone: (targetOther as any)?.phone || targetOther?.telefone || o.clienteTelefone || '',
                       otherRole: caminhoneiroUser ? 'Transporte' : 'Loja Compradora',
                       initialMode: isConcluded ? 'report' : 'chat'
@@ -995,7 +995,7 @@ export default function FornecedorDashboard() {
                   <h3 className="font-extrabold text-base sm:text-lg text-zinc-900 dark:text-white tracking-tight">
                     Matéria-Prima B2B (Frutos In Natura)
                   </h3>
-                  <p className="text-xs text-zinc-500">Controle preço por lata, estoque e foto do produto base para batedeiras.</p>
+                  <p className="text-xs text-zinc-500">Controle preço por lata, estoque e foto do produto base para batedeiras/lojas.</p>
                 </div>
                 <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-1 rounded-full border border-emerald-200 dark:border-emerald-800/40">
                   Base Oficial B2B
@@ -1201,7 +1201,7 @@ export default function FornecedorDashboard() {
                 <div className="flex flex-wrap gap-2 max-h-40 overflow-y-auto pr-1">
                   {[
                     { name: 'Saca de Açaí de Várzea (50kg)', price: 280, description: 'Frutos frescos colhidos no mesmo dia direto dos ribeirinhos de várzea' },
-                    { name: 'Saca de Açaí Selecionado (50kg)', price: 340, description: 'Frutos graúdos de alto rendimento para batedeiras e indústrias' },
+                    { name: 'Saca de Açaí Selecionado (50kg)', price: 340, description: 'Frutos graúdos de alto rendimento para batedeiras/lojas e indústrias' },
                     { name: 'Saca de Açaí Branco Raro (50kg)', price: 420, description: 'Frutos raros de açaí branco da Amazônia para cardápios premium' },
                     { name: 'Polpa de Açaí Puro B2B (10kg)', price: 160, description: 'Polpa concentrada 100% pura congelada sem adição de água' },
                     { name: 'Paneiros de Palha Vazios (Fardo c/ 10)', price: 50, description: 'Paneiros artesanais tradicionais para transporte e armazenamento' },
@@ -1768,7 +1768,7 @@ export default function FornecedorDashboard() {
               <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800 flex items-center justify-between">
                 <div>
                   <p className="text-xs font-bold text-zinc-800 dark:text-zinc-200">Disponibilidade no Catálogo</p>
-                  <p className="text-[11px] text-zinc-500">Batedeiras só podem pedir se estiver disponível.</p>
+                  <p className="text-[11px] text-zinc-500">Batedeiras/Lojas só podem pedir se estiver disponível.</p>
                 </div>
                 <button
                   type="button"

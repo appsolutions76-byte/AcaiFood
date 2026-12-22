@@ -446,7 +446,7 @@ export function AdminSupportSection({
   const getRoleBadge = (role: string) => {
     switch (role.toLowerCase()) {
       case "loja":
-        return <span className="bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 px-2 py-0.5 rounded text-[10px] font-bold">🏪 Batedeira</span>;
+        return <span className="bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 px-2 py-0.5 rounded text-[10px] font-bold">🏪 Batedeira/Loja</span>;
       case "motorista":
         return <span className="bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 px-2 py-0.5 rounded text-[10px] font-bold">🛵 Entregador</span>;
       case "fornecedor":
@@ -475,7 +475,7 @@ export function AdminSupportSection({
             Central de Atendimento & Suporte Geral
           </h3>
           <p className="text-xs text-zinc-500 mt-0.5">
-            Converse ao vivo com clientes, batedeiras, entregadores e fornecedores e solucione ocorrências (Conformidade Asaas BaaS Cl. 7.1 e 11).
+            Converse ao vivo com clientes, batedeiras/lojas, entregadores e fornecedores e solucione ocorrências (Conformidade Asaas BaaS Cl. 7.1 e 11).
           </p>
         </div>
 
@@ -878,7 +878,7 @@ export function AdminSupportSection({
               <Headphones size={40} className="text-purple-400 mb-3 opacity-60" />
               <p className="font-bold text-zinc-700 dark:text-zinc-300 text-sm">Selecione uma conversa para atender</p>
               <p className="text-xs text-zinc-500 mt-1 max-w-sm">
-                Quando clientes, batedeiras ou motoristas enviarem mensagens ou reportarem ocorrências, elas aparecerão listadas à esquerda.
+                Quando clientes, batedeiras/lojas ou motoristas enviarem mensagens ou reportarem ocorrências, elas aparecerão listadas à esquerda.
               </p>
             </div>
           )}

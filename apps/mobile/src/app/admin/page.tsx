@@ -2554,7 +2554,7 @@ function AdminDashboardContent() {
             
             {/* Batedeiras */}
             <div className="bg-indigo-50 dark:bg-indigo-900/10 p-5 rounded-xl shadow-sm border border-indigo-200 dark:border-indigo-900 flex flex-col justify-center">
-                <p className="text-indigo-800 dark:text-indigo-400 text-sm font-bold flex items-center justify-center gap-1 mb-3"><span>🏪</span> Batedeiras</p>
+                <p className="text-indigo-800 dark:text-indigo-400 text-sm font-bold flex items-center justify-center gap-1 mb-3"><span>🏪</span> Batedeiras/Lojas</p>
                 <div className="flex justify-between items-center w-full">
                     <div><p className="text-[10px] text-indigo-500 uppercase font-bold">Bruto</p><p className="text-lg font-bold text-indigo-900 dark:text-indigo-100">{formatMoney(currentBatBruto)}</p></div>
                     <div className="text-right"><p className="text-[10px] text-green-600 dark:text-green-500 uppercase font-bold">Líquido</p><p className="text-lg font-bold text-green-700 dark:text-green-400">{formatMoney(currentBatLiq)}</p></div>
@@ -2610,7 +2610,7 @@ function AdminDashboardContent() {
                 <p className="text-[9px] text-zinc-400 mt-0.5">Consumidores B2C</p>
               </div>
               <div className="bg-white dark:bg-zinc-900 p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-800 shadow-sm text-center">
-                <p className="text-[10px] text-zinc-500 uppercase font-bold"><StoreIcon size={12} /> Batedeiras</p>
+                <p className="text-[10px] text-zinc-500 uppercase font-bold"><StoreIcon size={12} /> Batedeiras/Lojas</p>
                 <p className="text-xl font-black text-purple-700 dark:text-purple-300 mt-1">{userCounts.lojas}</p>
                 <p className="text-[9px] text-zinc-400 mt-0.5">Lojas Açaí</p>
               </div>
@@ -3272,7 +3272,7 @@ function AdminDashboardContent() {
                 }`}
               >
                 <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider opacity-80">
-                  <span>Batedeiras</span>
+                  <span>Batedeiras/Lojas</span>
                   <StoreIcon size={14} />
                 </div>
                 <div className={`text-xl font-black mt-1 ${userFilterRole === 'loja' ? 'text-white' : 'text-purple-600 dark:text-purple-400'}`}>{userCounts.lojas}</div>
@@ -3367,7 +3367,7 @@ function AdminDashboardContent() {
                 >
                   <option value="all">👥 Todos os Tipos ({userCounts.total})</option>
                   <option value="cliente">👤 Clientes ({userCounts.clientes})</option>
-                  <option value="loja">🏪 Batedeiras / Lojas ({userCounts.lojas})</option>
+                  <option value="loja">🏪 Batedeiras/Lojas ({userCounts.lojas})</option>
                   <option value="fornecedor">🏭 Fornecedores ({userCounts.fornecedores})</option>
                   <option value="motoboy">🏍️ Motoboys / Entregadores ({userCounts.motoboys})</option>
                   <option value="caminhao">🚛 Caminhões / Caçambas ({userCounts.caminhoneiros})</option>
@@ -3494,7 +3494,7 @@ function AdminDashboardContent() {
                                     ? 'bg-red-100 dark:bg-red-950 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800'
                                     : 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800'
                                 }`}>
-                                  {isCaminhaoUser(u) ? '🚛 Caminhão / Caçamba' : isMotoboyUser(u) ? '🛵 Motoboy' : u.role === 'loja' ? '🏪 Batedeira' : u.role === 'fornecedor' ? '🏭 Fornecedor' : u.role === 'admin' ? '🛡️ Admin' : '👤 Cliente'}
+                                  {isCaminhaoUser(u) ? '🚛 Caminhão / Caçamba' : isMotoboyUser(u) ? '🛵 Motoboy' : u.role === 'loja' ? '🏪 Batedeira/Loja' : u.role === 'fornecedor' ? '🏭 Fornecedor' : u.role === 'admin' ? '🛡️ Admin' : '👤 Cliente'}
                                 </span>
                                 {u.veiculo && <span className="ml-1 text-[10px] text-zinc-500 font-medium">({u.veiculo})</span>}
                             </td>
@@ -3771,7 +3771,7 @@ function AdminDashboardContent() {
                       🏪
                     </div>
                     <div>
-                      <h4 className="font-black text-sm text-zinc-900 dark:text-white">Batedeiras & Lojas</h4>
+                      <h4 className="font-black text-sm text-zinc-900 dark:text-white">Batedeiras/Lojas</h4>
                       <p className="text-[11px] text-zinc-500">Cota exclusiva para estabelecimentos parceiros</p>
                     </div>
                   </div>
@@ -3888,7 +3888,7 @@ function AdminDashboardContent() {
                     <span>⚙️</span> Parâmetros de Vagas Gratuitas e Taxas Pix
                   </h3>
                   <p className="text-xs text-zinc-500 mt-0.5">
-                    Defina individualmente quantas vagas gratuitas são subsidiadas para batedeiras e para motoboys.
+                    Defina individualmente quantas vagas gratuitas são subsidiadas para batedeiras/lojas e para motoboys.
                   </p>
                 </div>
                 <button
@@ -5128,7 +5128,7 @@ function AdminDashboardContent() {
                     🏪 DE ONDE SAIU (Origem)
                   </div>
                   <p className="font-bold text-sm text-zinc-900 dark:text-white">
-                    {selectedAuditOrder.lojaNome || (selectedAuditOrder.lojaId && users[selectedAuditOrder.lojaId]?.name) || 'Loja / Batedeira'}
+                    {selectedAuditOrder.lojaNome || (selectedAuditOrder.lojaId && users[selectedAuditOrder.lojaId]?.name) || 'Batedeira/Loja'}
                   </p>
                   {(selectedAuditOrder.lojaId && (users[selectedAuditOrder.lojaId]?.telefone || (users[selectedAuditOrder.lojaId] as any)?.phone)) && (
                     <p className="text-zinc-600 dark:text-zinc-400 font-mono">
@@ -5751,7 +5751,7 @@ function AdminDashboardContent() {
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs bg-zinc-50 dark:bg-zinc-800/40 p-3 rounded-xl border border-zinc-200 dark:border-zinc-700/60">
                         <div>
                           <div className="flex items-center justify-between mb-1">
-                            <span className="font-bold text-purple-600 dark:text-purple-400">🏪 Batedeiras & Lojas</span>
+                            <span className="font-bold text-purple-600 dark:text-purple-400">🏪 Batedeiras/Lojas</span>
                             {isCustom ? (
                               <span className="text-[10px] bg-purple-500/20 text-purple-300 font-bold px-1.5 py-0.5 rounded">Personalizada</span>
                             ) : (
@@ -6172,7 +6172,7 @@ function AdminDashboardContent() {
                   {/* Batedeiras / Lojas */}
                   <div className="p-4 bg-zinc-50 dark:bg-zinc-800/50 rounded-xl border border-zinc-200 dark:border-zinc-700/60 space-y-3">
                     <h5 className="font-bold text-xs text-purple-600 dark:text-purple-400 flex items-center gap-1.5 uppercase tracking-wide">
-                      🏪 Batedeiras & Lojas
+                      🏪 Batedeiras/Lojas
                     </h5>
                     <div className="grid grid-cols-2 gap-3">
                       <div>

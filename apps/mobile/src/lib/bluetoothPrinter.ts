@@ -402,7 +402,7 @@ export function divider(char: string = '-', width: number = 32): string {
  */
 export function buildOrderEscPosBuffer(
   order: Order,
-  storeName: string = 'Loja/Batedeira AçaíFood',
+  storeName: string = 'Batedeira/Loja AçaíFood',
   paperWidth: '58mm' | '80mm' = '58mm',
   viaNumber: number = 1,
   totalVias: number = 1,
@@ -522,7 +522,7 @@ export function buildOrderEscPosBuffer(
 
   const buyerName = order.clienteNome 
     || buyerUser?.name 
-    || (isB2B ? (order.lojaNome || 'Loja/Batedeira') : 'Cliente AcaiFood');
+    || (isB2B ? (order.lojaNome || 'Batedeira/Loja') : 'Cliente AcaiFood');
 
   const buyerPhone = order.clienteTelefone 
     || buyerUser?.telefone 
@@ -734,7 +734,7 @@ export function buildOrderEscPosBuffer(
 
 export async function printOrderBluetooth(
   order: Order,
-  storeName: string = 'Loja/Batedeira AçaíFood',
+  storeName: string = 'Batedeira/Loja AçaíFood',
   paperWidth: '58mm' | '80mm' = '58mm',
   copies: 1 | 2 = 1,
   allUsers?: Record<string, User> | null,
@@ -778,7 +778,7 @@ export async function printOrderBluetooth(
 }
 
 export async function printTestTicketBluetooth(
-  storeName: string = 'Loja/Batedeira AçaíFood',
+  storeName: string = 'Batedeira/Loja AçaíFood',
   paperWidth: '58mm' | '80mm' = '58mm',
   copies: 1 | 2 = 1,
   options?: EscPosFormattingOptions

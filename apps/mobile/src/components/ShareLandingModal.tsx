@@ -28,7 +28,7 @@ export function ShareLandingModal({ isOpen, onClose }: ShareLandingModalProps) {
   };
 
   const handleShareWhatsApp = () => {
-    const text = `🥣 Conheça o *AçaíFood* — O marketplace e ecossistema definitivo do Açaí!\n\nEscolha o seu perfil (Cliente, Batedeira, Fornecedor, Entregador ou Caminhão) e acesse:\n${landingUrl}`;
+    const text = `🥣 Conheça o *AçaíFood* — O marketplace e ecossistema definitivo do Açaí!\n\nEscolha o seu perfil (Cliente, Batedeira/Loja, Fornecedor, Entregador ou Caminhão) e acesse:\n${landingUrl}`;
     window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`, '_blank');
   };
 
@@ -36,7 +36,7 @@ export function ShareLandingModal({ isOpen, onClose }: ShareLandingModalProps) {
     if (navigator.share) {
       navigator.share({
         title: 'AçaíFood - O Ecossistema do Açaí',
-        text: 'Conheça o AçaíFood: escolha seu perfil (cliente, batedeira, fornecedor ou entregador) e acesse direto!',
+        text: 'Conheça o AçaíFood: escolha seu perfil (cliente, batedeira/loja, fornecedor ou entregador) e acesse direto!',
         url: landingUrl
       }).catch(() => {});
     } else {
@@ -64,7 +64,7 @@ export function ShareLandingModal({ isOpen, onClose }: ShareLandingModalProps) {
           </div>
           <h3 className="text-xl font-black text-white">Aplicativo Oficial AçaíFood</h3>
           <p className="text-xs text-zinc-400 max-w-xs mx-auto">
-            Compartilhe com amigos, clientes, batedeiras, fornecedores e entregadores da sua região!
+            Compartilhe com amigos, clientes, batedeiras/lojas, fornecedores e entregadores da sua região!
           </p>
         </div>
 

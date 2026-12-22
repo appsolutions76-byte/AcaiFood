@@ -149,7 +149,7 @@ export default function MotoboyDashboard() {
       const s = useAppStore.getState();
       if (s.currentUser?.id) await s.fetchOrders(s.currentUser.id, true);
       const url = await resolveStoreMapsUrl(order.id, order);
-      openGps(url, 'Abrir GPS até a batedeira', 'Endereço da batedeira não encontrado. Use o Chat & Voz da corrida para combinar a retirada.');
+      openGps(url, 'Abrir GPS até a batedeira/loja', 'Endereço da batedeira/loja não encontrado. Use o Chat & Voz da corrida para combinar a retirada.');
     } finally {
       setAcceptingOrderId(null);
     }
@@ -584,7 +584,7 @@ export default function MotoboyDashboard() {
                     <div className="flex flex-col items-center justify-center p-8 bg-white dark:bg-zinc-900 rounded-xl shadow-sm border border-dashed border-zinc-300 dark:border-zinc-700 text-center">
                         <span className="text-4xl mb-3 opacity-50">📡</span>
                         <p className="text-zinc-500 font-medium">Nenhum chamado no radar no momento.</p>
-                        <p className="text-xs text-zinc-400 mt-1">Quando uma batedeira preparar um açaí B2C, ele aparecerá aqui instantaneamente.</p>
+                        <p className="text-xs text-zinc-400 mt-1">Quando uma batedeira/loja preparar um açaí B2C, ele aparecerá aqui instantaneamente.</p>
                     </div>
                   ) : corridasDisponiveis.map((o: any) => {
                     const origem = findOriginUserForOrder(o, store.users);

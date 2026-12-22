@@ -38,7 +38,7 @@ const DETAIL_SOURCE_PT: Record<string, string> = {
   'webhook': 'aviso do Asaas', 'status:get': 'consulta de situação',
 };
 const ROLE_PT: Record<string, string> = {
-  PARTNER: 'Batedeira', LOJA: 'Batedeira', SELLER: 'Vendedor (Loja)', SUPPLIER: 'Fornecedor', FORNECEDOR: 'Fornecedor',
+  PARTNER: 'Batedeira/Loja', LOJA: 'Batedeira/Loja', SELLER: 'Vendedor (Loja)', SUPPLIER: 'Fornecedor', FORNECEDOR: 'Fornecedor',
   COURIER: 'Motoboy', MOTORISTA: 'Motoboy', MOTOBOY: 'Motoboy', DRIVER: 'Entregador', CAMINHAO: 'Caminhão', TRUCK: 'Caminhão',
   ADMIN: 'Admin', CLIENT: 'Cliente',
 };
@@ -737,7 +737,7 @@ function SubaccountsPanel({ toast }: { toast: (m: string) => void }) {
             className="w-full px-2.5 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-semibold text-zinc-900 dark:text-zinc-100 outline-none focus:ring-2 focus:ring-purple-500 cursor-pointer"
           >
             <option value="ALL" className="bg-white dark:bg-zinc-900">Todos os perfis</option>
-            <option value="LOJA" className="bg-white dark:bg-zinc-900">Batedeira / Loja</option>
+            <option value="LOJA" className="bg-white dark:bg-zinc-900">Batedeira/Loja</option>
             <option value="MOTORISTA" className="bg-white dark:bg-zinc-900">Motoboy / Entregador</option>
             <option value="CAMINHAO" className="bg-white dark:bg-zinc-900">Caminhão</option>
             <option value="FORNECEDOR" className="bg-white dark:bg-zinc-900">Fornecedor</option>

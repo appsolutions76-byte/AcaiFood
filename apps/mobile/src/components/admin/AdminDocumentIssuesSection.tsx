@@ -11,7 +11,7 @@ const REASON_LABEL: Record<string, string> = {
   BAD_DIGITS: 'Números inválidos',
 };
 const ROLE_LABEL: Record<string, string> = {
-  PARTNER: 'Loja/Batedeira', SUPPLIER: 'Fornecedor', COURIER: 'Motorista',
+  PARTNER: 'Batedeira/Loja', SUPPLIER: 'Fornecedor', COURIER: 'Motorista',
 };
 
 const waMessage = (name: string) =>

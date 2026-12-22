@@ -347,7 +347,7 @@ export default function BatedeiraDashboard() {
       if (order.status === 'preparo' && !printedOrdersRef.current.has(`${order.id}-PREPARO`)) {
         printedOrdersRef.current.add(`${order.id}-PREPARO`);
         const allUsersWithCurrent = currentUser ? { ...store.users, [currentUser.id]: currentUser } : store.users;
-        printOrderTicket(order, currentUser?.name || order.lojaNome || 'Loja/Batedeira AçaíFood', activeConfig, allUsersWithCurrent, null, 'PREPARO', 'SYSTEM');
+        printOrderTicket(order, currentUser?.name || order.lojaNome || 'Batedeira/Loja AçaíFood', activeConfig, allUsersWithCurrent, null, 'PREPARO', 'SYSTEM');
       }
     }
 
@@ -580,7 +580,7 @@ export default function BatedeiraDashboard() {
       <div className="min-h-screen bg-gray-50 dark:bg-zinc-950 flex flex-col items-center justify-center p-6 text-center">
         <Store size={48} className="text-purple-600 mb-4" />
         <h2 className="text-2xl font-bold text-zinc-900 dark:text-white mb-2">Acesso Restrito</h2>
-        <p className="text-zinc-500 mb-6">Você precisa estar logado como Batedeira para acessar este painel.</p>
+        <p className="text-zinc-500 mb-6">Você precisa estar logado como Batedeira/Loja para acessar este painel.</p>
         <button onClick={() => router.push('/login')} className="bg-purple-600 text-white font-bold py-3 px-6 rounded-xl hover:bg-purple-700 transition">
           Fazer Login
         </button>
@@ -749,7 +749,7 @@ export default function BatedeiraDashboard() {
           </p>
           {variant === 'abastecimento' && (
             <p className="text-[11px] text-amber-700 dark:text-amber-300/90 font-medium mt-1 flex items-center gap-1">
-              <span>💡</span> <span>Assim que solicitar frutos ao fornecedor, peça a caçamba para retirar os caroços da batedeira!</span>
+              <span>💡</span> <span>Assim que solicitar frutos ao fornecedor, peça a caçamba para retirar os caroços da batedeira/loja!</span>
             </p>
           )}
         </div>
@@ -1269,7 +1269,7 @@ export default function BatedeiraDashboard() {
                     onClick={() => {
                       const pType = (o.status === 'em_rota' || o.status === 'entregue' || o.status === 'aguardando_cliente') ? 'ENTREGA_ATUALIZADO' : (o.status === 'pronto' ? 'ENTREGA' : 'PREPARO');
                       const allUsersWithCurrent = currentUser ? { ...store.users, [currentUser.id]: currentUser } : store.users;
-                      printOrderTicket(o, currentUser?.name || 'Loja/Batedeira AçaíFood', printerConfig, allUsersWithCurrent, null, pType, 'MANUAL');
+                      printOrderTicket(o, currentUser?.name || 'Batedeira/Loja AçaíFood', printerConfig, allUsersWithCurrent, null, pType, 'MANUAL');
                     }}
                     className="text-xs bg-purple-100 hover:bg-purple-200 text-purple-800 dark:bg-purple-900/40 dark:text-purple-300 font-bold px-3 py-2 rounded-lg border border-purple-300 dark:border-purple-800 transition shadow-sm flex items-center gap-1 shrink-0 active:scale-95"
                     title="Imprimir cupom térmico deste pedido"
@@ -3381,7 +3381,7 @@ export default function BatedeiraDashboard() {
       <ThermalPrinterModal
         isOpen={printerModalOpen}
         onClose={() => setPrinterModalOpen(false)}
-        storeName={currentUser?.name || 'Batedeira AçaíFood'}
+        storeName={currentUser?.name || 'Batedeira/Loja AçaíFood'}
       />
       {/* Modal de Edição de Produto Extra */}
       {editingProduct && (
@@ -3943,7 +3943,7 @@ export default function BatedeiraDashboard() {
                     Você acabou de pedir açaí com o fornecedor!
                   </p>
                   <p>
-                    Para não acumular resíduos na batedeira, solicite agora a <strong>caçamba de recolhimento</strong> para retirar os caroços e destiná-los ao Ecoponto cadastrado.
+                    Para não acumular resíduos na batedeira/loja, solicite agora a <strong>caçamba de recolhimento</strong> para retirar os caroços e destiná-los ao Ecoponto cadastrado.
                   </p>
                 </div>
               </div>

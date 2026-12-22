@@ -29,8 +29,8 @@ export interface FunnelPartnerItem {
 }
 
 const ROLE_LABELS: Record<string, string> = {
-  loja: 'Batedeira / Loja',
-  partner: 'Batedeira / Loja',
+  loja: 'Batedeira/Loja',
+  partner: 'Batedeira/Loja',
   motorista: 'Motoboy / Entregador',
   caminhao: 'Motorista de Caminhão',
   fornecedor: 'Fornecedor de Frutos'

@@ -501,7 +501,7 @@ export function AdminFiscalCloseSection() {
     totals
       ? `<div class="cards">
           <div class="card highlight"><div class="lbl">Valor Bruto das Notas</div><div class="val">${formatMoney(totals.comissaoTotal)}</div></div>
-          <div class="card"><div class="lbl">Batedeiras (Vendas)</div><div class="val">${formatMoney(totals.comissaoBatedeiras)}</div></div>
+          <div class="card"><div class="lbl">Batedeiras/Lojas (Vendas)</div><div class="val">${formatMoney(totals.comissaoBatedeiras)}</div></div>
           <div class="card"><div class="lbl">Fornecedores (B2B)</div><div class="val">${formatMoney(totals.comissaoFornecedores)}</div></div>
           <div class="card"><div class="lbl">Entregadores (Fretes)</div><div class="val">${formatMoney(totals.comissaoMotoboys + totals.comissaoCaminhoes)}</div></div>
           <div class="card"><div class="lbl">Notas Emitidas</div><div class="val">${totals.notasEmitidasCount} / ${totals.tomadoresUnificados}</div></div>
@@ -558,7 +558,7 @@ export function AdminFiscalCloseSection() {
 
   const tipos: Array<{ id: typeof tipo; label: string; icon: React.ReactNode }> = [
     { id: "all", label: "Todos", icon: <Layers className="w-3.5 h-3.5" /> },
-    { id: "Batedeira", label: "Batedeiras", icon: <Store className="w-3.5 h-3.5" /> },
+    { id: "Batedeira", label: "Batedeiras/Lojas", icon: <Store className="w-3.5 h-3.5" /> },
     { id: "Fornecedor", label: "Fornecedores", icon: <Building2 className="w-3.5 h-3.5" /> },
     { id: "Entregador", label: "Todos Entregadores", icon: <Bike className="w-3.5 h-3.5" /> },
     { id: "Motoboy", label: "Motoboys", icon: <Bike className="w-3.5 h-3.5" /> },
@@ -576,7 +576,7 @@ export function AdminFiscalCloseSection() {
               Central Fiscal &amp; Notas do Mês (Contador / NFS-e)
             </h2>
             <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1 max-w-3xl">
-              Dados pessoais unificados por CPF/CNPJ + valor bruto das taxas de comissão cobradas de cada Batedeira, Fornecedor e Entregador.
+              Dados pessoais unificados por CPF/CNPJ + valor bruto das taxas de comissão cobradas de cada Batedeira/Loja, Fornecedor e Entregador.
               Competência pela data de conclusão do pedido (horário de Belém). Pedidos cancelados e estornados ficam fora.
             </p>
           </div>
@@ -781,7 +781,7 @@ export function AdminFiscalCloseSection() {
 
           <div className="bg-white dark:bg-zinc-900 p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-800">
             <p className="text-[10px] text-zinc-500 uppercase font-bold flex items-center gap-1">
-              <Store className="w-3 h-3 text-purple-500" /> Batedeiras (Bruto)
+              <Store className="w-3 h-3 text-purple-500" /> Batedeiras/Lojas (Bruto)
             </p>
             <p className="text-lg font-bold text-zinc-900 dark:text-white mt-0.5">
               {formatMoney(totals.comissaoBatedeiras)}
