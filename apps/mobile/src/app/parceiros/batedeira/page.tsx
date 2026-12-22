@@ -981,6 +981,30 @@ export default function BatedeiraDashboard() {
                     </button>
                   )}
               </div>
+              {Array.isArray(o.items) && o.items.length > 0 && o.type !== 'COLETA' && (
+                <div className="my-1.5 flex flex-wrap gap-1.5">
+                  {o.items.map((it: any, idx: number) => (
+                    <div
+                      key={it.id || idx}
+                      className="inline-flex flex-col bg-purple-50/80 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800/70 rounded-lg px-2.5 py-1 text-xs"
+                    >
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-black text-purple-700 dark:text-purple-300">{Number(it.quantity || 1)}x</span>
+                        <span className="font-semibold text-zinc-800 dark:text-zinc-100">{String(it.name || 'Produto').replace(/^\d+x\s*/i, '').trim()}</span>
+                        {Number(it.price || 0) > 0 && (
+                          <span className="text-[11px] text-zinc-500 dark:text-zinc-400">({formatMoney(Number(it.price) * Number(it.quantity || 1))})</span>
+                        )}
+                      </div>
+                      {Array.isArray(it.selectedComplements) && it.selectedComplements.length > 0 && (
+                        <span className="text-[11px] text-zinc-600 dark:text-zinc-300">+ {it.selectedComplements.join(', ')}</span>
+                      )}
+                      {it.notes && (
+                        <span className="text-[11px] italic text-zinc-500 dark:text-zinc-400">Obs: {it.notes}</span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
               <div className="text-xs text-zinc-700 dark:text-zinc-300 mb-1 font-bold flex flex-wrap items-center gap-3">
                   <span>
                     {o.type === 'B2C' ? `👤 Cliente: ${o.clienteNome || store.users[(o as any).buyerId!]?.name || store.users[o.destinoId]?.name || store.users[o.clienteId!]?.name || store.users[o.criadoPor]?.name || 'Cliente'}` :

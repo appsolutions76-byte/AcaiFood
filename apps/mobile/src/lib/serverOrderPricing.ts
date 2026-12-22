@@ -6,6 +6,8 @@ export interface PricedItem {
   product_name: string;
   quantity: number;
   unit_price: number;
+  selectedComplements?: string[];
+  notes?: string;
 }
 
 export interface ServerPricingResult {
@@ -157,7 +159,23 @@ export async function priceOrderOnServer(params: {
     if (!Number.isFinite(unit) || unit <= 0) {
       return { ok: false, error: 'Produto sem preço válido', productsSubtotal: 0, distanceKm, items: [] };
     }
-    priced.push({ product_id: B2C_DEFAULTS[id] !== undefined || id === 'lata' || id === 'base' ? null : id, product_name: name, quantity: qty, unit_price: unit });
+    const cleanComplements = Array.isArray(it?.selectedComplements)
+      ? it.selectedComplements
+          .map((c: unknown) => String(c || '').trim().slice(0, 80))
+          .filter(Boolean)
+          .slice(0, 20)
+      : [];
+    const cleanNotes = typeof it?.notes === 'string' && it.notes.trim()
+      ? it.notes.trim().slice(0, 240)
+      : undefined;
+    priced.push({
+      product_id: B2C_DEFAULTS[id] !== undefined || id === 'lata' || id === 'base' ? null : id,
+      product_name: name,
+      quantity: qty,
+      unit_price: unit,
+      ...(cleanComplements.length > 0 ? { selectedComplements: cleanComplements } : {}),
+      ...(cleanNotes ? { notes: cleanNotes } : {}),
+    });
   }
 
   const productsSubtotal = Number(priced.reduce((acc, p) => acc + p.unit_price * p.quantity, 0).toFixed(2));

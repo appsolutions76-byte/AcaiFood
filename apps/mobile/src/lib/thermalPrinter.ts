@@ -196,14 +196,28 @@ export function generateSingleTicketHTML(
   const isB2B = order.type === 'B2B';
 
   // Itens e Cálculo do Subtotal dos Produtos
-  let rawItems: { id: string; name: string; quantity: number; price: number }[] = [];
+  let rawItems: { id: string; name: string; quantity: number; price: number; selectedComplements?: string[]; notes?: string }[] = [];
+  const snapItems: any[] = Array.isArray((order as any).pricingSnapshot?.items)
+    ? (order as any).pricingSnapshot.items
+    : (Array.isArray((order as any).pricing_snapshot?.items) ? (order as any).pricing_snapshot.items : []);
 
   if (order.items && order.items.length > 0) {
     rawItems = order.items.map((it, idx) => ({
       id: it.id || String(idx + 1),
       name: (it.name || 'Produto').replace(/^\d+x\s*/i, '').trim(),
       quantity: Number(it.quantity || 1),
-      price: Number(it.price || 0)
+      price: Number(it.price || 0),
+      selectedComplements: Array.isArray((it as any).selectedComplements) ? (it as any).selectedComplements : undefined,
+      notes: (it as any).notes || undefined
+    }));
+  } else if (snapItems.length > 0) {
+    rawItems = snapItems.map((it: any, idx: number) => ({
+      id: it.product_id || it.id || String(idx + 1),
+      name: String(it.product_name || it.name || 'Produto').replace(/^\d+x\s*/i, '').trim(),
+      quantity: Number(it.quantity || 1),
+      price: it.unit_price !== undefined ? Number(it.unit_price || 0) : Number((it.unit_price_cents || 0) / 100),
+      selectedComplements: Array.isArray(it.selectedComplements) ? it.selectedComplements : undefined,
+      notes: it.notes || undefined
     }));
   } else if (order.title) {
     const rawTitle = order.title.trim();

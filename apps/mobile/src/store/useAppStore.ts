@@ -204,7 +204,7 @@ export interface Order {
   type: 'B2C' | 'B2B' | 'COLETA';
   title?: string;
   quantity?: number;
-  items?: { id: string; name: string; quantity: number; price: number }[];
+  items?: { id: string; name: string; quantity: number; price: number; selectedComplements?: string[]; notes?: string }[];
   status: 'aguardando_pagamento' | 'pendente' | 'preparo' | 'pronto' | 'em_rota' | 'aguardando_cliente' | 'entregue' | 'arquivado' | 'cancelado';
   criadoPor: string;
   origemId: string;
@@ -3850,29 +3850,100 @@ export const useAppStore = create<AppState>()(
 
                 // Valores gravados pelo servidor no pagamento (snapshot) têm prioridade sobre o cálculo local
                 const snap = (v: any) => (v === null || v === undefined || v === '' || isNaN(Number(v))) ? null : Number(v);
+                const ps: any = (dbOrder.pricing_snapshot && typeof dbOrder.pricing_snapshot === 'object') ? dbOrder.pricing_snapshot : null;
                 const snapSeller = snap(dbOrder.seller_payout_amount);
                 const snapDriver = snap(dbOrder.driver_payout_amount);
                 const snapPlatform = snap(dbOrder.platform_fee_amount);
                 const snapDelivery = snap(dbOrder.delivery_fee_amount);
+                const snapDeliveryTotal = snap(ps?.deliveryTotal) ?? snapDelivery;
+                const snapClientDelivery = snap(ps?.clientDeliveryFee);
+                const snapStoreDelivery = snap(ps?.storeDeliveryFee);
+                const snapBuyerTotal = snap(ps?.buyerTotal);
+                const snapPlatVenda = snap(ps?.platformSalesFee);
+                const snapPlatEntrega = snap(ps?.platformDeliveryFee);
+
                 if (snapDriver !== null) finalEntregaMotorista = snapDriver;
                 if (snapSeller !== null && dbOrder.order_type !== 'COLETA') finalRepasse = snapSeller;
                 if (snapPlatform !== null) platformTotal = snapPlatform;
-                if (snapDelivery !== null && dbOrder.order_type !== 'COLETA') finalEntregaTotal = snapDelivery;
+                if (snapPlatVenda !== null) finalPlatVenda = snapPlatVenda;
+                if (snapPlatEntrega !== null) finalPlatEntrega = snapPlatEntrega;
 
-                const orderTotalValue = dbOrder.order_type === 'COLETA'
-                  ? itemsTotal
-                  : (dbOrder.order_type === 'B2C'
-                      ? Number((itemsTotal + calculatedEntregaCliente).toFixed(2))
-                      : Number((itemsTotal + calculatedEntregaLoja).toFixed(2)));
+                if (dbOrder.order_type !== 'COLETA') {
+                  if (snapDeliveryTotal !== null) {
+                    finalEntregaTotal = snapDeliveryTotal;
+                  }
+                  if (dbOrder.order_type === 'B2C') {
+                    if (snapClientDelivery !== null) {
+                      calculatedEntregaCliente = snapClientDelivery;
+                      calculatedEntregaLoja = snapStoreDelivery !== null
+                        ? snapStoreDelivery
+                        : Math.max(0, Number((finalEntregaTotal - calculatedEntregaCliente).toFixed(2)));
+                    } else if (snapDeliveryTotal !== null) {
+                      calculatedEntregaLoja = partnerSubsidyPct > 0
+                        ? Number((finalEntregaTotal * (partnerSubsidyPct / 100)).toFixed(2))
+                        : 0;
+                      calculatedEntregaCliente = Number((finalEntregaTotal - calculatedEntregaLoja).toFixed(2));
+                    }
+                  } else if (dbOrder.order_type === 'B2B') {
+                    if (snapClientDelivery !== null) {
+                      calculatedEntregaLoja = snapClientDelivery;
+                      calculatedEntregaForn = snapStoreDelivery !== null
+                        ? snapStoreDelivery
+                        : Math.max(0, Number((finalEntregaTotal - calculatedEntregaLoja).toFixed(2)));
+                    } else if (snapDeliveryTotal !== null) {
+                      calculatedEntregaForn = partnerSubsidyPct > 0
+                        ? Number((finalEntregaTotal * (partnerSubsidyPct / 100)).toFixed(2))
+                        : 0;
+                      calculatedEntregaLoja = Number((finalEntregaTotal - calculatedEntregaForn).toFixed(2));
+                    }
+                  }
+                } else if (snapBuyerTotal !== null && snapBuyerTotal > 0) {
+                  finalEntregaTotal = snapBuyerTotal;
+                  calculatedEntregaCliente = snapBuyerTotal;
+                }
 
+                const orderTotalValue = (snapBuyerTotal !== null && snapBuyerTotal > 0)
+                  ? snapBuyerTotal
+                  : (dbOrder.order_type === 'COLETA'
+                      ? itemsTotal
+                      : (dbOrder.order_type === 'B2C'
+                          ? Number((itemsTotal + calculatedEntregaCliente).toFixed(2))
+                          : Number((itemsTotal + calculatedEntregaLoja).toFixed(2))));
+
+                // R87: prioridade para order_items; fallback seguro para pricing_snapshot.items (evita perder itens/quantidades)
+                const snapshotRawItems: any[] = Array.isArray(ps?.items) ? ps.items : [];
                 const dbItems = dbOrder.order_items && dbOrder.order_items.length > 0
-                  ? dbOrder.order_items.map((it: any) => ({
-                      id: it.id || '1',
-                      name: it.product_name || 'Produto',
-                      quantity: Number(it.quantity || 1),
-                      price: Number((it.unit_price_cents || 0) / 100)
-                    }))
-                  : localOrder?.items;
+                  ? dbOrder.order_items.map((it: any, idx: number) => {
+                      const snapMatch = snapshotRawItems[idx];
+                      return {
+                        id: it.id || String(idx + 1),
+                        name: it.product_name || 'Produto',
+                        quantity: Number(it.quantity || 1),
+                        price: Number((it.unit_price_cents || 0) / 100),
+                        ...(Array.isArray(snapMatch?.selectedComplements) && snapMatch.selectedComplements.length > 0
+                          ? { selectedComplements: snapMatch.selectedComplements }
+                          : {}),
+                        ...(snapMatch?.notes ? { notes: snapMatch.notes } : {}),
+                      };
+                    })
+                  : (snapshotRawItems.length > 0
+                      ? snapshotRawItems.map((it: any, idx: number) => ({
+                          id: it.product_id || it.id || String(idx + 1),
+                          name: it.product_name || it.name || 'Produto',
+                          quantity: Number(it.quantity || 1),
+                          price: it.unit_price !== undefined
+                            ? Number(it.unit_price || 0)
+                            : Number((it.unit_price_cents || 0) / 100),
+                          ...(Array.isArray(it.selectedComplements) && it.selectedComplements.length > 0
+                            ? { selectedComplements: it.selectedComplements }
+                            : {}),
+                          ...(it.notes ? { notes: it.notes } : {}),
+                        }))
+                      : localOrder?.items);
+
+                const resolvedQuantity = (dbItems && dbItems.length > 0)
+                  ? dbItems.reduce((acc: number, i: any) => acc + Math.max(1, Number(i.quantity || 1)), 0)
+                  : localOrder?.quantity;
 
                 const resolvedItemsTitle = (dbItems && dbItems.length > 0)
                   ? dbItems.map((i: any) => `${i.quantity}x ${i.name}`).join(', ')
@@ -3884,6 +3955,7 @@ export const useAppStore = create<AppState>()(
                        orderNumber: dbOrder.order_number != null ? Number(dbOrder.order_number) : (localOrder?.orderNumber ?? null),
                        type: dbOrder.order_type as 'B2C'|'B2B'|'COLETA',
                        title: resolvedItemsTitle,
+                       quantity: resolvedQuantity,
                        items: dbItems || localOrder?.items,
                        status: finalStatus as any,
                        createdAt: dbOrder.created_at,

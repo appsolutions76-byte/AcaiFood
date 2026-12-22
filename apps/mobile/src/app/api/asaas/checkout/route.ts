@@ -93,6 +93,7 @@ export async function POST(request: Request) {
     }
 
     let order: any = null;
+    let pricedItemsForSnapshot: any[] = [];
 
     // 1. Se orderId foi passado e é válido, tentar buscar pedido existente
     if (orderId && typeof orderId === 'string' && orderId.length >= 10 && !orderId.startsWith('PED-')) {
@@ -209,6 +210,7 @@ export async function POST(request: Request) {
       }
       const serverSubtotal = serverPricing.productsSubtotal;
       const serverDistanceKm = serverPricing.distanceKm;
+      pricedItemsForSnapshot = serverPricing.items;
 
       // PIN com gerador criptográfico (o banco move para order_pins e limpa orders)
       const deliveryPin = randomInt(1000, 10000).toString();
@@ -268,7 +270,10 @@ export async function POST(request: Request) {
         platform_fee_amount: (prePricing.platformSalesFee || 0) + (prePricing.platformDeliveryFee || 0),
         delivery_fee_amount: prePricing.deliveryTotal || prePricing.clientDeliveryFee || 0,
         asaas_fee_amount: prePricing.asaasPixFeeFixed || 0,
-        pricing_snapshot: prePricing
+        pricing_snapshot: {
+          ...prePricing,
+          ...(pricedItemsForSnapshot.length > 0 ? { items: pricedItemsForSnapshot } : {}),
+        }
       };
 
       const fullPayload = {
@@ -343,9 +348,12 @@ export async function POST(request: Request) {
         }));
 
         try {
-          await supabase.from('order_items').insert(itemsPayload);
+          const { error: itErr } = await supabase.from('order_items').insert(itemsPayload);
+          if (itErr) {
+            console.error("[Checkout] Falha ao salvar order_items:", itErr.message || itErr);
+          }
         } catch (_itErr) {
-          console.warn("Aviso ao salvar order_items:", _itErr);
+          console.error("[Checkout] Exceção ao salvar order_items:", _itErr);
         }
       }
     }
@@ -472,13 +480,19 @@ export async function POST(request: Request) {
       ASAAS_API_KEY = sellerCtx.apiKey;
     }
 
+    const snapshotItems =
+      Array.isArray(prevSnap.items) && prevSnap.items.length > 0
+        ? prevSnap.items
+        : (pricedItemsForSnapshot.length > 0 ? pricedItemsForSnapshot : undefined);
+
     const ASAAS_URL = getAsaasBaseUrl(ASAAS_API_KEY);
     const pricingSnapshot: any = {
       ...pricing,
       paymentModel,
       issuerPartnerId,
       platformCommission: paymentModel === 'SELLER_SPLIT' ? platformCommission : null,
-      sellerSplitNet: paymentModel === 'SELLER_SPLIT' ? sellerNetFromPricing(pricing) : null
+      sellerSplitNet: paymentModel === 'SELLER_SPLIT' ? sellerNetFromPricing(pricing) : null,
+      ...(snapshotItems ? { items: snapshotItems } : {}),
     };
 
     // Idempotência: verificar se este order.id já possui cobrança gerada no Asaas
